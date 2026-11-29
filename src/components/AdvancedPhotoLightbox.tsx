@@ -8,6 +8,7 @@ import {
   type PhotoStory,
 } from "../data/stories";
 import { imageSrcSet, loadedLightboxImages, sizedImageUrl } from "../lib/imageUrl";
+import { LightboxFilmstrip } from "./LightboxFilmstrip";
 import { LivePhotoPlayer } from "./LivePhotoPlayer";
 
 type AdvancedPhotoLightboxProps = {
@@ -221,9 +222,11 @@ export function AdvancedPhotoLightbox({
         if (event.key === "ArrowRight") navigateByOffset(1);
       }}
       onTouchStart={(event) => {
-        if (event.touches.length === 1) {
-          setTouchStart({ x: event.touches[0].clientX, y: event.touches[0].clientY });
+        if (event.touches.length !== 1 || (event.target instanceof Element && event.target.closest(".advanced-lightbox-filmstrip"))) {
+          setTouchStart(null);
+          return;
         }
+        setTouchStart({ x: event.touches[0].clientX, y: event.touches[0].clientY });
       }}
       onTouchCancel={() => setTouchStart(null)}
       onTouchEnd={handleTouchEnd}
@@ -266,6 +269,8 @@ export function AdvancedPhotoLightbox({
                 );
               })}
             </figure>
+
+            <LightboxFilmstrip photos={photos} index={index} onNavigate={onNavigate} />
 
             <section className="advanced-lightbox-meta" aria-labelledby="advanced-lightbox-meta-title">
               <div className="advanced-lightbox-section-head">
