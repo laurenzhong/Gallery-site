@@ -8,6 +8,21 @@ import {
   type PhotoStory as PhotoStoryData,
 } from "../data/stories";
 import { photoPath, storyPath } from "../lib/routes";
+import { imageSrcSet, sizedImageUrl } from "../lib/imageUrl";
+
+const storyPhotoWidths = [480, 720, 960, 1280, 1600, 2000];
+
+function storyPhotoSizes(photo: Photo) {
+  // The 4:3 frame uses object-fit: cover. A wide source needs more pixels
+  // across the full image to keep the visible crop sharp.
+  const cropScale = Math.max(1, photo.width / photo.height * 0.75);
+  return [
+    `(max-width: 640px) calc((100vw - 32px) * ${cropScale})`,
+    `(max-width: 1000px) ${92 * cropScale}vw`,
+    `(max-width: 1320px) ${46 * cropScale}vw`,
+    `${Math.ceil(600 * cropScale)}px`,
+  ].join(", ");
+}
 
 type PhotoStoryProps = {
   photos: Photo[];
@@ -60,15 +75,29 @@ function StoryEntry({
   photo,
   story,
   align,
+  priority,
 }: {
   photo: Photo;
   story: PhotoStoryData;
   align: "left" | "right";
+  priority: boolean;
 }) {
+  const cdnPhoto = photo.src.includes("cdn.sanity.io");
+  const widths = photo.width > 1
+    ? [...storyPhotoWidths.filter((width) => width < photo.width), Math.min(photo.width, 2400)]
+    : storyPhotoWidths;
   return (
     <article className={`story-entry story-entry--${align}`}>
       <div className="story-entry-photo">
-        <img src={photo.src} alt={`${photo.category} ${photo.title}`} loading="lazy" decoding="async" />
+        <img
+          src={sizedImageUrl(photo.src, Math.min(photo.width > 1 ? photo.width : 960, 960), 88)}
+          srcSet={cdnPhoto ? imageSrcSet(photo.src, widths, 88) : undefined}
+          sizes={cdnPhoto ? storyPhotoSizes(photo) : undefined}
+          alt={photo.altText || `${photo.category} ${photo.title}`}
+          loading={priority ? "eager" : "lazy"}
+          fetchPriority={priority ? "high" : undefined}
+          decoding="async"
+        />
       </div>
       <div className="story-entry-body">
         <p className="story-entry-kicker">{photo.category} · {photo.filename}</p>
@@ -211,7 +240,8 @@ export function JournalSection({
   photos,
   photoStories = staticPhotoStories,
   showHeading = true,
-}: PhotoStoryProps & { showHeading?: boolean }) {
+  prioritizeLeadPhoto = false,
+}: PhotoStoryProps & { showHeading?: boolean; prioritizeLeadPhoto?: boolean }) {
   const storyEntries = Object.entries(photoStories)
     .flatMap(([filename, storyList]) => {
       const photo = findPhoto(photos, filename);
@@ -244,6 +274,7 @@ export function JournalSection({
             photo={photo}
             story={story}
             align={index % 2 === 0 ? "left" : "right"}
+            priority={prioritizeLeadPhoto && index === 0}
           />
         ))}
       </div>

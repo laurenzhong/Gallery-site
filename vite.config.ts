@@ -1,7 +1,7 @@
 import { defineConfig, loadEnv, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { Agent } from 'node:https'
-import { cmsPageContentQuery, cmsSiteSettingsQuery, sanityReadQueryUrl } from './src/lib/cmsQueries.ts'
+import { cmsJournalQuery, cmsPageContentQuery, cmsSiteSettingsQuery, sanityReadQueryUrl } from './src/lib/cmsQueries.ts'
 
 function dropWoffFallback(): Plugin {
   return {
@@ -81,22 +81,23 @@ function fontPreloadPlugin(): Plugin {
   }
 }
 
-function photographyPreloadPlugin(projectId: string | undefined, dataset: string, pageContentMode: string | undefined): Plugin {
+function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageContentMode: string | undefined): Plugin {
   return {
-    name: 'photography-preload',
+    name: 'cms-preload',
     apply: 'build',
     transformIndexHtml() {
       if (!projectId) return
       const settingsUrl = JSON.stringify(sanityReadQueryUrl(projectId, dataset, cmsSiteSettingsQuery))
       const pageContentUrl = JSON.stringify(sanityReadQueryUrl(projectId, dataset, cmsPageContentQuery))
       const usePageContent = pageContentMode !== 'stable'
+      const journalUrl = JSON.stringify(sanityReadQueryUrl(projectId, dataset, cmsJournalQuery(usePageContent)))
       return [
         { tag: 'link', attrs: { rel: 'preconnect', href: 'https://cdn.sanity.io' }, injectTo: 'head-prepend' },
         {
           tag: 'script',
           injectTo: 'head-prepend',
           children: `
-    if (['/', '/photography', '/photography/'].includes(location.pathname)) {
+    {
       const preload = (url) => {
         const request = document.createElement('link');
         request.rel = 'preload';
@@ -105,9 +106,15 @@ function photographyPreloadPlugin(projectId: string | undefined, dataset: string
         request.href = url;
         document.head.append(request);
       };
-      preload(${settingsUrl});
-      const preview = new URLSearchParams(location.search).get('page-content-preview');
-      if (${usePageContent} || preview === '1' || preview === 'true') preload(${pageContentUrl});
+      const params = new URLSearchParams(location.search);
+      const preview = params.get('page-content-preview');
+      const readPages = ${usePageContent} || preview === '1' || preview === 'true';
+      if (['/', '/photography', '/photography/'].includes(location.pathname)) {
+        preload(${settingsUrl});
+        if (readPages) preload(${pageContentUrl});
+      } else if (['/journal', '/journal/'].includes(location.pathname) && readPages === ${usePageContent} && window.top === window.self) {
+        preload(${journalUrl});
+      }
     }
   `,
         },
@@ -130,7 +137,7 @@ export default defineConfig(({ mode }) => {
       react(),
       dropWoffFallback(),
       fontPreloadPlugin(),
-      photographyPreloadPlugin(env.VITE_SANITY_PROJECT_ID, env.VITE_SANITY_DATASET ?? 'production', env.VITE_PAGE_CONTENT_MODE),
+      cmsPreloadPlugin(env.VITE_SANITY_PROJECT_ID, env.VITE_SANITY_DATASET ?? 'production', env.VITE_PAGE_CONTENT_MODE),
     ],
     server: {
       proxy: {

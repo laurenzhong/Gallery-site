@@ -66,9 +66,16 @@ function getPublishedHomeGallery(home: CmsPageContent) {
   return adaptPageContent(home, photos).sections;
 }
 
-export function usePageContentPreview(enabled: boolean, photos: Photo[], studioPreview?: StudioPreview): PageContentPreviewState {
-  const shouldFetch = enabled && !studioPreview && isSanityConfigured();
-  const [result, setResult] = useState<{ documents?: CmsPageContent[]; error?: string }>();
+type PublishedPagesResult = { documents?: CmsPageContent[]; error?: string };
+
+export function usePageContentPreview(
+  enabled: boolean,
+  photos: Photo[],
+  studioPreview?: StudioPreview,
+  publishedPages?: PublishedPagesResult,
+): PageContentPreviewState {
+  const shouldFetch = enabled && !studioPreview && !publishedPages && isSanityConfigured();
+  const [result, setResult] = useState<PublishedPagesResult>();
 
   useEffect(() => {
     if (!shouldFetch) {
@@ -94,8 +101,9 @@ export function usePageContentPreview(enabled: boolean, photos: Photo[], studioP
     };
   }, [shouldFetch]);
 
-  const documents = studioPreview ? studioPreview.documents?.pageContent : result?.documents;
-  const error = studioPreview ? studioPreview.error : result?.error;
+  const published = publishedPages ?? result;
+  const documents = studioPreview ? studioPreview.documents?.pageContent : published?.documents;
+  const error = studioPreview ? studioPreview.error : published?.error;
   return useMemo(() => {
     if (!enabled || !isSanityConfigured()) return emptyState;
     if (!documents) {

@@ -98,16 +98,18 @@ function App() {
   const adaptedDraft = useMemo(() => draft?.document && adaptPageContent(draft.document, photosForPlacement(draft.photos), { draft: true }), [draft]);
   const showPageContentPreview = usesPublishedPageContent(import.meta.env.VITE_PAGE_CONTENT_MODE, window.location.search);
   const studioPreview = useStudioPreview(showPageContentPreview);
-  const { content, publishedHeroPhoto, isPublishedHeroLoading } = useGalleryContent({
+  const isJournalPage = pathname === "/journal";
+  const loadJournal = isJournalPage && !draftPageKey && !studioPreview;
+  const { content, publishedHeroPhoto, isPublishedHeroLoading, journalPages } = useGalleryContent({
     useCacheInDevelopment: pathname === "/about",
     loadPublishedHeroEarly: isPhotographyPage,
+    loadJournal,
     studioPreview,
   });
   const { photos, photoMeta, photoStories, aboutData, homepageLayout, photobalconyLayout } = content;
   const isLongGalleryPage = isPhotographyPage || isBalconyPage;
   const isStoryPage = pathname === "/photostory";
   const isAboutPage = pathname === "/about";
-  const isJournalPage = pathname === "/journal";
   const isMapPage = pathname === "/map";
   const isMapRoutePage = pathname === "/map/route";
   const isFooterPreviewPage = pathname === "/footer-preview";
@@ -129,7 +131,12 @@ function App() {
   const isGpxTrailDemoPage = pathname === "/experiments/trail-route-gpx-demo";
   const photoRouteSlug = detailSlug(pathname, "/photos/");
   const storyRouteSlug = detailSlug(pathname, "/stories/");
-  const pageContentPreview = usePageContentPreview(showPageContentPreview, photos, studioPreview);
+  const pageContentPreview = usePageContentPreview(
+    showPageContentPreview,
+    photos,
+    studioPreview,
+    loadJournal ? { documents: journalPages, error: content.error } : undefined,
+  );
   const activePageContent = draftPageKey && draftPage !== null ? adaptedDraft : pageKey ? pageContentPreview.pages[pageKey] : undefined;
   const previewHome = draftPageKey === "home" && draftPage !== null ? adaptedDraft : pageContentPreview.pages.home;
   const controlledBalcony = activePageContent?.photobalconyLayout;
@@ -573,8 +580,9 @@ function App() {
         aboutData={aboutData}
         showPreview={showPreview}
         variant="photo"
-        deferPhoto={isPhotographyPage || isYearArchivePage}
-        photoPreloadDistance={isPhotographyPage ? (isPhotographyGalleryLoading ? null : 1500) : 0}
+        deferPhoto={isPhotographyPage || isYearArchivePage || isJournalPage}
+        photoPreloadDistance={isPhotographyPage ? (isPhotographyGalleryLoading ? null : 1500)
+          : isJournalPage ? (content.isLoading && content.source !== "cms" ? null : 1000) : 0}
         backToTop={isJournalPage ? "floating" : isArchivePage ? "hidden" : "footer"}
       />
 

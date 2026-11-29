@@ -14,7 +14,7 @@ export function Journal({ photos, photoStories, loading, failed }: JournalProps)
     <article className="story-page journal-page">
       {failed ? <p role="status">Stories could not be loaded. <a href="/journal">Try again</a></p> :
         loading ? <div className="journal-loading" role="status"><span className="sr-only">Loading stories…</span></div> :
-        <JournalSection photos={photos} photoStories={photoStories} showHeading={false} />}
+        <JournalSection photos={photos} photoStories={photoStories} showHeading={false} prioritizeLeadPhoto />}
     </article>
   );
 }

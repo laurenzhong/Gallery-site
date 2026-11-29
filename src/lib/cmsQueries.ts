@@ -359,7 +359,7 @@ export const cmsStoryPublicationFilter = `
   coverPhoto->isHidden != true &&
   coverPhoto->category->isVisible != false`;
 
-export const cmsStoriesQuery = `*[${cmsStoryPublicationFilter}] | order(coalesce(orderRank, "zzzzzz") asc, publishedAt desc) {
+const cmsStoriesWithPhotoFields = (photoFields: string) => `*[${cmsStoryPublicationFilter}] | order(coalesce(orderRank, "zzzzzz") asc, publishedAt desc) {
   "id": _id,
   "updatedAt": _updatedAt,
   title,
@@ -377,9 +377,11 @@ export const cmsStoriesQuery = `*[${cmsStoryPublicationFilter}] | order(coalesce
       "height": asset->metadata.dimensions.height
     }
   },
-  "coverPhoto": coverPhoto->{${cmsReferencedPhotoFields}},
-  "relatedPhotos": relatedPhotos[]->{${cmsReferencedPhotoFields}}
+  "coverPhoto": coverPhoto->{${photoFields}},
+  "relatedPhotos": relatedPhotos[]->{${photoFields}}
 }`;
+
+export const cmsStoriesQuery = cmsStoriesWithPhotoFields(cmsReferencedPhotoFields);
 
 export const cmsSiteSettingsQuery = `*[_type == "siteSettings"] | order((_id == "siteSettings-main") desc, _id asc)[0] {
   siteTitle,
@@ -478,9 +480,7 @@ const cmsPagePhotoFields = `
   "height": coalesce(image.asset->metadata.dimensions.height, dimensions.height)
 `;
 
-const cmsPagePhotoRefFields = cmsPagePhotoFields;
-
-const cmsPageSectionFields = `{
+const cmsPageSectionFields = (photoFields: string) => `{
     "id": _key,
     "type": _type,
     title,
@@ -494,15 +494,15 @@ const cmsPageSectionFields = `{
     linkTarget,
     linkPage,
     periodKey,
-    "photo": photo->{${cmsPagePhotoRefFields}},
-    "photos": photos[]->{${cmsPagePhotoRefFields}},
+    "photo": photo->{${photoFields}},
+    "photos": photos[]->{${photoFields}},
     "category": category->{"id": _id, title, isVisible},
     _type == "harborSlot" => {
-      "heroPhoto": heroPhoto->{${cmsPagePhotoRefFields}},
-      "carouselPhotos": carouselPhotos[]->{${cmsPagePhotoRefFields}},
-      "featurePhoto": featurePhoto->{${cmsPagePhotoRefFields}},
-      "stackPhotos": stackPhotos[]->{${cmsPagePhotoRefFields}},
-      "squarePhotos": squarePhotos[]->{${cmsPagePhotoRefFields}}
+      "heroPhoto": heroPhoto->{${photoFields}},
+      "carouselPhotos": carouselPhotos[]->{${photoFields}},
+      "featurePhoto": featurePhoto->{${photoFields}},
+      "stackPhotos": stackPhotos[]->{${photoFields}},
+      "squarePhotos": squarePhotos[]->{${photoFields}}
     },
     cards[] {
       "id": _key,
@@ -510,17 +510,17 @@ const cmsPageSectionFields = `{
       linkLabel,
       linkTarget,
       linkPage,
-      "photo": photo->{${cmsPagePhotoRefFields}}
+      "photo": photo->{${photoFields}}
     }
 }`;
 
-const cmsPageContentFields = `{
+const cmsPageContentFields = (photoFields = cmsPagePhotoFields) => `{
   "id": _id,
   pageKey,
   title,
   subtitle,
   modulesPosition,
-  "heroPhoto": heroPhoto->{${cmsPagePhotoRefFields}},
+  "heroPhoto": heroPhoto->{${photoFields}},
   balconyChapters[] {
     "id": _key,
     title,
@@ -529,21 +529,55 @@ const cmsPageContentFields = `{
       "id": _key,
       presentation,
       isVisible,
-      "photos": photos[]->{${cmsPagePhotoRefFields}}
+      "photos": photos[]->{${photoFields}}
     }
   },
   "sections": select(pageKey == "photobalcony" => sections[]{
     "id": _key, "type": _type, title, isVisible, periodKey,
-    "photo": photo->{${cmsPagePhotoRefFields}},
-    "photos": photos[]->{${cmsPagePhotoRefFields}}
+    "photo": photo->{${photoFields}},
+    "photos": photos[]->{${photoFields}}
   }),
-  "photoModules": select(pageKey == "photobalcony" => extraSections, sections)[] ${cmsPageSectionFields}
+  "photoModules": select(pageKey == "photobalcony" => extraSections, sections)[] ${cmsPageSectionFields(photoFields)}
 }`;
 
-export const cmsPageContentQuery = `*[_type == "pageContent" && _id in ${JSON.stringify(contentPageKeys.map((key) => `pageContent-${key}`))}] ${cmsPageContentFields}`;
+const publishedPageSelector = `*[_type == "pageContent" && _id in ${JSON.stringify(contentPageKeys.map((key) => `pageContent-${key}`))}]`;
+export const cmsPageContentQuery = `${publishedPageSelector} ${cmsPageContentFields()}`;
+
+export function cmsJournalQuery(readPages: boolean) {
+  // Resolve photo details from the photo list already included in this query.
+  const pageReferences = cmsPageContentFields('"id": _id, isHidden, "categoryIsVisible": category->isVisible');
+  return `{
+    "photos": ${cmsPhotosQuery},
+    "stories": ${cmsStoriesWithPhotoFields('"id": _id')},
+    "siteSettings": ${cmsSiteSettingsQuery},
+    "homepageLayout": *[_type == "homepageLayout"][0] {
+      featureCards[]{"photoId": photo->_id},
+      "landscapePhotoIds": landscapePhotos[]->_id,
+      "quietPhotoIds": quietPhotos[]->_id,
+      "bannerOnePhotoId": bannerOnePhoto->_id,
+      "cityPhotoIds": cityPhotos[]->_id,
+      "plantsHeroPhotoId": plantsHeroPhoto->_id,
+      "plantsCarouselPhotoIds": plantsCarouselPhotos[]->_id,
+      "plantsFeaturePhotoId": plantsFeaturePhoto->_id,
+      "plantsStackPhotoIds": plantsStackPhotos[]->_id,
+      "plantsSquarePhotoIds": plantsSquarePhotos[]->_id
+    },
+    "photobalconyLayout": *[_type == "photobalconyLayout"][0] {
+      "heroPhotoId": heroPhoto->_id,
+      "mayPhotoIds": mayPhotos[]->_id,
+      "marchPortraitPhotoIds": marchPortraitPhotos[]->_id,
+      "marchWidePhotoIds": marchWidePhotos[]->_id,
+      "februaryPhotoIds": februaryPhotos[]->_id,
+      "januaryPhotoIds": januaryPhotos[]->_id,
+      "winterPhotoIds": winterPhotos[]->_id,
+      "summerPhotoIds": summerPhotos[]->_id
+    },
+    "pageContent": ${readPages ? `${publishedPageSelector} ${pageReferences}` : "[]"}
+  }`;
+}
 
 export const cmsPageDraftQuery = `{
-  "document": *[_type == "pageContent" && _id == $id][0] ${cmsPageContentFields},
+  "document": *[_type == "pageContent" && _id == $id][0] ${cmsPageContentFields()},
   "photos": ${cmsVisiblePhotos} {${cmsPagePhotoFields}}
 }`;
 
