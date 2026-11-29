@@ -178,10 +178,11 @@ test("a model refusal is saved without attempting another model", async (t) => {
 });
 
 const storyReply = { status: 200, payload: { output_text: JSON.stringify({
-  title: "潮退之后", excerpt: "水面留下了一小块天空。", body: ["我看着水里的天空随潮水慢慢退去。"],
+  photoTitle: "潮水留下的天空",
+  title: "一小块天空", excerpt: "水面留下了一小块天空。", body: ["我看着水里的天空随潮水慢慢退去。"],
 }) } };
 
-test("story regeneration uses the current edit and writes only a new linked story draft", async (t) => {
+test("regeneration uses the current edit and writes a title suggestion and a linked story draft", async (t) => {
   const { response, mutations, requests } = await runWorker(t, { storyDraft: true, modelReplies: [storyReply] });
   const storyId = `story-ai-${runId}`;
   assert.deepEqual(response.body, { id: draftRequestId, status: "complete", storyId });
@@ -190,15 +191,30 @@ test("story regeneration uses the current edit and writes only a new linked stor
     assert.ok(text.text.includes(context));
   }
   assert.match(image.image_url, /new-frame\.jpg/);
-  assert.deepEqual(requests[0].text.format.schema.required, ["title", "excerpt", "body"]);
+  assert.deepEqual(requests[0].text.format.schema.required, ["photoTitle", "title", "excerpt", "body"]);
   assert.equal(mutations[0].patch.ifRevisionID, "queued-revision");
   assert.equal(mutations[1].patch.ifRevisionID, "claimed-revision");
+  assert.equal(mutations[1].patch.set.photoTitle, "潮水留下的天空");
   assert.ok(mutations.filter(({ patch }) => patch).every(({ patch }) => patch.id === draftRequestId));
   const draft = mutations[2].createIfNotExists;
   assert.equal(draft._id, `drafts.${storyId}`);
   assert.equal(draft._type, "story");
+  assert.equal(draft.title, "一小块天空");
   assert.equal(draft.coverPhoto._ref, "test-photo");
   assert.equal(draft.body[0].children[0].text, "我看着水里的天空随潮水慢慢退去。");
+});
+
+test("the model retries when it only changes punctuation in the current photo name", async (t) => {
+  const duplicate = { status: 200, payload: { output_text: JSON.stringify({
+    ...JSON.parse(storyReply.payload.output_text), photoTitle: "《潮退之后》",
+  }) } };
+  const { response, mutations, failures, requests } = await runWorker(t, {
+    storyDraft: true, modelReplies: [duplicate, storyReply],
+  });
+  assert.equal(response.body.status, "complete");
+  assert.equal(requests.length, 2);
+  assert.equal(failures[0][1].reason, "missing-new-photo-title");
+  assert.equal(mutations[1].patch.set.photoTitle, "潮水留下的天空");
 });
 
 test("a failed story request records its own error and creates no draft", async (t) => {

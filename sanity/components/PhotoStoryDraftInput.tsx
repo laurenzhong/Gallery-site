@@ -1,6 +1,6 @@
 import { Button, Card, Stack, Text, TextArea } from "@sanity/ui";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { useClient, useEditState, useFormValue } from "sanity";
+import { useClient, useDocumentOperation, useEditState, useFormValue } from "sanity";
 import { useRouter } from "sanity/router";
 
 const clientOptions = { apiVersion: "2025-02-19" };
@@ -20,7 +20,9 @@ type RequestStatus = {
   _updatedAt: string;
   runId: string;
   status: "queued" | "processing" | "complete" | "error";
+  photoTitle?: string;
   storyId?: string;
+  story?: { title?: string; aiPrompt?: string };
   error?: string;
 };
 
@@ -41,11 +43,12 @@ export function PhotoStoryDraftInput() {
 function PhotoStoryDraftForm({ id, photo }: { id: string; photo: Photo }) {
   const client = useClient(clientOptions);
   const { published, ready } = useEditState(id, "photo");
+  const { patch } = useDocumentOperation(id, "photo");
   const router = useRouter();
   const promptId = useId();
   const jobId = `drafts.ai-story-request-${id}`;
   const [job, setJob] = useState<RequestStatus | null>();
-  const [prompt, setPrompt] = useState("");
+  const [prompt, setPrompt] = useState<string>();
   const [isSubmitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [readError, setReadError] = useState(false);
@@ -54,6 +57,9 @@ function PhotoStoryDraftForm({ id, photo }: { id: string; photo: Photo }) {
   const assetId = photo.image?.asset?._ref;
   const title = typeof photo.title === "string" ? photo.title.trim() : "";
   const pending = isPending(job) && !isExpired(job);
+  const writingPrompt = prompt ?? job?.story?.aiPrompt ?? "";
+  const storyId = job?.status === "complete" ? job.storyId : undefined;
+  const suggestedTitle = storyId ? job?.photoTitle || job?.story?.title : undefined;
 
   const dispatch = useCallback((runId: string) => {
     if (dispatchedRun.current === runId) return;
@@ -78,7 +84,10 @@ function PhotoStoryDraftForm({ id, photo }: { id: string; photo: Photo }) {
     async function load() {
       try {
         const result = await client.fetch<RequestStatus | null>(
-          `*[_id == $jobId && _type == "photoStoryRequest"][0]{_rev,_updatedAt,runId,status,storyId,error}`,
+          `*[_id == $jobId && _type == "photoStoryRequest"][0]{
+            _rev,_updatedAt,runId,status,photoTitle,storyId,error,
+            "story": coalesce(*[_id == "drafts." + ^.storyId][0], *[_id == ^.storyId][0]){title,aiPrompt}
+          }`,
           { jobId },
           { perspective: "raw", signal: controller.signal },
         );
@@ -111,7 +120,7 @@ function PhotoStoryDraftForm({ id, photo }: { id: string; photo: Photo }) {
         photoId: id,
         runId: crypto.randomUUID(),
         status: "queued" as const,
-        prompt: prompt.trim(),
+        prompt: writingPrompt.trim(),
         input: {
           ...Object.fromEntries(contextFields.map((field) => [field, photo[field]])),
           title,
@@ -120,12 +129,13 @@ function PhotoStoryDraftForm({ id, photo }: { id: string; photo: Photo }) {
         },
       };
       const queued = job
-        ? await client.patch(jobId).ifRevisionId(job._rev).set(request).unset(["error", "storyId"]).commit()
+        ? await client.patch(jobId).ifRevisionId(job._rev).set(request).unset(["error", "photoTitle", "storyId"]).commit()
         : await client.create({ _id: jobId, _type: "photoStoryRequest", ...request });
+      setPrompt(request.prompt);
       setJob({ _rev: queued._rev, _updatedAt: queued._updatedAt, runId: request.runId, status: "queued" });
       dispatch(request.runId);
     } catch {
-      setError("无法提交手记生成请求，请稍后重试。");
+      setError("无法提交生成请求，请稍后重试。");
     } finally {
       setSubmitting(false);
       setRefresh((current) => current + 1);
@@ -135,20 +145,20 @@ function PhotoStoryDraftForm({ id, photo }: { id: string; photo: Photo }) {
   return (
     <Card border radius={2} padding={3}>
       <Stack space={3}>
-        <Text size={1} muted>使用编辑中的照片名称、图片和拍摄信息，生成一篇待审阅的手记草稿。</Text>
+        <Text size={1} muted>参考当前图片、拍摄信息和写作提示，生成照片名称建议和一篇手记草稿。</Text>
         <label htmlFor={promptId}><Text size={1} weight="medium">写作提示（可选）</Text></label>
         <TextArea
           id={promptId}
           rows={2}
           maxLength={1000}
           placeholder="例如：写出我在海边等待光线时看到的变化。"
-          value={prompt}
+          value={writingPrompt}
           onChange={(event) => setPrompt(event.currentTarget.value)}
           disabled={isSubmitting || pending}
         />
         <div>
           <Button
-            text={isSubmitting ? "正在提交…" : pending ? "正在生成…" : "AI 生成手记草稿"}
+            text={isSubmitting ? "正在提交…" : pending ? "正在生成…" : "AI 生成标题和手记草稿"}
             tone="primary"
             type="button"
             onClick={() => void submit()}
@@ -160,15 +170,31 @@ function PhotoStoryDraftForm({ id, photo }: { id: string; photo: Photo }) {
           {!readError && job === undefined && <Text size={1} muted>正在读取生成状态…</Text>}
           {ready && !published && <Text size={1} muted>首次发布照片后即可生成手记。</Text>}
           {published && (!title || !assetId) && <Text size={1} muted>请填写照片名称并添加图片。</Text>}
-          {pending && <Text size={1} muted>{job.status === "queued" ? "已排队，等待 AI 处理。" : "AI 正在撰写手记。"}</Text>}
+          {pending && <Text size={1} muted>{job.status === "queued" ? "已排队，等待 AI 处理。" : "AI 正在拟标题和撰写手记。"}</Text>}
           {isPending(job) && !pending && <Text size={1}>生成超时，可以再次提交。</Text>}
           {(error || job?.error) && <Text size={1}>{error || job?.error}</Text>}
-          {job?.status === "complete" && job.storyId && (
-            <Button mode="ghost" tone="positive" text="打开生成的手记草稿"
-              onClick={() => router.navigateIntent("edit", { type: "story", id: job.storyId! })}
-            />
-          )}
         </div>
+        {storyId && (
+          <Stack space={3}>
+            {suggestedTitle && (
+              <>
+                <Text size={1}><strong>{job?.photoTitle ? "建议照片名称" : "上次生成的手记标题"}</strong> · {suggestedTitle}</Text>
+                <div>
+                  <Button mode="ghost" type="button"
+                    text={suggestedTitle === title ? "已用作照片名称" : "应用为照片名称"}
+                    disabled={suggestedTitle === title || Boolean(patch.disabled)}
+                    onClick={() => patch.execute([{ set: { title: suggestedTitle } }])}
+                  />
+                </div>
+              </>
+            )}
+            <div>
+              <Button mode="ghost" tone="positive" text="打开生成的手记草稿" type="button"
+                onClick={() => router.navigateIntent("edit", { type: "story", id: storyId })}
+              />
+            </div>
+          </Stack>
+        )}
       </Stack>
     </Card>
   );

@@ -24,6 +24,12 @@ const storySchema = {
   required: ["title", "excerpt", "body"],
 };
 
+const storyDraftSchema = {
+  ...storySchema,
+  properties: { photoTitle: { type: "string" }, ...storySchema.properties },
+  required: ["photoTitle", ...storySchema.required],
+};
+
 const responseSchema = {
   type: "object",
   additionalProperties: false,
@@ -96,6 +102,10 @@ function safePart(value) {
 function slugify(value, fallback) {
   const slug = String(value || "").normalize("NFKD").replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-+|-+$/g, "").toLowerCase().slice(0, 88);
   return slug || fallback;
+}
+
+function titleKey(title) {
+  return String(title ?? "").normalize("NFKC").toLowerCase().replace(/[\p{P}\p{Z}\s]/gu, "");
 }
 
 function blocksFromStory(body, prefix) {
@@ -302,17 +312,21 @@ async function generateStoryDraft(job, dataset) {
       .map(([label, value]) => `${label}：${String(value).slice(0, 1000)}`).join("\n");
     const prompt = String(job.prompt ?? "").trim().slice(0, 1000);
     const task = await storyInstructions(prompt, job.photoId);
-    const instruction = `请观察图片，以当前照片名称为主题，结合下面的照片信息，写一篇新的第一人称摄影手记，返回标题、摘要和分段正文。以提供的信息和画面细节为依据，避免虚构具体地点、经历或拍摄过程。参考手记仅用于模仿风格。\n\n${context}\n\n${task}`;
+    const instruction = `请观察图片，结合用户补充的写作提示和下面的照片信息，拟一个新的照片名称（photoTitle），并写一篇新的第一人称摄影手记（title、excerpt、body 分别是手记标题、摘要、分段正文）。照片名称应简短，体现写作提示的重点和画面细节。将当前照片名称当作背景信息，避免照抄或只改标点。以提供的信息和画面细节为依据，避免虚构具体地点、经历或拍摄过程。参考手记仅用于模仿风格。\n\n${context}\n\n${task}`;
     const model = env("OPENAI_VISION_MODEL", defaultModel);
     const story = await requestModel(
       modelEndpoint(),
-      imageModelRequest(photo, instruction, model, "photo_story_draft", storySchema),
+      imageModelRequest(photo, instruction, model, "photo_story_draft", storyDraftSchema),
       (output) => {
-        const result = normalizeStory(output, photo.title);
-        if (!result?.title || !result.excerpt) {
+        const result = normalizeStory(output);
+        if (typeof output?.title !== "string" || !output.title.trim() || !result?.excerpt) {
           throw new ModelAttemptError("AI 返回的手记不完整，请重试。", "missing-story");
         }
-        return result;
+        const photoTitle = typeof output.photoTitle === "string" ? output.photoTitle.trim().slice(0, 160) : "";
+        if (!titleKey(photoTitle) || titleKey(photoTitle) === titleKey(photo.title)) {
+          throw new ModelAttemptError("AI 没有给出新的照片名称，请重试。", "missing-new-photo-title");
+        }
+        return { ...result, photoTitle };
       },
     );
     const storyId = `story-ai-${job.runId}`;
@@ -332,7 +346,7 @@ async function generateStoryDraft(job, dataset) {
       aiPrompt: prompt,
     };
     await mutate([
-      update(revision, { status: "complete", storyId }, ["input", "prompt"]),
+      update(revision, { status: "complete", storyId, photoTitle: story.photoTitle }, ["input", "prompt"]),
       { createIfNotExists: draft },
     ]);
     return { id: job._id, status: "complete", storyId };

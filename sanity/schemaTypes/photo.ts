@@ -142,7 +142,7 @@ export const photoType = defineType({
     }),
     defineField({
       name: "storyDraftGenerator",
-      title: "AI 手记",
+      title: "AI 标题与手记",
       type: "string",
       fieldset: "identity",
       readOnly: true,
