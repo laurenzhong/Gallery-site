@@ -17,7 +17,8 @@ export function MapHubDemo({ photos, onOpen, publishedDataStatus }: {
     return query.get("mode") === "routes" || (!query.has("mode") && query.has("map-route")) ? "routes" : "photos";
   });
 
-  const routes = useMapRoutes(true);
+  const [priorityRoute] = useState(() => mode === "routes" ? new URLSearchParams(window.location.search).get("map-route") ?? undefined : undefined);
+  const routes = useMapRoutes(true, priorityRoute);
   const changeMode = useCallback((next: MapMode) => {
     setMode(next);
     const url = new URL(window.location.href);
@@ -42,10 +43,8 @@ export function MapHubDemo({ photos, onOpen, publishedDataStatus }: {
         </nav>
       </header>
 
-      {publishedDataStatus ? <section className="atlas-card" aria-live="polite">
-        <p>{publishedDataStatus === "loading" ? "Loading the published map…" : "The published map could not be loaded."}</p>
-        {publishedDataStatus === "error" && <a href={window.location.href}>Reload map</a>}
-      </section> : <PhotoMapCanvas routes={routes} onRouteFocus={focusRoutes} photos={photos} onOpen={onOpen} compact atlas showRoutesOnly={mode === "routes"} />}
+      <PhotoMapCanvas routes={routes} onRouteFocus={focusRoutes} photos={photos} onOpen={onOpen}
+        publishedDataStatus={publishedDataStatus} compact atlas showRoutesOnly={mode === "routes"} />
 
     </article>
   );

@@ -263,8 +263,8 @@ const cmsReferencedPhotoFields = `
     credit,
     subjects,
     conditions,
-    "place": place->{"id": _id, title},
-    spot,
+    "place": select(coalesce(geo.visibility, "exact") != "private" => place->{"id": _id, title}),
+    "spot": select(coalesce(geo.visibility, "exact") == "exact" => spot),
     "filename": coalesce(sourceFilename, image.asset->originalFilename),
     "width": coalesce(image.asset->metadata.dimensions.width, dimensions.width),
     "height": coalesce(image.asset->metadata.dimensions.height, dimensions.height)
@@ -278,6 +278,14 @@ const visiblePhotoFilter = `
 `;
 const photoOrder = "order(sortOrder asc, date desc, _id asc)";
 const cmsVisiblePhotos = `*[${visiblePhotoFilter}] | ${photoOrder}`;
+
+const publicPhotoCoordinates = `"location": select(geo.visibility in ["private", "approximate"] => null, location),
+  "geo": geo {
+    source,
+    visibility,
+    "latitude": select(visibility == "private" => null, visibility == "approximate" => round(latitude, 2), latitude),
+    "longitude": select(visibility == "private" => null, visibility == "approximate" => round(longitude, 2), longitude)
+  }`;
 
 const cmsPhotoProjection = `{
   "id": _id,
@@ -296,20 +304,14 @@ const cmsPhotoProjection = `{
   credit,
   subjects,
   conditions,
-  "place": place->{"id": _id, title},
-  spot,
+  "place": select(coalesce(geo.visibility, "exact") != "private" => place->{"id": _id, title}),
+  "spot": select(coalesce(geo.visibility, "exact") == "exact" => spot),
   "filename": coalesce(sourceFilename, image.asset->originalFilename),
   "width": coalesce(image.asset->metadata.dimensions.width, dimensions.width),
   "height": coalesce(image.asset->metadata.dimensions.height, dimensions.height),
   isHero,
   date,
-  "location": select(geo.visibility in ["private", "approximate"] => null, location),
-  "geo": geo {
-    source,
-    visibility,
-    "latitude": select(visibility == "private" => null, visibility == "approximate" => round(latitude, 2), latitude),
-    "longitude": select(visibility == "private" => null, visibility == "approximate" => round(longitude, 2), longitude)
-  },
+  ${publicPhotoCoordinates},
   camera,
   lens,
   aperture,
@@ -320,7 +322,9 @@ const cmsPhotoProjection = `{
 
 export const cmsPhotosQuery = `${cmsVisiblePhotos} ${cmsPhotoProjection}`;
 
-export const cmsMapRoutesQuery = `*[_type == "mapRoute" && isVisible != false] | order(_updatedAt desc) {
+export function cmsMapRoutesQuery(onlyId?: string) {
+  const selection = onlyId === undefined ? "" : ` && coalesce(sourceRouteId, "cms-" + _id) == ${JSON.stringify(onlyId)}`;
+  return `*[_type == "mapRoute" && isVisible != false${selection}] | order(_updatedAt desc) {
   "id": _id,
   title,
   "slug": slug.current,
@@ -346,6 +350,7 @@ export const cmsMapRoutesQuery = `*[_type == "mapRoute" && isVisible != false] |
     "photoIds": photos[]._ref
   }
 }`;
+}
 
 export const cmsCategoriesQuery = `*[_type == "category" && isVisible != false] | order(sortOrder asc, title asc) {
   "id": _id,
@@ -573,14 +578,32 @@ export function cmsAboutPhotosQuery(ids: string[]) {
   }`;
 }
 
-export function cmsJournalQuery(readPages: boolean) {
-  // Resolve photo details from the photo list already included in this query.
-  const pageReferences = cmsPageContentFields('"id": _id, isHidden, "categoryIsVisible": category->isVisible');
+export function cmsMapQuery(readPages: boolean) {
   return `{
-    "photos": ${cmsPhotosQuery},
-    "stories": ${cmsStoriesWithPhotoFields('"id": _id')},
+    "photos": ${cmsVisiblePhotos} {
+      "id": _id, title, "slug": slug.current, "src": image.asset->url,
+      "filename": coalesce(sourceFilename, image.asset->originalFilename),
+      "width": coalesce(image.asset->metadata.dimensions.width, dimensions.width),
+      "height": coalesce(image.asset->metadata.dimensions.height, dimensions.height),
+      "category": category->title, "categoryId": category._ref,
+      defined(legacyId) => {legacyId},
+      defined(altText) => {altText}, defined(caption) => {caption}, defined(credit) => {credit},
+      defined(liveVideo.asset) => {"liveVideoUrl": liveVideo.asset->url, date, "archiveHash": image.asset->sha1hash},
+      defined(place) && coalesce(geo.visibility, "exact") != "private" => {"place": place->{title}},
+      defined(spot) && coalesce(geo.visibility, "exact") == "exact" => {spot},
+      ${publicPhotoCoordinates}
+    },
     "siteSettings": ${cmsSiteSettingsQuery},
-    "homepageLayout": *[_type == "homepageLayout"][0] {
+    "pageContent": ${readPages ? `*[_id == "pageContent-map" && pageKey == "map" && _type == "pageContent"]{
+      "id": _id, pageKey, title, modulesPosition,
+      "photoModules": sections[isVisible != false][] ${cmsPageSectionFields(aboutReference)}
+    }` : "[]"}
+  }`;
+}
+
+export function cmsPlacementReferences(readPages: boolean) {
+  const pageReferences = cmsPageContentFields(aboutReference);
+  return `"homepageLayout": *[_type == "homepageLayout"][0] {
       featureCards[]{"photoId": photo->_id},
       "landscapePhotoIds": landscapePhotos[]->_id,
       "quietPhotoIds": quietPhotos[]->_id,
@@ -602,7 +625,15 @@ export function cmsJournalQuery(readPages: boolean) {
       "winterPhotoIds": winterPhotos[]->_id,
       "summerPhotoIds": summerPhotos[]->_id
     },
-    "pageContent": ${readPages ? `${publishedPageSelector} ${pageReferences}` : "[]"}
+    "pageContent": ${readPages ? `${publishedPageSelector} ${pageReferences}` : "[]"}`;
+}
+
+export function cmsJournalQuery(readPages: boolean) {
+  return `{
+    "photos": ${cmsPhotosQuery},
+    "stories": ${cmsStoriesWithPhotoFields('"id": _id')},
+    "siteSettings": ${cmsSiteSettingsQuery},
+    ${cmsPlacementReferences(readPages)}
   }`;
 }
 

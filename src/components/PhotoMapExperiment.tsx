@@ -34,6 +34,8 @@ function printIcon(photo: Photo, count?: number) {
   const frame = document.createElement("span");
   frame.className = "atlas-pin__frame";
   const img = document.createElement("img");
+  img.loading = "lazy";
+  img.decoding = "async";
   img.src = photo.mapSrc ?? sizedImageUrl(photo.src, 160);
   img.alt = "";
   const scale = Math.min(50 / Math.max(1, photo.width), 40 / Math.max(1, photo.height));
@@ -57,6 +59,7 @@ type PhotoMapExperimentProps = {
   compact?: boolean;
   atlas?: boolean;
   showRoutesOnly?: boolean;
+  publishedDataStatus?: "loading" | "error";
 };
 
 function routeLabel(route: StoryRoute) {
@@ -78,7 +81,7 @@ export function PhotoMapExperiment(props: PhotoMapExperimentProps) {
   return <PhotoMapCanvas {...props} routes={routes} />;
 }
 
-export function PhotoMapCanvas({ photos, onOpen, compact = false, atlas = false, showRoutesOnly = false, routes, onRouteFocus }: PhotoMapExperimentProps & {
+export function PhotoMapCanvas({ photos, onOpen, compact = false, atlas = false, showRoutesOnly = false, publishedDataStatus, routes, onRouteFocus }: PhotoMapExperimentProps & {
   routes: StoryRoute[];
   onRouteFocus?: () => void;
 }) {
@@ -134,7 +137,9 @@ export function PhotoMapCanvas({ photos, onOpen, compact = false, atlas = false,
   const stops = useMemo(() => baseStops.map((stop) => routePhotoStops.get(stop.photo.id) ?? stop), [baseStops, routePhotoStops]);
   const photoBounds = useMemo(() => getPhotoMapBounds(stops), [stops]);
   const routeBounds = useMemo(() => getPhotoMapRouteBounds(routes), [routes]);
-  const allBounds = useMemo(() => mergePhotoMapBounds(photoBounds, routeBounds), [photoBounds, routeBounds]);
+  const hasLocatedPhotos = stops.some(stop => stop.coordinateSource !== "fallback");
+  const allBounds = useMemo(() => !routes.length ? photoBounds : !hasLocatedPhotos ? routeBounds
+    : mergePhotoMapBounds(photoBounds, routeBounds), [hasLocatedPhotos, photoBounds, routeBounds, routes.length]);
   const visibleBounds = showRoutesOnly ? routeBounds : allBounds;
   const interactionBounds = useMemo(() => getPhotoMapInteractionBoundsFromBounds(visibleBounds), [visibleBounds]);
   const areas = useMemo(() => ["All places", ...Array.from(new Set(stops.map((stop) => stop.area)))], [stops]);
@@ -267,20 +272,28 @@ export function PhotoMapCanvas({ photos, onOpen, compact = false, atlas = false,
     const map = mapRef.current;
     if (!map) return;
     map.invalidateSize({ pan: false });
-    // Fit the route before enforcing its bounds so Leaflet does not pan from the old view during the fit.
-    if (atlas && showRoutesOnly) map.setMaxBounds(L.latLngBounds([]));
-    else map.setMaxBounds(interactionBounds);
     if (atlas && !showRoutesOnly) {
       const previous = lastAtlasView.current;
-      if (previous) map.setView(previous.center, previous.zoom, { animate: false });
-      else map.fitBounds(visibleBounds, { padding: [40, 40], maxZoom: 11, animate: false });
-      return () => {
-        if (mapRef.current === map) lastAtlasView.current = { center: map.getCenter(), zoom: map.getZoom() };
-      };
+      if (previous) {
+        // Data arriving after a drag or zoom must not pull the visitor back.
+        const limits = L.latLngBounds(interactionBounds);
+        map.setMaxBounds(limits.contains(previous.center) ? limits : L.latLngBounds([]));
+        map.setView(previous.center, previous.zoom, { animate: false });
+      } else if (hasLocatedPhotos || (!publishedDataStatus && routes.length)) {
+        map.setMaxBounds(interactionBounds);
+        map.fitBounds(visibleBounds, { padding: [40, 40], maxZoom: 11, animate: false });
+      }
+      const remember = () => { lastAtlasView.current = { center: map.getCenter(), zoom: map.getZoom() }; };
+      if (!publishedDataStatus && hasLocatedPhotos) remember();
+      map.on("moveend", remember);
+      return () => { map.off("moveend", remember); };
     }
+    if (atlas && !routes.length) return;
+    if (atlas && showRoutesOnly) map.setMaxBounds(L.latLngBounds([]));
+    else map.setMaxBounds(interactionBounds);
     map.fitBounds(selectedRoute?.bounds ?? visibleBounds, { padding: [40, 40], maxZoom: selectedRoute ? 14 : 11, animate: false });
     if (atlas && showRoutesOnly) map.setMaxBounds(interactionBounds);
-  }, [atlas, interactionBounds, selectedRoute, showRoutesOnly, visibleBounds]);
+  }, [atlas, hasLocatedPhotos, interactionBounds, publishedDataStatus, routes.length, selectedRoute, showRoutesOnly, visibleBounds]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -457,7 +470,9 @@ export function PhotoMapCanvas({ photos, onOpen, compact = false, atlas = false,
     <div className="photo-map-experiment__map-wrap">
       <div className="photo-map-experiment__map" ref={mapElement} />
       {atlas && !showRoutesOnly && <output className="atlas-visible-count">
-        {visiblePhotoCount} {visiblePhotoCount === 1 ? "photograph" : "photographs"} in view
+        {publishedDataStatus === "loading" ? "Loading photographs…" : publishedDataStatus === "error"
+          ? "Photographs unavailable"
+          : `${visiblePhotoCount} ${visiblePhotoCount === 1 ? "photograph" : "photographs"} in view`}
       </output>}
       {!atlas && <><div className="photo-map-experiment__map-label photo-map-experiment__map-label--top">{showRoutesOnly ? "Routes / field records" : "Archive / field map"}</div>
       <div className="photo-map-experiment__map-label photo-map-experiment__map-label--bottom">{showRoutesOnly ? "Walking routes + route stops" : "Photo archive + walking routes"}</div></>}
@@ -530,7 +545,10 @@ export function PhotoMapCanvas({ photos, onOpen, compact = false, atlas = false,
             mapRef.current?.setView([next.lat, next.lng], Math.max(mapRef.current.getZoom(), 13), { animate: false });
           }}
           onOpen={() => atlasStop && onOpen(photos.findIndex(p => p.id === atlasStop.photo.id), atlasStops.map(s => s.photo))}
-        /> : <AtlasOverview photos={photos} locatedCount={atlasStops.length} />)}
+        /> : publishedDataStatus ? <aside className="map-hub-demo__sidebar" aria-live="polite">
+          <p>{publishedDataStatus === "loading" ? "Loading the photo archive…" : "The photo archive could not be loaded."}</p>
+          {publishedDataStatus === "error" && <a href={window.location.href}>Reload photographs</a>}
+        </aside> : <AtlasOverview photos={photos} locatedCount={atlasStops.length} />)}
         {!compact ? <aside className="photo-map-experiment__panel" aria-label="Photo map index">
           <div className="photo-map-experiment__panel-head">
             <div>

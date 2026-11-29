@@ -14,9 +14,9 @@ type TrailRouteExperimentProps = {
 };
 
 export function TrailRouteExperiment({ photos, onOpen, publicStory = false }: TrailRouteExperimentProps) {
-  const { routes, status, retry } = useCmsMapRoutes();
   const [query] = useState(() => new URLSearchParams(window.location.search));
   const requestedRouteId = query.get("route");
+  const { routes, status, retry } = useCmsMapRoutes(publicStory ? requestedRouteId ?? "" : undefined);
   const requestedStopId = query.get("stop");
   const availableRoutes = publicStory && !isSanityConfigured() ? storyRoutes : routes;
   const publishedRoute = availableRoutes.find((candidate) => candidate.id === requestedRouteId);

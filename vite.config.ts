@@ -2,7 +2,7 @@ import { defineConfig, loadEnv, type Connect, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { Agent } from 'node:https'
 import { bundledAboutPortrait } from './src/lib/aboutPortrait.ts'
-import { aboutContentCacheKey, cmsAboutQuery, cmsJournalQuery, cmsPageContentQuery, cmsPhotosQuery, cmsSiteSettingsQuery, sanityReadQueryUrl } from './src/lib/cmsQueries.ts'
+import { aboutContentCacheKey, cmsAboutQuery, cmsJournalQuery, cmsMapQuery, cmsPageContentQuery, cmsPhotosQuery, cmsSiteSettingsQuery, sanityReadQueryUrl } from './src/lib/cmsQueries.ts'
 
 // Match the public /privacy URL used by Vercel when running Vite locally.
 const privacyEntry: Connect.NextHandleFunction = (req, _res, next) => {
@@ -71,6 +71,7 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
       const settingsUrl = JSON.stringify(sanityReadQueryUrl(projectId, dataset, cmsSiteSettingsQuery))
       const pageContentUrl = JSON.stringify(sanityReadQueryUrl(projectId, dataset, cmsPageContentQuery))
       const usePageContent = pageContentMode !== 'stable'
+      const mapUrl = JSON.stringify(sanityReadQueryUrl(projectId, dataset, cmsMapQuery(usePageContent)))
       const journalUrl = JSON.stringify(sanityReadQueryUrl(projectId, dataset, cmsJournalQuery(usePageContent)))
       return [
         { tag: 'link', attrs: { rel: 'preconnect', href: 'https://cdn.sanity.io' }, injectTo: 'head-prepend' },
@@ -106,6 +107,8 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
               document.head.append(photo);
             }
           } catch { /* Private browsing can disable storage. */ }
+        } else if (path === '/map' || path === '/map/route') {
+          if (readPages === ${usePageContent}) preload(${mapUrl});
         } else if (path === '/journal') {
           if (readPages === ${usePageContent}) preload(${journalUrl});
         } else {

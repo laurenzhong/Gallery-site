@@ -112,7 +112,7 @@ async function toStoryRoute(route: CmsMapRoute): Promise<StoryRoute | null> {
 
 type MapRoutesState = { routes: StoryRoute[]; status: "loading" | "ready" | "error" };
 
-export function useCmsMapRoutes() {
+export function useCmsMapRoutes(onlyId?: string, priorityId?: string) {
   const [state, setState] = useState<MapRoutesState>(() => ({
     routes: [], status: isSanityConfigured() ? "loading" : "ready",
   }));
@@ -124,9 +124,13 @@ export function useCmsMapRoutes() {
   useEffect(() => {
     if (!isSanityConfigured()) return undefined;
     let active = true;
-    void fetchCms<CmsMapRoute[]>(cmsMapRoutesQuery)
+    void fetchCms<CmsMapRoute[]>(cmsMapRoutesQuery(onlyId))
       .then(async (records) => {
-        const next = (await Promise.all(records.map(toStoryRoute))).filter((route): route is StoryRoute => Boolean(route));
+        const preferred = priorityId && records.find(record => (record.sourceRouteId ?? `cms-${record.id}`) === priorityId);
+        const first = preferred ? await toStoryRoute(preferred) : null;
+        if (!active) return;
+        if (first) setState({ routes: [first], status: "loading" });
+        const next = (await Promise.all(records.map(record => record === preferred ? first : toStoryRoute(record)))).filter((route): route is StoryRoute => Boolean(route));
         if (active) setState({ routes: next, status: "ready" });
       })
       .catch(() => {
@@ -135,12 +139,12 @@ export function useCmsMapRoutes() {
     return () => {
       active = false;
     };
-  }, [attempt]);
+  }, [attempt, onlyId, priorityId]);
   return { ...state, retry };
 }
 
-export function useMapRoutes(atlas = false) {
-  const { routes: cmsRoutes } = useCmsMapRoutes();
+export function useMapRoutes(atlas = false, priorityId?: string) {
+  const { routes: cmsRoutes } = useCmsMapRoutes(undefined, priorityId);
   return useMemo(() => {
     if (atlas && isSanityConfigured()) return cmsRoutes;
     const cmsRouteIds = new Set(cmsRoutes.map((route) => route.id));

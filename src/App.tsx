@@ -7,7 +7,7 @@ import { Header } from "./components/Header";
 import "./components/YearArchive.css";
 import "./components/pageModules.css";
 import type { Photo } from "./data/photos";
-import { useGalleryContent } from "./lib/galleryContent";
+import { useGalleryContent, useMapPhotoDetail } from "./lib/galleryContent";
 import { imageSrcSet, sizedImageUrl } from "./lib/imageUrl";
 import { adaptPageContent, photosForPlacement } from "./lib/pageContentAdapter";
 import { contentPageKey, usesPublishedPageContent } from "./lib/pageContentPages";
@@ -82,6 +82,8 @@ function detailSlug(path: string, prefix: string) {
   }
 }
 
+const noMapPhotos: Photo[] = [];
+
 function App() {
   const [lightboxState, setLightboxState] = useState<{ photos: Photo[]; index: number } | null>(null);
   const [journalContentReady, setJournalContentReady] = useState(false);
@@ -101,20 +103,23 @@ function App() {
   const studioPreview = useStudioPreview(showPageContentPreview);
   const isJournalPage = pathname === "/journal";
   const isAboutPage = pathname === "/about";
+  const isMapPage = pathname === "/map";
+  const isMapRoutePage = pathname === "/map/route";
+  const loadMap = (isMapPage || isMapRoutePage) && !draftPageKey && !studioPreview;
   const loadAbout = isAboutPage && !draftPageKey && !studioPreview;
   const loadJournal = isJournalPage && !draftPageKey && !studioPreview;
   const { content, publishedHeroPhoto, isPublishedHeroLoading, journalPages } = useGalleryContent({
     useCacheInDevelopment: pathname === "/about",
     loadPublishedHeroEarly: isPhotographyPage,
     loadJournal,
+    loadMap,
     loadAbout,
     studioPreview,
   });
   const { photos, photoMeta, photoStories, aboutData, homepageLayout, photobalconyLayout } = content;
+  const mapPhotos = content.source === "static" && (content.isLoading || content.error) ? noMapPhotos : photos;
   const isLongGalleryPage = isPhotographyPage || isBalconyPage;
   const isStoryPage = pathname === "/photostory";
-  const isMapPage = pathname === "/map";
-  const isMapRoutePage = pathname === "/map/route";
   const isFooterPreviewPage = pathname === "/footer-preview";
   const isExperimentsPage = pathname === "/experiments";
   const isJourneyExperimentPage = pathname === "/experiments/journey-map";
@@ -138,7 +143,8 @@ function App() {
     showPageContentPreview,
     photos,
     studioPreview,
-    loadAbout ? { documents: content.isLoading ? undefined : content.aboutPages, error: content.error }
+    loadMap ? { documents: content.mapPages, error: content.error }
+      : loadAbout ? { documents: content.isLoading ? undefined : content.aboutPages, error: content.error }
       : loadJournal ? { documents: journalPages, error: content.error } : undefined,
   );
   const activePageContent = draftPageKey && draftPage !== null ? adaptedDraft : pageKey ? pageContentPreview.pages[pageKey] : undefined;
@@ -204,6 +210,8 @@ function App() {
   const activeLightbox =
     lightboxState ??
     (activePhotoIndex >= 0 ? { photos, index: activePhotoIndex } : null);
+
+  const mapPhoto = useMapPhotoDetail(content, loadMap && content.source === "cms" ? activeLightbox?.photos[activeLightbox.index]?.id : undefined);
 
   const setBrowserPath = (path: string, mode: "push" | "replace" = "push") => {
     if (window.location.pathname === path) {
@@ -450,7 +458,7 @@ function App() {
               failed={Boolean(content.error) && content.source !== "cms"}
               onContentReady={setJournalContentReady} />
           ) : isMapPage ? (
-            <MapHubDemo photos={photos} onOpen={openPhoto}
+            <MapHubDemo photos={mapPhotos} onOpen={openPhoto}
               publishedDataStatus={content.source === "static" && (content.isLoading || content.error)
                 ? (content.isLoading ? "loading" : "error") : undefined}
             />
@@ -495,7 +503,7 @@ function App() {
               <PhotoMapMapLibreExperiment photos={photos} onOpen={openPhoto} />
             </Suspense>
           ) : isMapRoutePage || isTrailRoutePage ? (
-            <TrailRouteExperiment photos={photos} onOpen={openPhoto} publicStory={isMapRoutePage} />
+            <TrailRouteExperiment photos={isMapRoutePage ? mapPhotos : photos} onOpen={openPhoto} publicStory={isMapRoutePage} />
           ) : isGpxTrailDemoPage ? (
             <GpxTrailDemoExperiment photos={photos} onOpen={openPhoto} />
           ) : isFooterPreviewPage ? (
@@ -570,8 +578,9 @@ function App() {
           index={activeLightbox.index}
           onClose={closePhoto}
           onNavigate={navigatePhoto}
-          photoMeta={photoMeta}
-          photoStories={photoStories}
+          photoMeta={mapPhoto.detail?.photoMeta ?? photoMeta}
+          photoStories={mapPhoto.detail?.photoStories ?? photoStories}
+          retryDetails={mapPhoto.retry}
         />
       )}
     </>

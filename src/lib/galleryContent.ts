@@ -14,6 +14,8 @@ import {
   cmsAboutPhotosQuery,
   cmsHomepageLayoutQuery,
   cmsJournalQuery,
+  cmsMapQuery,
+  cmsPlacementReferences,
   cmsPhotobalconyLayoutQuery,
   cmsPhotosQuery,
   cmsSiteSettingsQuery,
@@ -39,6 +41,7 @@ export type GalleryContent = {
   photoStories: Record<string, PhotoStory[]>;
   aboutData: AboutData;
   aboutPages?: CmsPageContent[];
+  mapPages?: CmsPageContent[];
   siteTitle?: string;
   heroSubtitle?: string;
   heroPhoto?: Photo;
@@ -487,6 +490,67 @@ function validateGalleryContent(documents: CmsGalleryDocuments) {
   return content;
 }
 
+const pendingMap: GalleryContent = {
+  ...staticContent, photos: [], photoMeta: {}, photoStories: {}, isLoading: true,
+};
+
+function readsPageContent() {
+  return usesPublishedPageContent(import.meta.env.VITE_PAGE_CONTENT_MODE, window.location.search);
+}
+
+async function loadMapContent(): Promise<GalleryContent> {
+  const { photos, siteSettings, pageContent } = await fetchPreloadedCms<Pick<CmsGalleryDocuments, "photos" | "siteSettings" | "pageContent">>(cmsMapQuery(readsPageContent()));
+  return {
+    ...pendingMap,
+    photos: photos.map(toPhoto).filter((photo): photo is Photo => photo !== null),
+    aboutData: toAboutData(siteSettings),
+    heroPhoto: toReferencedPhoto(siteSettings?.heroPhoto),
+    siteTitle: siteSettings?.siteTitle?.trim(),
+    mapPages: pageContent ?? [],
+    source: "cms", isLoading: false,
+  };
+}
+
+type MapPhotoDetail = Pick<GalleryContent, "photoMeta" | "photoStories">;
+
+function mapPhotoDetailLoader(content: GalleryContent) {
+  const details = new Map<string, Promise<MapPhotoDetail>>();
+  let placements: Promise<ReturnType<typeof pagePhotoPlacements>> | undefined;
+  async function load(id: string) {
+    const { photos, stories } = await fetchCms<Pick<CmsGalleryDocuments, "photos" | "stories">>(cmsAboutPhotosQuery([id]));
+    const photoMeta = toPhotoMeta(photos);
+    if (!stories.length) return { photoMeta, photoStories: {} };
+    placements ??= fetchCms<Pick<CmsGalleryDocuments, "pageContent" | "homepageLayout" | "photobalconyLayout">>(`{${cmsPlacementReferences(readsPageContent())}}`)
+      .then(({ pageContent, homepageLayout, photobalconyLayout }) => pagePhotoPlacements(
+        adaptPublishedPages(pageContent ?? [], content.photos), content.photos,
+        { home: homepageLayout, balcony: photobalconyLayout, hero: content.heroPhoto && { id: content.heroPhoto.id } },
+      )).catch((error: unknown) => { placements = undefined; throw error; });
+    return { photoMeta, photoStories: toPhotoStories(stories, content.photos, await placements) };
+  }
+  return (id: string) => {
+    const request = details.get(id) ?? load(id).catch((error: unknown) => { details.delete(id); throw error; });
+    details.set(id, request);
+    return request;
+  };
+}
+
+export function useMapPhotoDetail(content: GalleryContent, id?: string) {
+  const load = useMemo(() => mapPhotoDetailLoader(content), [content]);
+  const [result, setResult] = useState<{ id: string; detail?: MapPhotoDetail; failed?: boolean }>();
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    if (!id) { setResult(undefined); return; }
+    let active = true;
+    load(id).then(
+      (detail) => { if (active) setResult({ id, detail }); },
+      () => { if (active) setResult({ id, failed: true }); },
+    );
+    return () => { active = false; };
+  }, [id, load, attempt]);
+  const current = result?.id === id ? result : undefined;
+  return { detail: current?.detail, retry: current?.failed ? () => { setResult(undefined); setAttempt(value => value + 1); } : undefined };
+}
+
 async function loadAboutContent(): Promise<GalleryContent> {
   const readPages = usesPublishedPageContent(import.meta.env.VITE_PAGE_CONTENT_MODE, window.location.search);
   const { siteSettings, pageContent } = readPages
@@ -671,19 +735,22 @@ export function useGalleryContent({
   loadPublishedHeroEarly = false,
   loadJournal = false,
   loadAbout = false,
+  loadMap = false,
   studioPreview,
 }: {
   useCacheInDevelopment?: boolean;
   loadPublishedHeroEarly?: boolean;
   loadJournal?: boolean;
   loadAbout?: boolean;
+  loadMap?: boolean;
   studioPreview?: StudioPreview;
 } = {}) {
   const useStudioDocuments = studioPreview !== undefined;
   const cacheKey = loadAbout ? aboutContentCacheKey : loadJournal ? CMS_JOURNAL_CACHE_KEY : CMS_CONTENT_CACHE_KEY;
   const [loadHeroOnMount] = useState(loadPublishedHeroEarly && !useStudioDocuments);
+  const [mapContent, setMapContent] = useState(pendingMap);
   const [content, setContent] = useState<GalleryContent>(() => ({
-    ...(!useStudioDocuments && isSanityConfigured()
+    ...(!loadMap && !useStudioDocuments && isSanityConfigured()
       ? readCachedCmsContent(useCacheInDevelopment, cacheKey) ??
         (loadJournal ? readCachedCmsContent(useCacheInDevelopment, CMS_CONTENT_CACHE_KEY) : undefined) ?? staticContent
       : staticContent),
@@ -698,6 +765,14 @@ export function useGalleryContent({
     }
 
     let isMounted = true;
+    if (loadMap) {
+      setMapContent(pendingMap);
+      loadMapContent().then(
+        value => { if (isMounted) setMapContent(value); },
+        (error: unknown) => { if (isMounted) setMapContent({ ...pendingMap, isLoading: false, error: String(error) }); },
+      );
+      return () => { isMounted = false; };
+    }
     const onPublishedHero = loadHeroOnMount ? (photo: Photo | undefined) => {
       if (isMounted) setPublishedHero({ photo });
     } : undefined;
@@ -728,7 +803,7 @@ export function useGalleryContent({
     return () => {
       isMounted = false;
     };
-  }, [cacheKey, loadAbout, loadHeroOnMount, loadJournal, useStudioDocuments]);
+  }, [cacheKey, loadAbout, loadMap, loadHeroOnMount, loadJournal, useStudioDocuments]);
 
   const previewContent = useMemo(() => {
     if (!studioPreview) return undefined;
@@ -737,7 +812,7 @@ export function useGalleryContent({
   }, [studioPreview]);
 
   return {
-    content: previewContent ?? content,
+    content: previewContent ?? (loadMap && isSanityConfigured() ? mapContent : content),
     publishedHeroPhoto: publishedHero?.photo,
     journalPages,
     isPublishedHeroLoading: loadHeroOnMount && isSanityConfigured() && publishedHero === undefined,

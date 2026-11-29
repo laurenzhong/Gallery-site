@@ -17,6 +17,7 @@ type AdvancedPhotoLightboxProps = {
   onNavigate: (index: number) => void;
   photoMeta?: Record<string, PhotoMeta>;
   photoStories?: Record<string, PhotoStory[]>;
+  retryDetails?: () => void;
   shareUrl?: string;
   openingPreview?: { photoId: string; src: string };
 };
@@ -79,6 +80,7 @@ export function AdvancedPhotoLightbox({
   photoMeta = staticPhotoMeta,
   photoStories = staticPhotoStories,
   shareUrl: shareUrlOverride,
+  retryDetails,
   openingPreview,
 }: AdvancedPhotoLightboxProps) {
   const [copyState, setCopyState] = useState<"idle" | "copied">("idle");
@@ -205,6 +207,7 @@ export function AdvancedPhotoLightbox({
                 <p>{photo.category}</p>
                 <h2 id="advanced-lightbox-meta-title">{photo.title}</h2>
               </div>
+              {retryDetails && <button type="button" onClick={retryDetails}>Retry photo details</button>}
               <dl className="advanced-lightbox-meta-list">
                 <MetaRow label="File" value={photo.filename} />
                 <MetaRow label="Date" value={meta?.date} />
