@@ -1,4 +1,4 @@
-import { defineConfig, loadEnv, type Connect, type Plugin } from 'vite'
+import { defineConfig, loadEnv, type Connect, type Plugin, type Rollup } from 'vite'
 import react from '@vitejs/plugin-react'
 import { Agent } from 'node:https'
 import { bundledAboutPortrait } from './src/lib/aboutPortrait.ts'
@@ -56,6 +56,50 @@ function fontPreloadPlugin(): Plugin {
       const html = bundle['index.html']
       if (!font || html?.type !== 'asset' || typeof html.source !== 'string') return
       html.source = html.source.replace('</head>', `  <link rel="preload" as="font" type="font/woff2" href="/${font}" crossorigin>\n  </head>`)
+    },
+  }
+}
+
+// The atlas and route story are lazy entries. Start their JS and CSS alongside
+// the application shell when a visitor lands directly on either map URL.
+function mapAssetPreloadPlugin(): Plugin {
+  return {
+    name: 'map-asset-preload',
+    apply: 'build',
+    enforce: 'post',
+    generateBundle(_options, bundle) {
+      const html = bundle['index.html']
+      if (html?.type !== 'asset' || typeof html.source !== 'string') return
+      const chunks = Object.values(bundle).filter(file => file.type === 'chunk')
+      function assetsFor(entry: Rollup.OutputChunk | undefined) {
+        const files = new Set<string>()
+        function visit(chunk: Rollup.OutputChunk) {
+          if (files.has(chunk.fileName)) return
+          files.add(chunk.fileName)
+          chunk.viteMetadata?.importedCss.forEach(css => files.add(css))
+          for (const name of chunk.imports) {
+            const dependency = bundle[name]
+            if (dependency?.type === 'chunk') visit(dependency)
+          }
+        }
+        if (entry) visit(entry)
+        return files
+      }
+      const shell = assetsFor(chunks.find(chunk => chunk.isEntry && chunk.facadeModuleId?.endsWith('/index.html')))
+      const routes = Object.fromEntries([['/map', 'MapHubDemo'], ['/map/route', 'TrailRouteExperiment']].map(([path, name]) => {
+        const assets = assetsFor(chunks.find(chunk => chunk.facadeModuleId?.endsWith(`/${name}.tsx`)))
+        return [path, [...assets].filter(file => !shell.has(file))]
+      }))
+      html.source = html.source.replace('<head>', `<head><script>
+        for (const asset of (${JSON.stringify(routes)}[location.pathname.replace(/\\/$/, '')] || [])) {
+          const link = document.createElement('link');
+          if (asset.endsWith('.css')) { link.rel = 'preload'; link.as = 'style'; }
+          else { link.rel = 'modulepreload'; }
+          link.crossOrigin = 'anonymous';
+          link.href = '/' + asset;
+          document.head.append(link);
+        }
+      </script>`)
     },
   }
 }
@@ -147,6 +191,7 @@ export default defineConfig(({ mode }) => {
       },
       dropWoffFallback(),
       fontPreloadPlugin(),
+      mapAssetPreloadPlugin(),
       cmsPreloadPlugin(env.VITE_SANITY_PROJECT_ID, env.VITE_SANITY_DATASET ?? 'production', env.VITE_PAGE_CONTENT_MODE),
     ],
     server: {
