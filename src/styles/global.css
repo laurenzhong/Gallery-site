@@ -2188,12 +2188,16 @@ main:has(> .site-route-loading, > .balcony-hero[role="status"]) + .site-footer {
   .advanced-lightbox-story {
     min-height: 320px;
     overflow: visible;
-    order: 2;
+    order: 4;
   }
 
   .advanced-lightbox-meta {
     grid-template-columns: 1fr;
     flex: 0 0 auto;
+    order: 2;
+  }
+
+  .advanced-lightbox-filmstrip {
     order: 3;
   }
 

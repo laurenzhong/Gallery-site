@@ -270,8 +270,6 @@ export function AdvancedPhotoLightbox({
               })}
             </figure>
 
-            <LightboxFilmstrip photos={photos} index={index} onNavigate={onNavigate} />
-
             <section className="advanced-lightbox-meta" aria-labelledby="advanced-lightbox-meta-title">
               <div className="advanced-lightbox-section-head">
                 <p>{photo.category}</p>
@@ -294,6 +292,8 @@ export function AdvancedPhotoLightbox({
                 <span>{copyState === "copied" ? "Copied" : "Copy link"}</span>
               </button>
             </section>
+
+            <LightboxFilmstrip photos={photos} index={index} onNavigate={onNavigate} />
           </div>
 
           {story ? (
