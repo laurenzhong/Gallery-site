@@ -84,6 +84,7 @@ function detailSlug(path: string, prefix: string) {
 
 function App() {
   const [lightboxState, setLightboxState] = useState<{ photos: Photo[]; index: number } | null>(null);
+  const [journalContentReady, setJournalContentReady] = useState(false);
   const lightboxReturnPath = useRef<string | null>(null);
   const [currentPath, setCurrentPath] = useState(() => window.location.pathname.replace(/\/$/, "") || "/");
   const pathname = currentPath;
@@ -471,7 +472,8 @@ function App() {
           ) : isJournalPage ? (
             <Journal photos={photos} photoStories={photoStories}
               loading={content.isLoading && content.source !== "cms"}
-              failed={Boolean(content.error) && content.source !== "cms"} />
+              failed={Boolean(content.error) && content.source !== "cms"}
+              onContentReady={setJournalContentReady} />
           ) : isMapPage ? (
             <MapHubDemo photos={photos} onOpen={openPhoto}
               publishedDataStatus={content.source === "static" && (content.isLoading || content.error)
@@ -582,7 +584,7 @@ function App() {
         variant="photo"
         deferPhoto={isPhotographyPage || isYearArchivePage || isJournalPage}
         photoPreloadDistance={isPhotographyPage ? (isPhotographyGalleryLoading ? null : 1500)
-          : isJournalPage ? (content.isLoading && content.source !== "cms" ? null : 1000) : 0}
+          : isJournalPage ? (journalContentReady ? 1000 : null) : 0}
         backToTop={isJournalPage ? "floating" : isArchivePage ? "hidden" : "footer"}
       />
 
