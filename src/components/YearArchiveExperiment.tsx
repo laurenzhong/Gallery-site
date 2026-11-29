@@ -6,6 +6,7 @@ import { useCatalogPhotoDetail, type GalleryContent } from "../lib/galleryConten
 import { imageSrcSet, sizedImageUrl } from "../lib/imageUrl";
 import { collectArchive, gridSizes, gridWidths, justifiedWidths, layoutRows, photoRatio, singleSizes, type ArchivePhoto, type GridSize } from "../lib/yearArchive";
 import { AdvancedPhotoLightbox } from "./AdvancedPhotoLightbox";
+import { GalleryThumbnail, GalleryThumbnailsPaused } from "./GalleryThumbnail";
 import { BackToTop } from "./BackToTop";
 
 export type ArchiveProps = {
@@ -62,7 +63,7 @@ function ArchiveImage({ photo, eager, first, sizes, justified }: {
 }) {
   const sources = useMemo(() => photo.previewSrc ? undefined : imageSrcSet(photo.src, justified ? justifiedWidths : gridWidths),
     [photo.src, photo.previewSrc, justified]);
-  return <img src={photo.previewSrc ?? sizedImageUrl(photo.src, 640)} srcSet={sources}
+  return <GalleryThumbnail src={photo.previewSrc ?? sizedImageUrl(photo.src, 640)} srcSet={sources}
     sizes={(eager ? "" : "auto, ") + sizes} width={photo.width} height={photo.height}
     loading={eager ? "eager" : "lazy"} fetchPriority={first ? "high" : undefined} decoding="async" alt="" />;
 }
@@ -166,7 +167,7 @@ export default function YearArchiveExperiment({ includeLocal, justifyRows, cmsPh
     ? visibleYears.map((year) => year.months.get(fragment.slice(7))).find(Boolean)
     : undefined;
   const firstVisibleFrame = entryMonth ? frames.indexOf(entryMonth.photos[0]) : 0;
-  const eagerPhotos = active ? [] : frames.slice(firstVisibleFrame, firstVisibleFrame + 5);
+  const eagerPhotos = frames.slice(firstVisibleFrame, firstVisibleFrame + 5);
   const dated = archive.years.filter((year) => year.label !== "Undated");
   const monthYears = activeYear ? dated.filter((year) => year === activeYear) : dated;
   const span = dated.length > 1 ? dated[dated.length - 1].label + " — " + dated[0].label : dated[0]?.label;
@@ -248,43 +249,45 @@ export default function YearArchiveExperiment({ includeLocal, justifyRows, cmsPh
           {showBackToTop && <ArchiveBackToTop />}
         </div>
       </div>
-      <div className="chronicle-collection" id="archive-years">
-        {visibleYears.map((year) => (
-          <section className="chronicle-year" key={year.label} aria-label={year.label}>
-            <div className="chronicle-year-label">
-              <h2>{year.label}</h2><span>{year.count} {year.count === 1 ? "photograph" : "photographs"}</span>
-              {year.months.size > 1 && <nav className="chronicle-month-links" aria-label={year.label + " months"}>
-                {[...year.months.values()].map((month) => <a key={month.key} href={"#month-" + month.key}
-                  aria-label={month.label + " " + year.label}>{month.label.slice(0, 3)}</a>)}
-              </nav>}
-            </div>
-            <div ref={year.label === firstYearLabel ? firstYearPhotosRef : undefined}>
-              {[...year.months.values()].map((month) => {
-                const rows = justifyRows && gridSize.width > 0 ? layoutRows(month.photos, gridSize) : undefined;
-                const single = month.photos.length === 1;
+      <GalleryThumbnailsPaused value={Boolean(active)}>
+        <div className="chronicle-collection" id="archive-years">
+          {visibleYears.map((year) => (
+            <section className="chronicle-year" key={year.label} aria-label={year.label}>
+              <div className="chronicle-year-label">
+                <h2>{year.label}</h2><span>{year.count} {year.count === 1 ? "photograph" : "photographs"}</span>
+                {year.months.size > 1 && <nav className="chronicle-month-links" aria-label={year.label + " months"}>
+                  {[...year.months.values()].map((month) => <a key={month.key} href={"#month-" + month.key}
+                    aria-label={month.label + " " + year.label}>{month.label.slice(0, 3)}</a>)}
+                </nav>}
+              </div>
+              <div ref={year.label === firstYearLabel ? firstYearPhotosRef : undefined}>
+                {[...year.months.values()].map((month) => {
+                  const rows = justifyRows && gridSize.width > 0 ? layoutRows(month.photos, gridSize) : undefined;
+                  const single = month.photos.length === 1;
 
-                return (
-                  <ArchiveMonth key={month.key} id={"month-" + month.key}
-                    eager={!justifyRows || eagerPhotos.some(photo => month.photos.includes(photo))}>
-                    {loadImages => <>
-                    {month.label && <h3>{month.label}<span>{month.photos.length}</span></h3>}
-                    <div className={rows ? "chronicle-grid chronicle-grid--justified" : single ? "chronicle-grid chronicle-grid--single" : "chronicle-grid"}>
-                      {justifyRows && !gridSize.width ? null : rows ? rows.map((row) => (
-                        <div className="chronicle-row" key={row.photos[0].hash} style={{ width: row.width, height: row.height }}>
-                          {row.photos.map((photo) => renderPhoto(photo, `${Math.ceil(row.height * photoRatio(photo))}px`, loadImages))}
-                        </div>
-                      )) : month.photos.map((photo) => renderPhoto(photo, single ? singleSizes : gridSizes, loadImages))}
-                    </div>
-                    </>}
-                  </ArchiveMonth>
-                );
-              })}
-            </div>
-          </section>
-        ))}
-        {!archive.frames.length && <p>No photographs in the archive yet.</p>}
-      </div>
-      {active && <AdvancedPhotoLightbox photos={frames} index={index}
+                  return (
+                    <ArchiveMonth key={month.key} id={"month-" + month.key}
+                      eager={!justifyRows || eagerPhotos.some(photo => month.photos.includes(photo))}>
+                      {loadImages => <>
+                      {month.label && <h3>{month.label}<span>{month.photos.length}</span></h3>}
+                      <div className={rows ? "chronicle-grid chronicle-grid--justified" : single ? "chronicle-grid chronicle-grid--single" : "chronicle-grid"}>
+                        {justifyRows && !gridSize.width ? null : rows ? rows.map((row) => (
+                          <div className="chronicle-row" key={row.photos[0].hash} style={{ width: row.width, height: row.height }}>
+                            {row.photos.map((photo) => renderPhoto(photo, `${Math.ceil(row.height * photoRatio(photo))}px`, loadImages))}
+                          </div>
+                        )) : month.photos.map((photo) => renderPhoto(photo, single ? singleSizes : gridSizes, loadImages))}
+                      </div>
+                      </>}
+                    </ArchiveMonth>
+                  );
+                })}
+              </div>
+            </section>
+          ))}
+          {!archive.frames.length && <p>No photographs in the archive yet.</p>}
+        </div>
+      </GalleryThumbnailsPaused>
+      {active && <AdvancedPhotoLightbox prioritizeCurrentPhoto photos={frames} index={index}
         onNavigate={(next) => select(activeYear?.label ?? null, frames[next].hash, true)}
         onClose={() => {
           if (window.history.state?.archiveFrameOpened) window.history.back();

@@ -6,6 +6,7 @@ import type { PhotoMeta, PhotoStory } from "../data/stories";
 import { imageSrcSet, sizedImageUrl } from "../lib/imageUrl";
 import { chaptersFromLegacyBalcony, type BalconyGallery, type PhotobalconyLayout, type PhotobalconyPeriod } from "../lib/photobalconyLayout";
 import { photoPath } from "../lib/routes";
+import { GalleryThumbnail, GalleryThumbnailsPaused } from "./GalleryThumbnail";
 import { AdvancedPhotoLightbox } from "./AdvancedPhotoLightbox";
 
 type BalconyViewProps = {
@@ -64,7 +65,7 @@ function PhotoButton({
 }: PhotoButtonProps) {
   return (
     <button type="button" className={className} onClick={(event) => onOpen(photo, event.currentTarget)} aria-label={`Open ${photo.title}`}>
-      <img
+      <GalleryThumbnail
         src={src}
         srcSet={srcSet}
         sizes={sizes}
@@ -199,7 +200,7 @@ function BalconyCarousel({ title, photos, onOpen }: BalconyCarouselProps) {
             decoding="async"
           />
         ) : null}
-        <img
+        <GalleryThumbnail
           key={`active-${active.id}`}
           className={`balcony-carousel-image${transition ? ` balcony-carousel-image--active balcony-carousel-image--${transition.direction}` : ""}`}
           src={sizedImageUrl(active.src, 1500, 86)}
@@ -306,20 +307,23 @@ export function BalconyView({ photos, layout, photoMeta, photoStories }: Balcony
         {layout?.subtitle?.trim() ? <p>{layout.subtitle}</p> : null}
       </header>
 
-      {content.chapters.map((chapter) => (
-        <section className="balcony-chapter" key={chapter.id} aria-labelledby={`balcony-${chapter.id}`}>
-          <header className="balcony-month-title">
-            <h2 id={`balcony-${chapter.id}`}>{chapter.title}</h2>
-          </header>
-          {chapter.galleries.map((gallery) => (
-            <div className="balcony-gallery" key={gallery.id}>
-              <BalconyPhotoGroup title={chapter.title} photos={gallery.photos} presentation={gallery.presentation} onOpen={(photo, trigger) => openPhoto(photo, gallery.photos, trigger)} />
-            </div>
-          ))}
-        </section>
-      ))}
+      <GalleryThumbnailsPaused value={Boolean(lightboxState)}>
+        {content.chapters.map((chapter) => (
+          <section className="balcony-chapter" key={chapter.id} aria-labelledby={`balcony-${chapter.id}`}>
+            <header className="balcony-month-title">
+              <h2 id={`balcony-${chapter.id}`}>{chapter.title}</h2>
+            </header>
+            {chapter.galleries.map((gallery) => (
+              <div className="balcony-gallery" key={gallery.id}>
+                <BalconyPhotoGroup title={chapter.title} photos={gallery.photos} presentation={gallery.presentation} onOpen={(photo, trigger) => openPhoto(photo, gallery.photos, trigger)} />
+              </div>
+            ))}
+          </section>
+        ))}
+      </GalleryThumbnailsPaused>
 
       <AdvancedPhotoLightbox
+        prioritizeCurrentPhoto
         photos={lightboxState?.photos ?? []}
         index={lightboxState?.index ?? -1}
         openingPreview={openingPreview.current}

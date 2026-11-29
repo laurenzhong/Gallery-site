@@ -18,6 +18,7 @@ type AdvancedPhotoLightboxProps = {
   photoMeta?: Record<string, PhotoMeta>;
   photoStories?: Record<string, PhotoStory[]>;
   retryDetails?: () => void;
+  prioritizeCurrentPhoto?: boolean;
   shareUrl?: string;
   openingPreview?: { photoId: string; src: string };
 };
@@ -35,7 +36,9 @@ function MetaRow({ label, value }: { label: string; value?: string | number }) {
 
 type PhotoFrame = { width: number; height: number; pixelRatio: number; loaded: string[] };
 
-function LightboxPhoto({ photo, active, preview, frame }: { photo: Photo; active: boolean; preview?: string; frame: PhotoFrame }) {
+function LightboxPhoto({ photo, active, preview, frame, onReady }: {
+  photo: Photo; active: boolean; preview?: string; frame: PhotoFrame; onReady?: (photo: Photo) => void;
+}) {
   const [status, setStatus] = useState<"loading" | "loaded" | "error">("loading");
   const isCdnImage = photo.src.includes("cdn.sanity.io");
   const srcSet = isCdnImage
@@ -53,6 +56,10 @@ function LightboxPhoto({ photo, active, preview, frame }: { photo: Photo; active
   const quality = requiredWidth > 1200 ? 90 : 82;
   const source = reuseFailed ? undefined
     : reusable.find((image) => image.width >= requiredWidth && image.quality >= quality)?.src;
+
+  useEffect(() => {
+    if (active && status === "loaded") onReady?.(photo);
+  }, [active, onReady, photo, status]);
 
   return (
     <div hidden={!active}>
@@ -98,6 +105,7 @@ export function AdvancedPhotoLightbox({
   photoStories = staticPhotoStories,
   shareUrl: shareUrlOverride,
   retryDetails,
+  prioritizeCurrentPhoto = false,
   openingPreview,
 }: AdvancedPhotoLightboxProps) {
   const [copyState, setCopyState] = useState<"idle" | "copied">("idle");
@@ -105,6 +113,7 @@ export function AdvancedPhotoLightbox({
   const dialogRef = useRef<HTMLDialogElement>(null);
   const figureRef = useRef<HTMLElement>(null);
   const [frame, setFrame] = useState<PhotoFrame>();
+  const [readyPhoto, setReadyPhoto] = useState<Photo>();
   const photo = index >= 0 ? photos[index] : undefined;
   const isOpen = Boolean(photo);
   const meta = photo ? photoMeta[photo.filename] : undefined;
@@ -153,6 +162,7 @@ export function AdvancedPhotoLightbox({
       resolution.removeEventListener("change", measure);
       window.removeEventListener("resize", measure);
       setFrame(undefined);
+      setReadyPhoto(undefined);
       document.body.classList.remove("advanced-lightbox-is-open");
       dialog.close();
       if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({ preventScroll: true });
@@ -165,8 +175,11 @@ export function AdvancedPhotoLightbox({
 
   if (!photo) return null;
 
-  // Keep nearby CDN images mounted so a swipe can reveal the same preloaded element.
-  const nearbyIndexes = [index, index + 1, index - 1];
+  // Keep already-admitted neighbors mounted on navigation. Start new preloads
+  // once the selected image has loaded.
+  const readyIndex = readyPhoto ? photos.indexOf(readyPhoto) : -1;
+  const nearbyIndexes = [index, index + 1, index - 1].filter((candidate) =>
+    !prioritizeCurrentPhoto || candidate === index || (readyIndex >= 0 && Math.abs(candidate - readyIndex) <= 1));
 
   const copyLink = async () => {
     if (!navigator.clipboard || !shareUrl) return;
@@ -246,7 +259,11 @@ export function AdvancedPhotoLightbox({
                 const candidate = photos[photoIndex];
                 const active = photoIndex === index;
                 if (!candidate || (!active && !candidate.src.includes("cdn.sanity.io"))) return null;
-                return <LightboxPhoto key={`${photoIndex}:${candidate.id}:${candidate.src}`} photo={candidate} active={active} frame={frame} preview={openingPreview?.photoId === candidate.id ? openingPreview.src : undefined} />;
+                return (
+                  <LightboxPhoto key={`${photoIndex}:${candidate.id}:${candidate.src}`} photo={candidate} active={active}
+                    frame={frame} onReady={prioritizeCurrentPhoto ? setReadyPhoto : undefined}
+                    preview={openingPreview?.photoId === candidate.id ? openingPreview.src : undefined} />
+                );
               })}
             </figure>
 
