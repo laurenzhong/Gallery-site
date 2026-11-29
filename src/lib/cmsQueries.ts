@@ -556,6 +556,7 @@ const aboutCategoryPhotos = `, _type == "gallerySlot" && sourceMode == "category
     && length(title) > 0 && length(coalesce(sourceFilename, image.asset->originalFilename)) > 0]
     | ${photoOrder}[0...48]{"id": _id}
 }`;
+export const aboutContentCacheKey = "queenstown.cmsAbout.v1";
 export const cmsAboutQuery = `{
   "siteSettings": ${cmsSiteSettingsQuery},
   "pageContent": *[_id == "pageContent-about" && _type == "pageContent" && pageKey == "about"]{

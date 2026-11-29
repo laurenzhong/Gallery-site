@@ -9,6 +9,7 @@ import {
   type PhotoStory,
 } from "../data/stories";
 import {
+  aboutContentCacheKey,
   cmsAboutQuery,
   cmsAboutPhotosQuery,
   cmsHomepageLayoutQuery,
@@ -66,7 +67,6 @@ const staticContent: GalleryContent = {
 // The previous page-layout rollout stored a different content shape under v4.
 // Never reuse those entries after restoring the native gallery renderer.
 const CMS_CONTENT_CACHE_KEY = "queenstown.cmsContent.v11";
-const CMS_ABOUT_CACHE_KEY = "queenstown.cmsAbout.v1";
 const CMS_JOURNAL_CACHE_KEY = "queenstown.cmsJournal.v1";
 const ABOUT_DATA_CACHE_VERSION = 1;
 const LEGACY_CMS_CONTENT_CACHE_KEYS = [
@@ -630,7 +630,7 @@ function readCachedCmsContent(useCacheInDevelopment: boolean, cacheKey: string):
 
     const content = JSON.parse(cached) as GalleryContent & { aboutDataVersion?: number };
     if (content.source !== "cms" || !Array.isArray(content.photos)) return undefined;
-    if (cacheKey === CMS_ABOUT_CACHE_KEY ? !Array.isArray(content.aboutPages) : !content.photos.length) {
+    if (cacheKey === aboutContentCacheKey ? !Array.isArray(content.aboutPages) : !content.photos.length) {
       return undefined;
     }
 
@@ -680,7 +680,7 @@ export function useGalleryContent({
   studioPreview?: StudioPreview;
 } = {}) {
   const useStudioDocuments = studioPreview !== undefined;
-  const cacheKey = loadAbout ? CMS_ABOUT_CACHE_KEY : loadJournal ? CMS_JOURNAL_CACHE_KEY : CMS_CONTENT_CACHE_KEY;
+  const cacheKey = loadAbout ? aboutContentCacheKey : loadJournal ? CMS_JOURNAL_CACHE_KEY : CMS_CONTENT_CACHE_KEY;
   const [loadHeroOnMount] = useState(loadPublishedHeroEarly && !useStudioDocuments);
   const [content, setContent] = useState<GalleryContent>(() => ({
     ...(!useStudioDocuments && isSanityConfigured()

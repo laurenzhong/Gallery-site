@@ -1,7 +1,8 @@
 import { defineConfig, loadEnv, type Connect, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { Agent } from 'node:https'
-import { cmsAboutQuery, cmsJournalQuery, cmsPageContentQuery, cmsPhotosQuery, cmsSiteSettingsQuery, sanityReadQueryUrl } from './src/lib/cmsQueries.ts'
+import { bundledAboutPortrait } from './src/lib/aboutPortrait.ts'
+import { aboutContentCacheKey, cmsAboutQuery, cmsJournalQuery, cmsPageContentQuery, cmsPhotosQuery, cmsSiteSettingsQuery, sanityReadQueryUrl } from './src/lib/cmsQueries.ts'
 
 // Match the public /privacy URL used by Vercel when running Vite locally.
 const privacyEntry: Connect.NextHandleFunction = (req, _res, next) => {
@@ -93,6 +94,18 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
       if (window.top === window.self && !window.opener && !params.has('studio-preview')) {
         if (path === '/about') {
           preload(readPages ? ${aboutUrl} : ${settingsUrl});
+          try {
+            if (!(${JSON.stringify(aboutContentCacheKey)} in localStorage)) {
+              const photo = document.createElement('link');
+              photo.rel = 'preload';
+              photo.as = 'image';
+              photo.fetchPriority = 'high';
+              photo.imageSizes = ${JSON.stringify(bundledAboutPortrait.sizes)};
+              photo.imageSrcset = ${JSON.stringify(bundledAboutPortrait.srcSet)};
+              photo.href = ${JSON.stringify(bundledAboutPortrait.src)};
+              document.head.append(photo);
+            }
+          } catch { /* Private browsing can disable storage. */ }
         } else if (path === '/journal') {
           if (readPages === ${usePageContent}) preload(${journalUrl});
         } else {

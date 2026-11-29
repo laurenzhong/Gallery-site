@@ -8,6 +8,7 @@ import {
   type PhotoMeta,
   type PhotoStory as PhotoStoryData,
 } from "../data/stories";
+import { aboutPortraitSources } from "../lib/aboutPortrait";
 import { photoPath, storyPath } from "../lib/routes";
 import { imageSrcSet, sizedImageUrl } from "../lib/imageUrl";
 
@@ -182,8 +183,7 @@ export function AboutSection({
         <div className="story-about-bio">
           {image && (
             <figure className="about-page-photo">
-              <img src={sizedImageUrl(image.src, 520, 85)} srcSet={imageSrcSet(image.src, [260, 520, 780, 1040], 85)}
-                sizes="(max-width: 460px) 60vw, 260px" alt={image.alt} width={image.width} height={image.height}
+              <img {...aboutPortraitSources(image.src)} alt={image.alt} width={image.width} height={image.height}
                 decoding="async" fetchPriority="high" />
               {image.caption && <figcaption>{image.caption}</figcaption>}
             </figure>
