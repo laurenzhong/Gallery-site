@@ -1,3 +1,4 @@
+import "../styles/experimentIndex.css";
 export function ExperimentIndex() {
   return (
     <article className="experiment-index">

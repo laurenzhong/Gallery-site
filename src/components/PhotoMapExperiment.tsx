@@ -1,3 +1,4 @@
+import "../styles/photoMap.css";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import L, { type Map as LeafletMap, type Marker } from "leaflet";
 import { BookOpen } from "lucide-react";

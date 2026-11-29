@@ -1,3 +1,4 @@
+import "../styles/atlasExperiment.css";
 import { useMemo, useState, type CSSProperties } from "react";
 import { ArrowUpRight, ChevronRight, Folder, Globe2, Tag } from "lucide-react";
 import type { Photo } from "../data/photos";

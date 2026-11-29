@@ -1,7 +1,13 @@
-import { defineConfig, loadEnv, type Plugin } from 'vite'
+import { defineConfig, loadEnv, type Connect, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { Agent } from 'node:https'
-import { cmsJournalQuery, cmsPageContentQuery, cmsSiteSettingsQuery, sanityReadQueryUrl } from './src/lib/cmsQueries.ts'
+import { cmsJournalQuery, cmsPageContentQuery, cmsPhotosQuery, cmsSiteSettingsQuery, sanityReadQueryUrl } from './src/lib/cmsQueries.ts'
+
+// Match the public /privacy URL used by Vercel when running Vite locally.
+const privacyEntry: Connect.NextHandleFunction = (req, _res, next) => {
+  if (req.url?.split('?')[0] === '/privacy') req.url = req.url.replace('/privacy', '/privacy/index.html')
+  next()
+}
 
 function dropWoffFallback(): Plugin {
   return {
@@ -39,44 +45,16 @@ function dropWoffFallback(): Plugin {
   }
 }
 
-/**
- * Preload the locally bundled homepage font faces to avoid a fallback-font
- * repaint on a cold visit.
- */
 function fontPreloadPlugin(): Plugin {
-  const criticalFonts = [
-    'poppins-latin-400-normal',
-    'poppins-latin-600-normal',
-    'playfair-display-latin-600-normal',
-    'playfair-display-latin-600-italic',
-  ]
-
   return {
     name: 'font-preload',
     apply: 'build',
     enforce: 'post',
     generateBundle(_options, bundle) {
-      const fontFiles = criticalFonts
-        .map((font) =>
-          Object.keys(bundle).find(
-            (fileName) => fileName.startsWith(`assets/${font}-`) && fileName.endsWith('.woff2'),
-          ),
-        )
-        .filter((fileName): fileName is string => Boolean(fileName))
-
-      if (fontFiles.length === 0) return
-
-      const links = fontFiles
-        .map((fileName) => `  <link rel="preload" as="font" type="font/woff2" href="/${fileName}" crossorigin>`)
-        .join('\n')
-
-      for (const file of Object.values(bundle)) {
-        if (file.type !== 'asset' || file.fileName !== 'index.html' || typeof file.source !== 'string') {
-          continue
-        }
-        file.source = file.source.replace('</head>', `${links}\n  </head>`)
-        break
-      }
+      const font = Object.keys(bundle).find((name) => name.startsWith('assets/poppins-latin-400-normal-') && name.endsWith('.woff2'))
+      const html = bundle['index.html']
+      if (!font || html?.type !== 'asset' || typeof html.source !== 'string') return
+      html.source = html.source.replace('</head>', `  <link rel="preload" as="font" type="font/woff2" href="/${font}" crossorigin>\n  </head>`)
     },
   }
 }
@@ -85,8 +63,9 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
   return {
     name: 'cms-preload',
     apply: 'build',
-    transformIndexHtml() {
-      if (!projectId) return
+    transformIndexHtml(_html, context) {
+      if (!projectId || context.path !== '/index.html') return
+      const photoCatalogUrl = JSON.stringify(sanityReadQueryUrl(projectId, dataset, cmsPhotosQuery))
       const settingsUrl = JSON.stringify(sanityReadQueryUrl(projectId, dataset, cmsSiteSettingsQuery))
       const pageContentUrl = JSON.stringify(sanityReadQueryUrl(projectId, dataset, cmsPageContentQuery))
       const usePageContent = pageContentMode !== 'stable'
@@ -109,11 +88,15 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
       const params = new URLSearchParams(location.search);
       const preview = params.get('page-content-preview');
       const readPages = ${usePageContent} || preview === '1' || preview === 'true';
-      if (['/', '/photography', '/photography/'].includes(location.pathname)) {
-        preload(${settingsUrl});
-        if (readPages) preload(${pageContentUrl});
-      } else if (['/journal', '/journal/'].includes(location.pathname) && readPages === ${usePageContent} && window.top === window.self) {
-        preload(${journalUrl});
+      const path = location.pathname.replace(/\\/$/, '') || '/';
+      if (window.top === window.self && !window.opener && !params.has('studio-preview')) {
+        if (path === '/journal') {
+          if (readPages === ${usePageContent}) preload(${journalUrl});
+        } else {
+          if (path === '/' || path === '/photography') preload(${settingsUrl});
+          if (readPages) preload(${pageContentUrl});
+          preload(${photoCatalogUrl});
+        }
       }
     }
   `,
@@ -133,8 +116,16 @@ export default defineConfig(({ mode }) => {
     define: {
       __LAST_UPDATE__: JSON.stringify(new Date().toISOString()),
     },
+    build: {
+      rolldownOptions: { input: { gallery: 'index.html', privacy: 'privacy/index.html' } },
+    },
     plugins: [
       react(),
+      {
+        name: 'privacy-entry',
+        configureServer(server) { server.middlewares.use(privacyEntry) },
+        configurePreviewServer(server) { server.middlewares.use(privacyEntry) },
+      },
       dropWoffFallback(),
       fontPreloadPlugin(),
       cmsPreloadPlugin(env.VITE_SANITY_PROJECT_ID, env.VITE_SANITY_DATASET ?? 'production', env.VITE_PAGE_CONTENT_MODE),

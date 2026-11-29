@@ -1,3 +1,5 @@
+import "../styles/journeyMap.css";
+import "../styles/experimentIndex.css";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { ArrowUpRight, ChevronDown } from "lucide-react";
 import type { Photo } from "../data/photos";
@@ -79,7 +81,7 @@ export function JourneyMapExperiment({ photos, onOpen }: JourneyMapExperimentPro
       <section className="journey-parallax" aria-label="Layered landscape introduction">
         <div className="journey-parallax__layers" aria-hidden="true">
           {stops.slice(0, 6).map((stop, index) => (
-            <img key={stop.photo.id} src={sizedImageUrl(stop.photo.src, 1800, 80)} srcSet={imageSrcSet(stop.photo.src, [900, 1400, 1800], 80)} sizes="100vw" alt="" style={{ "--journey-layer": index } as CSSProperties} />
+            <img key={stop.photo.id} src={sizedImageUrl(stop.photo.src, 1800, 80)} srcSet={imageSrcSet(stop.photo.src, [900, 1400, 1800], 80)} sizes="100vw" loading="lazy" decoding="async" alt="" style={{ "--journey-layer": index } as CSSProperties} />
           ))}
         </div>
         <div className="journey-parallax__cover">

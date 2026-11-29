@@ -1,8 +1,6 @@
 import type { StructureResolver } from "sanity/structure";
 import { orderableDocumentListDeskItem } from "@sanity/orderable-document-list";
-import { PhotoImportDashboard } from "./components/PhotoImportDashboard";
-import { PhotoLibraryDashboard } from "./components/PhotoLibraryDashboard";
-import { PhotoMapEditorDashboard } from "./components/PhotoMapEditorDashboard";
+import { PhotoImportDashboard, PhotoLibraryDashboard, PhotoMapEditorDashboard } from "./components/DashboardPanes";
 import { PageDraftPreview } from "./components/PageDraftPreview";
 import { PagePhotoUsage } from "./components/PhotoUsageInput";
 import { contentPageKeys, contentPages } from "../src/lib/pageContentPages";

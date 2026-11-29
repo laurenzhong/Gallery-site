@@ -14,6 +14,7 @@ export function Header({
   scrollWithPage?: "always" | "mobile";
 }) {
   const headerRef = useRef<HTMLElement>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const scrollClass = scrollWithPage === "always" ? " site-header--scroll-with-page"
@@ -36,6 +37,7 @@ export function Header({
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         closeMenu();
+        toggleRef.current?.focus({ preventScroll: true });
       }
     };
 
@@ -94,6 +96,7 @@ export function Header({
 
         <button
           type="button"
+          ref={toggleRef}
           className="menu-toggle"
           aria-label={menuOpen ? "Close menu" : "Open menu"}
           aria-expanded={menuOpen}

@@ -45,6 +45,11 @@ export type GalleryContent = {
   error?: string;
 };
 
+const staticPhotosByFilename = new Map<string, Photo>();
+for (const photo of staticPhotos) {
+  if (!staticPhotosByFilename.has(photo.filename)) staticPhotosByFilename.set(photo.filename, photo);
+}
+
 const staticContent: GalleryContent = {
   photos: staticPhotos,
   photoMeta: staticPhotoMeta,
@@ -127,7 +132,7 @@ function toPhoto(photo: CmsPhoto): Photo | null {
     return null;
   }
 
-  const staticMatch = staticPhotos.find((item) => item.filename === photo.filename);
+  const staticMatch = staticPhotosByFilename.get(photo.filename);
   const staticLatitude = staticMatch?.latitude;
   const staticLongitude = staticMatch?.longitude;
   const visibility = photo.geo?.visibility ?? "exact";
@@ -184,7 +189,7 @@ function resolvePhotoSrc(
   filename?: string,
 ): string | undefined {
   if (!shouldUseRemoteImages() && import.meta.env.DEV && filename) {
-    const localPhoto = staticPhotos.find((photo) => photo.filename === filename);
+    const localPhoto = staticPhotosByFilename.get(filename);
     if (localPhoto) {
       return localPhoto.src;
     }
@@ -529,7 +534,7 @@ function toGalleryContent({
   pageContent,
 }: CmsGalleryDocuments): GalleryContent {
   const cmsPhotoEntries = cmsPhotos.map(toPhoto).filter((photo): photo is Photo => photo !== null);
-  const harborFallbackPhoto = staticPhotos.find((photo) => photo.filename === "DSC_5026.JPG");
+  const harborFallbackPhoto = staticPhotosByFilename.get("DSC_5026.JPG");
   const needsHarborFallback =
     harborFallbackPhoto && !cmsPhotoEntries.some((photo) => photo.filename === harborFallbackPhoto.filename);
   const photos = uniquePhotosById(

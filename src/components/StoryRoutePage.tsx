@@ -1,3 +1,4 @@
+import "../styles/trailRoute.css";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import L, { type LayerGroup, type Map as LeafletMap, type Marker, type Polyline } from "leaflet";
 import "leaflet/dist/leaflet.css";

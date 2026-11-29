@@ -91,7 +91,7 @@ function BalconyHero({ photo }: { photo: Photo }) {
         className="balcony-hero-detail"
         style={{ opacity: showPreview ? 0 : 1 }}
         src={sizedImageUrl(photo.src, 1800, 88)}
-        srcSet={imageSrcSet(photo.src, [1200, 2200], 88)}
+        srcSet={imageSrcSet(photo.src, [480, 800, 1200, 1600, 2200], 88)}
         sizes="100vw"
         alt={photo.altText || `${photo.category} ${photo.title}`}
         width={photo.width}

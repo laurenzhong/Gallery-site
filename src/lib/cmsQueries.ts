@@ -407,6 +407,7 @@ export function sanityReadQueryUrl(projectId: string, dataset: string, query: st
   const url = new URL(`/v${sanityApiVersion}/data/query/${encodeURIComponent(dataset)}`, `https://${projectId}.apicdn.sanity.io`);
   url.searchParams.set("query", query);
   url.searchParams.set("returnQuery", "false");
+  url.searchParams.set("perspective", "published");
   return url.href;
 }
 

@@ -1,0 +1,56 @@
+:root {
+  color: #ffffff;
+  background: #050505;
+  font-family: Poppins, "Helvetica Neue", Arial, sans-serif;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  --aqua: #8cefe9;
+  --yellow: #ffc928;
+  --black: #050505;
+  --soft-white: #e8e6e6;
+  --muted: rgba(232, 230, 230, 0.72);
+  --header-h: 150px;
+  --title-h: 118px;
+  --hero-h: 39.06vw;
+  --rail-gap: 24px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+  scrollbar-gutter: stable;
+  background: var(--black);
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+  overflow-x: hidden;
+  background: var(--black);
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button {
+  font: inherit;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  margin: -1px;
+  clip: rect(0, 0, 0, 0);
+  overflow: visible;
+  white-space: nowrap;
+}

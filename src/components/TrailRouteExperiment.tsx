@@ -1,3 +1,4 @@
+import "../styles/trailRoute.css";
 import { useState } from "react";
 import type { Photo } from "../data/photos";
 import { storyRoutes } from "../data/routes";

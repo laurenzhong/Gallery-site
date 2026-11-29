@@ -175,15 +175,12 @@ function App() {
   );
   const photographyHero = earlyPhotographyHero ?? (isPhotographyHeroLoading ? undefined : heroPhoto);
 
-  const activePhoto = useMemo(() => {
-    if (!photoRouteSlug) return undefined;
-    return photos.find((photo) => matchesPhotoSlug(photo, photoRouteSlug));
-  }, [photoRouteSlug, photos]);
-
   const activePhotoIndex = useMemo(() => {
     if (!photoRouteSlug) return -1;
     return photos.findIndex((photo) => matchesPhotoSlug(photo, photoRouteSlug));
   }, [photoRouteSlug, photos]);
+
+  const activePhoto = photos[activePhotoIndex];
 
   const activeStory = useMemo(() => {
     if (!storyRouteSlug) return undefined;
@@ -414,34 +411,9 @@ function App() {
           ) : activeStory ? (
             <StoryDetail photo={activeStory.photo} story={activeStory.story} onOpen={openModulePhoto} />
           ) : photoRouteSlug && activePhoto ? (
-            <>
-              <section className="page-title-band" id="top" aria-labelledby="page-title">
-                <h1 id="page-title">{previewHome?.title || "Photography"}</h1>
-                {homeSubtitle && <p className="page-title-subtitle">{homeSubtitle}</p>}
-              </section>
-
-              <section className="hero" aria-label="Featured photograph">
-                {heroPhoto ? (
-                  <img
-                    className="hero-image"
-                    src={sizedImageUrl(heroPhoto.src, 2400, 88)}
-                    srcSet={imageSrcSet(heroPhoto.src, [1400, 2000, 2800], 88)}
-                    sizes="100vw"
-                    width={heroPhoto.width}
-                    height={heroPhoto.height}
-                    alt=""
-                    aria-hidden="true"
-                    loading="eager"
-                    fetchPriority="high"
-                    decoding="async"
-                  />
-                ) : null}
-              </section>
-
-              {previewHome?.sections ? <PageSections sections={previewHome.sections} onOpen={openModulePhoto} home /> : (
-                <GallerySections photos={photos} homepageLayout={homepageLayout} onOpen={openModulePhoto} />
-              )}
-            </>
+            <section className="page-title-band" id="top" aria-labelledby="page-title">
+              <h1 id="page-title">{activePhoto.title}</h1>
+            </section>
           ) : (photoRouteSlug || storyRouteSlug) && content.isLoading ? (
             <section className="detail-page detail-empty" aria-labelledby="detail-loading-title">
               <p className="detail-kicker">Loading</p>
@@ -582,9 +554,10 @@ function App() {
         aboutData={aboutData}
         showPreview={showPreview}
         variant="photo"
-        deferPhoto={isPhotographyPage || isYearArchivePage || isJournalPage}
+        deferPhoto
         photoPreloadDistance={isPhotographyPage ? (isPhotographyGalleryLoading ? null : 1500)
-          : isJournalPage ? (journalContentReady ? 1000 : null) : 0}
+          : isJournalPage ? (journalContentReady ? 1000 : null)
+          : (photoRouteSlug && activePhoto) ? null : isYearArchivePage ? 0 : content.isLoading ? null : 450}
         backToTop={isJournalPage ? "floating" : isArchivePage ? "hidden" : "footer"}
       />
 

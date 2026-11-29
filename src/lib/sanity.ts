@@ -1,4 +1,3 @@
-import { createClient, type SanityClient } from "@sanity/client";
 import { cmsPageContentQuery, sanityApiVersion, sanityReadQueryUrl, type CmsPageContent } from "./cmsQueries";
 
 const projectId = import.meta.env.VITE_SANITY_PROJECT_ID;
@@ -8,40 +7,15 @@ export function isSanityConfigured() {
   return Boolean(projectId && dataset);
 }
 
-export function getSanityClient(): SanityClient | null {
-  if (!isSanityConfigured()) {
-    return null;
-  }
-
-  return createClient({
-    projectId,
-    dataset,
-    apiVersion: sanityApiVersion,
-    perspective: "published",
-    // Public browser reads use Sanity's read CDN in every environment. This
-    // keeps local development on the same published content as production.
-    useCdn: true,
-  });
-}
-
 export async function fetchCms<T>(query: string): Promise<T> {
-  const client = getSanityClient();
-  if (!client || !projectId) {
-    throw new Error("Sanity is not configured");
-  }
+  if (!isSanityConfigured()) throw new Error("Sanity is not configured");
 
-  if (!import.meta.env.DEV) {
-    return client.fetch<T>(query);
-  }
-
-  // Prefer the same-origin Vite proxy in development so local reads do not
-  // depend on Sanity's browser CORS list. If that proxy is temporarily down,
-  // retry through Sanity's read CDN instead of leaving the app on old static
-  // content.
-  const url = new URL(`/sanity/v${sanityApiVersion}/data/query/${dataset}`, window.location.origin);
+  const url = import.meta.env.DEV
+    ? new URL(`/sanity/v${sanityApiVersion}/data/query/${dataset}`, window.location.origin)
+    : new URL(sanityReadQueryUrl(projectId, dataset, query));
   url.searchParams.set("perspective", "published");
   url.searchParams.set("query", query);
-  const post = url.href.length > 7500;
+  const post = url.href.length > (import.meta.env.DEV ? 7500 : 11264);
   if (post) url.searchParams.delete("query");
   try {
     const response = await window.fetch(url, post ? {
@@ -58,7 +32,9 @@ export async function fetchCms<T>(query: string): Promise<T> {
   }
 
   try {
-    return await client.fetch<T>(query);
+    // Keep the SDK's CDN fallback and retries off the successful read path.
+    const { createClient } = await import("@sanity/client");
+    return await createClient({ projectId, dataset, apiVersion: sanityApiVersion, perspective: "published", useCdn: true }).fetch<T>(query);
   } catch (error) {
     throw new Error(`Sanity request failed: ${error instanceof Error ? error.message : "unknown error"}`);
   }

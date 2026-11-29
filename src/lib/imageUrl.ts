@@ -16,5 +16,6 @@ export function sizedImageUrl(src: string, width: number, quality = 82) {
 }
 
 export function imageSrcSet(src: string, widths: number[], quality = 82) {
+  if (!src.includes("cdn.sanity.io")) return undefined;
   return widths.map((width) => `${sizedImageUrl(src, width, quality)} ${width}w`).join(", ");
 }

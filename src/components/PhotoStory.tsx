@@ -9,7 +9,7 @@ import {
   type PhotoStory as PhotoStoryData,
 } from "../data/stories";
 import { photoPath, storyPath } from "../lib/routes";
-import { sizedImageUrl } from "../lib/imageUrl";
+import { imageSrcSet, sizedImageUrl } from "../lib/imageUrl";
 
 type PhotoStoryProps = {
   photos: Photo[];
@@ -39,7 +39,9 @@ function MetaCard({ photo, meta }: { photo: Photo; meta: PhotoMeta }) {
   return (
     <article className="story-meta-card">
       <div className="story-meta-photo">
-        <img src={photo.src} alt={`${photo.category} ${photo.title}`} loading="lazy" decoding="async" />
+        <img src={sizedImageUrl(photo.src, 900, 88)} srcSet={imageSrcSet(photo.src, [360, 600, 900, 1400, 2000], 88)}
+          sizes="auto, (max-width: 700px) 92vw, (max-width: 1000px) 46vw, 30vw"
+          width={photo.width} height={photo.height} alt={`${photo.category} ${photo.title}`} loading="lazy" decoding="async" />
       </div>
       <div className="story-meta-body">
         <h3 className="story-meta-title">{photo.title}</h3>
@@ -180,7 +182,9 @@ export function AboutSection({
         <div className="story-about-bio">
           {image && (
             <figure className="about-page-photo">
-              <img src={image.src} alt={image.alt} width={image.width} height={image.height} />
+              <img src={sizedImageUrl(image.src, 520, 85)} srcSet={imageSrcSet(image.src, [260, 520, 780, 1040], 85)}
+                sizes="(max-width: 460px) 60vw, 260px" alt={image.alt} width={image.width} height={image.height}
+                decoding="async" fetchPriority="high" />
               {image.caption && <figcaption>{image.caption}</figcaption>}
             </figure>
           )}

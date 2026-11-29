@@ -1,3 +1,4 @@
+import "../styles/referenceArchive.css";
 import { useMemo, useState } from "react";
 import { ArrowRight, ArrowUpRight, Grid2X2, List, Map, MoveRight } from "lucide-react";
 import type { Photo } from "../data/photos";

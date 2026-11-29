@@ -1,0 +1,269 @@
+body:has(.trail-route-experiment) .site-header { position: relative; top: auto; background: #0a0a0a; }
+body:has(.trail-route-experiment) .cms-source-badge { position: absolute; }
+main:has(> .trail-route-experiment) { margin-top: 0; }
+
+.trail-route-experiment {
+  --trail-ink: #26313a;
+  --trail-paper: #eeece5;
+  --trail-route: #b6424b;
+  --trail-gutter: clamp(16px, 5vw, 72px);
+  background: var(--trail-paper);
+  color: var(--trail-ink);
+}
+
+.trail-route-summary,
+.trail-route-body,
+.trail-route-footer {
+  width: min(100%, 1440px);
+  margin-inline: auto;
+  padding-inline: var(--trail-gutter);
+}
+
+.trail-route-summary {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  column-gap: 24px;
+  row-gap: 10px;
+  padding-block: 22px 18px;
+  border-bottom: 1px solid #d4d4c8;
+}
+.trail-route-summary h1 {
+  margin: 0;
+  font: 400 clamp(24px, 3vw, 36px)/1.15 "Playfair Display", Georgia, serif;
+  letter-spacing: -.025em;
+  overflow-wrap: anywhere;
+}
+.trail-route-summary__location { margin: 0 0 4px; color: #52645d; font-size: 13px; }
+.trail-route-stats { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 8px; color: #43564e; font-size: 13px; }
+.trail-route-stats strong { color: var(--trail-ink); font-weight: 600; }
+.trail-route-summary--status { min-height: 170px; align-content: flex-start; }
+.trail-route-status p { margin: 0; }
+
+.trail-route-toolbar { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.trail-route-toolbar :is(a, button), .trail-route-status button, .trail-route-footer a {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: #354e47;
+  font: 650 13px/1.3 system-ui, sans-serif;
+  cursor: pointer;
+}
+.trail-route-toolbar .trail-route-map-toggle { display: none; }
+.trail-route-toolbar :is(a, button):hover, .trail-route-status button:hover, .trail-route-footer a:hover { text-decoration: underline; }
+.trail-route-toolbar :is(a, button):focus-visible, .trail-route-status button:focus-visible, .trail-route-footer a:focus-visible {
+  outline: 2px solid #324f45;
+  outline-offset: 2px;
+}
+
+.trail-route-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr);
+  gap: clamp(24px, 4vw, 64px);
+  align-items: start;
+  padding-block: 24px 32px;
+}
+.trail-route-story { grid-area: 1 / 1; min-width: 0; }
+.trail-route-chapter {
+  padding: clamp(24px, 4vw, 54px) 0;
+  border-bottom: 1px solid #d4d4c8;
+  scroll-margin-top: 16px;
+}
+.trail-route-chapter:first-child { padding-top: 0; }
+.trail-route-chapter:focus-visible { outline: 2px solid var(--trail-route); outline-offset: 4px; }
+.trail-route-chapter__eyebrow, .trail-route-chapter__place, .trail-route-chapter__meta {
+  color: #52645d;
+  font: 12px/1.5 "JetBrains Mono", Consolas, monospace;
+  letter-spacing: .045em;
+  text-transform: uppercase;
+}
+.trail-route-chapter__eyebrow { display: flex; gap: 12px; }
+.trail-route-chapter__eyebrow span { color: var(--trail-route); }
+.trail-route-chapter h2 {
+  margin: 9px 0 0;
+  font: 400 clamp(28px, 4vw, 46px)/1.12 "Playfair Display", Georgia, serif;
+  letter-spacing: -.04em;
+}
+.trail-route-chapter__place { margin: 5px 0 0; }
+.trail-route-chapter__note { max-width: 60ch; margin: 14px 0 0; font-size: clamp(16px, 1.6vw, 19px); line-height: 1.55; }
+.trail-route-chapter__meta { margin: 13px 0 0; }
+.trail-route-chapter figure { max-width: 640px; margin: 18px 0 0; }
+.trail-route-chapter figure > button {
+  position: relative;
+  display: block;
+  width: 100%;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: #d6d9d8;
+  cursor: zoom-in;
+}
+.trail-route-chapter figure > button img { display: block; width: 100%; height: auto; max-height: 75vh; object-fit: contain; }
+.trail-route-chapter figure button:focus-visible { outline: 2px solid var(--trail-route); outline-offset: 2px; }
+.trail-route-chapter figure > button span {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  padding: 8px 10px;
+  background: #151a1ec9;
+  color: #fff;
+  font-size: 12px;
+}
+.trail-route-chapter figcaption { padding: 7px 0; color: #52645d; font: italic 13px "Playfair Display", Georgia, serif; }
+.trail-route-photo-strip { display: flex; gap: 8px; padding: 9px 0 3px; overflow-x: auto; }
+.trail-route-photo-strip button { flex: 0 0 68px; height: 54px; padding: 0; border: 1px solid #bfcac0; background: #d6d9d8; cursor: zoom-in; }
+.trail-route-photo-strip img { display: block; width: 100%; height: 100%; object-fit: cover; }
+
+.trail-route-map-panel {
+  grid-area: 1 / 2;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid #bfcac0;
+  border-radius: 4px;
+  background: #dfe5df;
+  isolation: isolate;
+}
+.trail-route-map-panel__map-wrap { position: relative; height: clamp(280px, 44svh, 450px); overflow: hidden; background: #c3d0c6; }
+.trail-route-map-panel__map { width: 100%; height: 100%; }
+.trail-route-map-panel__map .leaflet-control-attribution { padding: 3px 6px; border: 0; background: #f3eee5e8; color: #52645d; font: 9px "JetBrains Mono", Consolas, monospace; }
+.trail-route-map-panel__map .leaflet-control-attribution a { color: #354e47; }
+.trail-route-map-panel__controls { position: absolute; z-index: 600; top: 12px; right: 12px; display: grid; gap: 5px; }
+.trail-route-map-panel__controls button {
+  width: 44px;
+  height: 44px;
+  border: 1px solid #a7b1a7;
+  border-radius: 50%;
+  background: #f6f0e5;
+  color: #354e47;
+  font-size: 19px;
+  cursor: pointer;
+}
+.trail-route-map-panel__controls button:hover { background: #fffaf0; }
+.trail-route-map-panel__controls button:focus-visible { outline: 2px solid #324f45; }
+.trail-route-map-panel__current { display: grid; gap: 4px; padding: 12px 16px; border-block: 1px solid #bbc8be; }
+.trail-route-map-panel__current :is(span, small) { color: #52645d; font: 11px/1.4 "JetBrains Mono", Consolas, monospace; }
+.trail-route-map-panel__current strong { color: #354e47; font: 400 22px/1.15 "Playfair Display", Georgia, serif; }
+
+.trail-route-marker-shell { border: 0; background: transparent; }
+.trail-route-marker { display: grid; width: 38px; height: 38px; place-items: center; border: 1px solid #405b54; border-radius: 50% 50% 50% 5px; background: #e9e6db; box-shadow: 0 6px 12px rgba(33, 39, 34, .2); transform: rotate(-45deg); transition: transform 180ms ease, background 180ms ease, box-shadow 180ms ease; }
+.trail-route-marker b { color: #405b54; font: 10px "JetBrains Mono", monospace; transform: rotate(45deg); }
+.trail-route-marker.is-active { border-color: var(--trail-route); background: var(--trail-route); box-shadow: 0 0 0 5px rgba(182, 66, 75, .18), 0 7px 15px rgba(33, 39, 34, .27); transform: rotate(-45deg) scale(1.18); }
+.trail-route-marker.is-active b { color: #fff5eb; }
+.trail-route-marker.is-past { border-color: #b6424b; background: #ead9d3; }
+.trail-route-marker.is-past b { color: #a6494d; }
+.trail-route-point-marker-shell { border: 0; background: transparent; }
+.trail-route-point-marker { display: grid; width: 24px; height: 24px; place-items: center; border: 1px solid #405b54; border-radius: 50%; background: rgba(233, 230, 219, .9); box-shadow: 0 3px 8px rgba(33, 39, 34, .18); cursor: pointer; }
+.trail-route-point-marker b { color: #405b54; font: 8px "JetBrains Mono", monospace; }
+.trail-route-point-marker.has-photo { border-color: var(--trail-route); background: #f2d8d2; }
+.trail-route-point-marker.has-photo b { color: #a6494d; }
+.trail-route-photo-marker-shell { border: 0; background: transparent; }
+.trail-route-photo-marker { display: grid; width: 24px; height: 24px; place-items: center; border: 1px solid #b6424b; border-radius: 50%; background: #b6424b; box-shadow: 0 3px 8px rgba(33, 39, 34, .22); color: #fff5eb; cursor: pointer; font-size: 12px; }
+
+.trail-route-elevation { padding: 9px 16px 5px; }
+.trail-route-elevation__head {
+  display: flex;
+  justify-content: space-between;
+  color: #52645d;
+  font: 10px "JetBrains Mono", Consolas, monospace;
+  text-transform: uppercase;
+}
+.trail-route-elevation svg { display: block; width: 100%; height: 34px; margin-top: 4px; overflow: visible; }
+.trail-route-elevation path { fill: none; stroke: #405b54; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.trail-route-elevation circle { fill: var(--trail-route); stroke: #f2eee4; stroke-width: 1.4; }
+
+.trail-route-map-panel__list { display: grid; max-height: 18rem; padding: 0 16px; overflow: auto; }
+.trail-route-map-panel__list button {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 3px;
+  border: 0;
+  border-top: 1px solid #bfcac0;
+  background: transparent;
+  color: #40534e;
+  text-align: left;
+  cursor: pointer;
+}
+.trail-route-map-panel__list button span { color: var(--trail-route); font: 11px "JetBrains Mono", Consolas, monospace; }
+.trail-route-map-panel__list button strong { font-size: 13px; font-weight: 500; }
+.trail-route-map-panel__list button small { color: #52645d; font: 11px "JetBrains Mono", Consolas, monospace; }
+.trail-route-map-panel__list button:hover strong, .trail-route-map-panel__list button[aria-current] strong { color: var(--trail-route); }
+.trail-route-map-panel__list button[aria-current] { background: #f2eee4; }
+.trail-route-map-panel__list button:focus-visible { outline: 2px solid var(--trail-route); outline-offset: -2px; }
+.trail-route-footer { padding-bottom: 24px; }
+.trail-route-minimap { display: none; }
+
+@media (min-width: 981px) and (min-height: 480px) {
+  .trail-route-experiment--public .trail-route-map-panel {
+    position: sticky;
+    top: 16px;
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100svh - 32px);
+    overflow: auto;
+  }
+  .trail-route-experiment--public .trail-route-map-panel__map-wrap { height: clamp(176px, 42svh, 420px); }
+  .trail-route-experiment--public :is(.trail-route-map-panel__map-wrap, .trail-route-map-panel__current, .trail-route-elevation) {
+    flex-shrink: 0;
+  }
+  .trail-route-experiment--public .trail-route-map-panel__list { min-height: 0; }
+}
+
+@media (max-width: 980px) {
+  .trail-route-summary { padding-block: 16px 4px; }
+  .trail-route-toolbar { width: 100%; justify-content: space-between; }
+  .trail-route-toolbar .trail-route-map-toggle { display: inline-flex; }
+  .trail-route-body { grid-template-columns: minmax(0, 1fr); gap: 20px; padding-block: 18px 24px; }
+  .trail-route-story, .trail-route-map-panel { grid-area: auto; }
+  .trail-route-map-panel:not(.is-expanded) { display: none; }
+  .trail-route-map-panel__map-wrap { height: clamp(230px, 42svh, 380px); }
+
+  body:has(.trail-route-experiment--public) { overflow-x: clip; }
+  .trail-route-body:has(> .trail-route-minimap) { grid-template-areas: "story"; }
+  .trail-route-body:has(> .trail-route-minimap):has(> .trail-route-map-panel.is-expanded) {
+    grid-template-areas: "map" "story";
+  }
+  .trail-route-body:has(> .trail-route-minimap) > .trail-route-map-panel.is-expanded { grid-area: map; }
+  .trail-route-body:has(> .trail-route-minimap) > .trail-route-story { grid-area: story; }
+  .trail-route-minimap {
+    position: sticky;
+    z-index: 2;
+    top: calc(env(safe-area-inset-top, 0px) + 12px);
+    grid-area: story;
+    justify-self: end;
+    display: block;
+    width: clamp(104px, 30vw, 144px);
+    height: clamp(80px, 23vw, 108px);
+    margin-inline-end: max(0px, calc(env(safe-area-inset-right, 0px) - var(--trail-gutter)));
+    overflow: hidden;
+    border: 1px solid #a7b1a7;
+    border-radius: 8px;
+    background: #dfe5df;
+    box-shadow: 0 2px 10px #26313a26;
+    opacity: .84;
+    pointer-events: none;
+  }
+  .trail-route-minimap__map { width: 100%; height: 100%; background: #dfe5df; }
+  .trail-route-minimap .leaflet-control-attribution {
+    padding: 0 3px;
+    background: #f3eee5eb;
+    color: #354e47;
+    font: 7px/8px system-ui, sans-serif;
+    pointer-events: none;
+  }
+  .trail-route-minimap .leaflet-control-attribution a { color: inherit; pointer-events: auto; }
+}
+
+@media (max-width: 640px) {
+  body:has(.trail-route-experiment) .site-header .menu-toggle { position: absolute; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .trail-route-experiment *, .trail-route-experiment *::after { transition-duration: .01ms !important; }
+}

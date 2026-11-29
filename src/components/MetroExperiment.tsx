@@ -1,3 +1,4 @@
+import "../styles/experimentIndex.css";
 import { useMemo, useState } from "react";
 import type { Photo } from "../data/photos";
 import { imageSrcSet, sizedImageUrl } from "../lib/imageUrl";

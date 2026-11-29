@@ -15,7 +15,8 @@ const storyComponents: PortableTextComponents = {
   types: {
     image: ({ value }) => value.src ? (
       <figure className="story-detail-inline-image">
-        <img src={sizedImageUrl(value.src, 1400)} alt={value.alt ?? ""} width={value.width} height={value.height} loading="lazy" decoding="async" />
+        <img src={sizedImageUrl(value.src, 1400)} srcSet={imageSrcSet(value.src, [480, 760, 1100, 1520, 2200])}
+          sizes="auto, (max-width: 820px) calc(100vw - 32px), 760px" alt={value.alt ?? ""} width={value.width} height={value.height} loading="lazy" decoding="async" />
       </figure>
     ) : null,
   },
@@ -41,8 +42,8 @@ export function StoryDetail({ photo, story, onOpen }: StoryDetailProps) {
       <figure className="story-detail-cover">
         <img
           src={sizedImageUrl(photo.src, 2200, 88)}
-          srcSet={imageSrcSet(photo.src, [1000, 1600, 2400], 88)}
-          sizes="100vw"
+          srcSet={imageSrcSet(photo.src, [480, 800, 1000, 1600, 2400], 88)}
+          sizes="(max-width: 640px) calc(100vw - 32px), (max-width: 1180px) 92vw, 1086px"
           alt={photo.altText || `${photo.category} ${photo.title}`}
           width={photo.width}
           height={photo.height}

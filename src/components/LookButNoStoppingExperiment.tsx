@@ -1,3 +1,4 @@
+import "../styles/lookBut.css";
 import { useEffect, useMemo, useRef } from "react";
 import { ArrowUpRight, ChevronDown } from "lucide-react";
 import CanvasMap from "../lib/lookbut/canvas-map";
@@ -78,7 +79,7 @@ export function LookButNoStoppingExperiment({ photos, onOpen, mapSrc = "/lookbut
               key={chapter.photo.id}
               src={sizedImageUrl(chapter.photo.src, 1800, 78)}
               srcSet={imageSrcSet(chapter.photo.src, [900, 1400, 1800], 78)}
-              sizes="100vw"
+              sizes="100vw" loading="lazy" decoding="async"
               alt=""
               style={{ "--lookbut-layer": index } as React.CSSProperties}
             />
