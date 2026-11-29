@@ -113,13 +113,13 @@ export function AdvancedPhotoLightbox({
   const [touchStart, setTouchStart] = useState<{ x: number; y: number } | null>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const figureRef = useRef<HTMLElement>(null);
+  const detailsRef = useRef<HTMLDivElement>(null);
   const [frame, setFrame] = useState<PhotoFrame>();
   const [readyPhoto, setReadyPhoto] = useState<Photo>();
   const photo = index >= 0 ? photos[index] : undefined;
   const isOpen = Boolean(photo);
   const meta = photo ? photoMeta[photo.filename] : undefined;
   const story = photo ? photoStories[photo.filename]?.[0] : undefined;
-  const hasStory = Boolean(story);
   const canGoPrev = index > 0;
   const canGoNext = index < photos.length - 1;
 
@@ -172,6 +172,7 @@ export function AdvancedPhotoLightbox({
 
   useEffect(() => {
     setCopyState("idle");
+    if (detailsRef.current) detailsRef.current.scrollTop = 0;
   }, [photo?.id]);
 
   if (!photo) return null;
@@ -255,21 +256,21 @@ export function AdvancedPhotoLightbox({
           <ChevronRight size={36} strokeWidth={1.7} />
         </button>
 
-        <div className={`advanced-lightbox-layout${hasStory ? "" : " advanced-lightbox-layout--no-story"}`}>
-          <div className="advanced-lightbox-media-column">
-            <figure className="advanced-lightbox-photo" ref={figureRef}>
-              {frame && nearbyIndexes.map((photoIndex) => {
-                const candidate = photos[photoIndex];
-                const active = photoIndex === index;
-                if (!candidate || (!active && !candidate.src.includes("cdn.sanity.io"))) return null;
-                return (
-                  <LightboxPhoto key={`${photoIndex}:${candidate.id}:${candidate.src}`} photo={candidate} active={active}
-                    frame={frame} onReady={prioritizeCurrentPhoto ? setReadyPhoto : undefined}
-                    preview={openingPreview?.photoId === candidate.id ? openingPreview.src : undefined} />
-                );
-              })}
-            </figure>
+        <div className="advanced-lightbox-layout">
+          <figure className="advanced-lightbox-photo" ref={figureRef}>
+            {frame && nearbyIndexes.map((photoIndex) => {
+              const candidate = photos[photoIndex];
+              const active = photoIndex === index;
+              if (!candidate || (!active && !candidate.src.includes("cdn.sanity.io"))) return null;
+              return (
+                <LightboxPhoto key={`${photoIndex}:${candidate.id}:${candidate.src}`} photo={candidate} active={active}
+                  frame={frame} onReady={prioritizeCurrentPhoto ? setReadyPhoto : undefined}
+                  preview={openingPreview?.photoId === candidate.id ? openingPreview.src : undefined} />
+              );
+            })}
+          </figure>
 
+          <div className="advanced-lightbox-details" ref={detailsRef}>
             <section className="advanced-lightbox-meta" aria-labelledby="advanced-lightbox-meta-title">
               <div className="advanced-lightbox-section-head">
                 <p>{photo.category}</p>
@@ -294,24 +295,24 @@ export function AdvancedPhotoLightbox({
             </section>
 
             <LightboxFilmstrip photos={photos} index={index} onNavigate={onNavigate} />
+
+            {story ? (
+              <article className="advanced-lightbox-story" aria-labelledby="advanced-lightbox-story-title">
+                <div className="advanced-lightbox-section-head">
+                  <p>Journal Note</p>
+                  <h2 id="advanced-lightbox-story-title">{story.title}</h2>
+                </div>
+
+                {story.excerpt ? <p className="advanced-lightbox-story-excerpt">{story.excerpt}</p> : null}
+
+                <div className="advanced-lightbox-story-body">
+                  {story.body.map((paragraph, paragraphIndex) => (
+                    <p key={paragraphIndex}>{paragraph}</p>
+                  ))}
+                </div>
+              </article>
+            ) : null}
           </div>
-
-          {story ? (
-            <article className="advanced-lightbox-story" aria-labelledby="advanced-lightbox-story-title">
-              <div className="advanced-lightbox-section-head">
-                <p>Journal Note</p>
-                <h2 id="advanced-lightbox-story-title">{story.title}</h2>
-              </div>
-
-              {story.excerpt ? <p className="advanced-lightbox-story-excerpt">{story.excerpt}</p> : null}
-
-              <div className="advanced-lightbox-story-body">
-                {story.body.map((paragraph, paragraphIndex) => (
-                  <p key={paragraphIndex}>{paragraph}</p>
-                ))}
-              </div>
-            </article>
-          ) : null}
         </div>
       </div>
     </dialog>
