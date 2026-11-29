@@ -15,6 +15,22 @@ export type PageContentAdapterResult = {
   warnings: string[];
 };
 
+export function sectionPhotoReferences(section: CmsPageSection): (CmsStoryPhoto | undefined)[] {
+  switch (section.type) {
+    case "featureCardsSlot":
+      return section.cards?.map((card) => card.photo) ?? [];
+    case "gallerySlot":
+      return section.photos ?? [];
+    case "heroSlot":
+    case "bannerSlot":
+      return [section.photo];
+    case "harborSlot":
+      return [section.heroPhoto, section.featurePhoto, ...(section.carouselPhotos ?? []), ...(section.stackPhotos ?? []), ...(section.squarePhotos ?? [])];
+    default:
+      return [];
+  }
+}
+
 function photoResolver(allPhotos: Photo[], draft: boolean) {
   const photosById = new Map(allPhotos.map((photo) => [photo.id, photo]));
 
@@ -62,6 +78,11 @@ function defaultPresentation(slot: Extract<CmsPageSection, { type: "gallerySlot"
   return "landscapeCarousel";
 }
 
+export function galleryPhotoLimit(section: Extract<CmsPageSection, { type: "gallerySlot" }>) {
+  if (section.limit !== undefined && Number.isInteger(section.limit)) return Math.min(Math.max(section.limit, 1), 48);
+  return section.sourceMode === "category" ? 18 : 48;
+}
+
 function adaptSections(
   input: CmsPageSection[] | undefined,
   resolve: PhotoResolver,
@@ -95,7 +116,7 @@ function adaptSections(
     if (section.type === "gallerySlot") {
       const category = section.category;
       const useCategory = section.sourceMode === "category";
-      const limit = Number.isInteger(section.limit) ? Math.min(Math.max(section.limit!, 1), 48) : useCategory ? 18 : 48;
+      const limit = galleryPhotoLimit(section);
       const selected = useCategory
         ? allPhotos.filter((photo) => category?.isVisible !== false && (category?.id ? photo.categoryId === category.id : category?.title === photo.category)).slice(0, limit)
         : resolve.many(section.photos);

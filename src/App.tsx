@@ -100,17 +100,19 @@ function App() {
   const showPageContentPreview = usesPublishedPageContent(import.meta.env.VITE_PAGE_CONTENT_MODE, window.location.search);
   const studioPreview = useStudioPreview(showPageContentPreview);
   const isJournalPage = pathname === "/journal";
+  const isAboutPage = pathname === "/about";
+  const loadAbout = isAboutPage && !draftPageKey && !studioPreview;
   const loadJournal = isJournalPage && !draftPageKey && !studioPreview;
   const { content, publishedHeroPhoto, isPublishedHeroLoading, journalPages } = useGalleryContent({
     useCacheInDevelopment: pathname === "/about",
     loadPublishedHeroEarly: isPhotographyPage,
     loadJournal,
+    loadAbout,
     studioPreview,
   });
   const { photos, photoMeta, photoStories, aboutData, homepageLayout, photobalconyLayout } = content;
   const isLongGalleryPage = isPhotographyPage || isBalconyPage;
   const isStoryPage = pathname === "/photostory";
-  const isAboutPage = pathname === "/about";
   const isMapPage = pathname === "/map";
   const isMapRoutePage = pathname === "/map/route";
   const isFooterPreviewPage = pathname === "/footer-preview";
@@ -136,7 +138,8 @@ function App() {
     showPageContentPreview,
     photos,
     studioPreview,
-    loadJournal ? { documents: journalPages, error: content.error } : undefined,
+    loadAbout ? { documents: content.isLoading ? undefined : content.aboutPages, error: content.error }
+      : loadJournal ? { documents: journalPages, error: content.error } : undefined,
   );
   const activePageContent = draftPageKey && draftPage !== null ? adaptedDraft : pageKey ? pageContentPreview.pages[pageKey] : undefined;
   const previewHome = draftPageKey === "home" && draftPage !== null ? adaptedDraft : pageContentPreview.pages.home;

@@ -1,7 +1,7 @@
 import { defineConfig, loadEnv, type Connect, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { Agent } from 'node:https'
-import { cmsJournalQuery, cmsPageContentQuery, cmsPhotosQuery, cmsSiteSettingsQuery, sanityReadQueryUrl } from './src/lib/cmsQueries.ts'
+import { cmsAboutQuery, cmsJournalQuery, cmsPageContentQuery, cmsPhotosQuery, cmsSiteSettingsQuery, sanityReadQueryUrl } from './src/lib/cmsQueries.ts'
 
 // Match the public /privacy URL used by Vercel when running Vite locally.
 const privacyEntry: Connect.NextHandleFunction = (req, _res, next) => {
@@ -65,6 +65,7 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
     apply: 'build',
     transformIndexHtml(_html, context) {
       if (!projectId || context.path !== '/index.html') return
+      const aboutUrl = JSON.stringify(sanityReadQueryUrl(projectId, dataset, cmsAboutQuery))
       const photoCatalogUrl = JSON.stringify(sanityReadQueryUrl(projectId, dataset, cmsPhotosQuery))
       const settingsUrl = JSON.stringify(sanityReadQueryUrl(projectId, dataset, cmsSiteSettingsQuery))
       const pageContentUrl = JSON.stringify(sanityReadQueryUrl(projectId, dataset, cmsPageContentQuery))
@@ -90,7 +91,9 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
       const readPages = ${usePageContent} || preview === '1' || preview === 'true';
       const path = location.pathname.replace(/\\/$/, '') || '/';
       if (window.top === window.self && !window.opener && !params.has('studio-preview')) {
-        if (path === '/journal') {
+        if (path === '/about') {
+          preload(readPages ? ${aboutUrl} : ${settingsUrl});
+        } else if (path === '/journal') {
           if (readPages === ${usePageContent}) preload(${journalUrl});
         } else {
           if (path === '/' || path === '/photography') preload(${settingsUrl});

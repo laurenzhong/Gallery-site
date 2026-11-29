@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import type { Photo } from "../data/photos";
-import { type CmsPageContent, type CmsPageSection, type CmsStoryPhoto } from "./cmsQueries";
+import { type CmsPageContent } from "./cmsQueries";
 import { toReferencedPhoto } from "./galleryContent";
 import type { HomepageContentSection } from "./homepageLayout";
-import { adaptPageContent, adaptPublishedPages, type AdaptedPages } from "./pageContentAdapter";
+import { adaptPageContent, adaptPublishedPages, sectionPhotoReferences, type AdaptedPages } from "./pageContentAdapter";
 import { fetchPublishedPageContent, isSanityConfigured } from "./sanity";
 import type { StudioPreview } from "./studioPreview";
 
@@ -30,22 +30,6 @@ function getPublishedHomeHero(home: CmsPageContent | undefined) {
     return undefined;
   }
   return { src: reference.src, width: reference.width || 1, height: reference.height || 1 };
-}
-
-function sectionPhotoReferences(section: CmsPageSection): (CmsStoryPhoto | undefined)[] {
-  switch (section.type) {
-    case "featureCardsSlot":
-      return section.cards?.map((card) => card.photo) ?? [];
-    case "gallerySlot":
-      return section.photos ?? [];
-    case "heroSlot":
-    case "bannerSlot":
-      return [section.photo];
-    case "harborSlot":
-      return [section.heroPhoto, section.featurePhoto, ...(section.carouselPhotos ?? []), ...(section.stackPhotos ?? []), ...(section.squarePhotos ?? [])];
-    default:
-      return [];
-  }
 }
 
 function getPublishedHomeGallery(home: CmsPageContent) {

@@ -270,14 +270,16 @@ const cmsReferencedPhotoFields = `
     "height": coalesce(image.asset->metadata.dimensions.height, dimensions.height)
 `;
 
-const cmsVisiblePhotos = `*[
+const visiblePhotoFilter = `
   _type == "photo" &&
   isHidden != true &&
   defined(image.asset->url) &&
   category->isVisible != false
-] | order(sortOrder asc, date desc, _id asc)`;
+`;
+const photoOrder = "order(sortOrder asc, date desc, _id asc)";
+const cmsVisiblePhotos = `*[${visiblePhotoFilter}] | ${photoOrder}`;
 
-export const cmsPhotosQuery = `${cmsVisiblePhotos} {
+const cmsPhotoProjection = `{
   "id": _id,
   "updatedAt": _updatedAt,
   "legacyId": legacyId,
@@ -315,6 +317,8 @@ export const cmsPhotosQuery = `${cmsVisiblePhotos} {
   iso,
   focalLength
 }`;
+
+export const cmsPhotosQuery = `${cmsVisiblePhotos} ${cmsPhotoProjection}`;
 
 export const cmsMapRoutesQuery = `*[_type == "mapRoute" && isVisible != false] | order(_updatedAt desc) {
   "id": _id,
@@ -359,7 +363,7 @@ export const cmsStoryPublicationFilter = `
   coverPhoto->isHidden != true &&
   coverPhoto->category->isVisible != false`;
 
-const cmsStoriesWithPhotoFields = (photoFields: string) => `*[${cmsStoryPublicationFilter}] | order(coalesce(orderRank, "zzzzzz") asc, publishedAt desc) {
+const cmsStoriesWithPhotoFields = (photoFields: string, filter = "") => `*[${cmsStoryPublicationFilter}${filter}] | order(coalesce(orderRank, "zzzzzz") asc, publishedAt desc) {
   "id": _id,
   "updatedAt": _updatedAt,
   title,
@@ -481,7 +485,7 @@ const cmsPagePhotoFields = `
   "height": coalesce(image.asset->metadata.dimensions.height, dimensions.height)
 `;
 
-const cmsPageSectionFields = (photoFields: string) => `{
+const cmsPageSectionFields = (photoFields: string, overrides = "") => `{
     "id": _key,
     "type": _type,
     title,
@@ -512,7 +516,7 @@ const cmsPageSectionFields = (photoFields: string) => `{
       linkTarget,
       linkPage,
       "photo": photo->{${photoFields}}
-    }
+    }${overrides}
 }`;
 
 const cmsPageContentFields = (photoFields = cmsPagePhotoFields) => `{
@@ -543,6 +547,30 @@ const cmsPageContentFields = (photoFields = cmsPagePhotoFields) => `{
 
 const publishedPageSelector = `*[_type == "pageContent" && _id in ${JSON.stringify(contentPageKeys.map((key) => `pageContent-${key}`))}]`;
 export const cmsPageContentQuery = `${publishedPageSelector} ${cmsPageContentFields()}`;
+
+// The adapter displays at most 48 photos per category gallery. Resolve their
+// IDs in the same order as the full catalogue, including its visibility rules.
+const aboutReference = '"id": _id, isHidden, "categoryIsVisible": category->isVisible';
+const aboutCategoryPhotos = `, _type == "gallerySlot" && sourceMode == "category" => {
+  "photos": *[${visiblePhotoFilter} && category._ref == ^.category._ref && defined(^.category._ref)
+    && length(title) > 0 && length(coalesce(sourceFilename, image.asset->originalFilename)) > 0]
+    | ${photoOrder}[0...48]{"id": _id}
+}`;
+export const cmsAboutQuery = `{
+  "siteSettings": ${cmsSiteSettingsQuery},
+  "pageContent": *[_id == "pageContent-about" && _type == "pageContent" && pageKey == "about"]{
+    "id": _id, pageKey, title, subtitle, modulesPosition,
+    "photoModules": sections[isVisible != false][] ${cmsPageSectionFields(aboutReference, aboutCategoryPhotos)}
+  }
+}`;
+
+export function cmsAboutPhotosQuery(ids: string[]) {
+  const selected = JSON.stringify(ids);
+  return `{
+    "photos": *[${visiblePhotoFilter} && _id in ${selected}] | ${photoOrder} ${cmsPhotoProjection},
+    "stories": ${cmsStoriesWithPhotoFields('"id": _id', ` && coverPhoto._ref in ${selected}`)}
+  }`;
+}
 
 export function cmsJournalQuery(readPages: boolean) {
   // Resolve photo details from the photo list already included in this query.

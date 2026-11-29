@@ -9,6 +9,8 @@ import {
   type PhotoStory,
 } from "../data/stories";
 import {
+  cmsAboutQuery,
+  cmsAboutPhotosQuery,
   cmsHomepageLayoutQuery,
   cmsJournalQuery,
   cmsPhotobalconyLayoutQuery,
@@ -24,7 +26,7 @@ import {
   type PortableTextBlock,
 } from "./cmsQueries";
 import type { HomepageLayout } from "./homepageLayout";
-import { adaptPublishedPages, pagePhotoPlacements } from "./pageContentAdapter";
+import { adaptPublishedPages, galleryPhotoLimit, pagePhotoPlacements, sectionPhotoReferences } from "./pageContentAdapter";
 import { usesPublishedPageContent } from "./pageContentPages";
 import type { PhotobalconyLayout } from "./photobalconyLayout";
 import { fetchCms, fetchPreloadedCms, fetchPublishedPageContent, isSanityConfigured } from "./sanity";
@@ -35,6 +37,7 @@ export type GalleryContent = {
   photoMeta: Record<string, PhotoMeta>;
   photoStories: Record<string, PhotoStory[]>;
   aboutData: AboutData;
+  aboutPages?: CmsPageContent[];
   siteTitle?: string;
   heroSubtitle?: string;
   heroPhoto?: Photo;
@@ -63,6 +66,7 @@ const staticContent: GalleryContent = {
 // The previous page-layout rollout stored a different content shape under v4.
 // Never reuse those entries after restoring the native gallery renderer.
 const CMS_CONTENT_CACHE_KEY = "queenstown.cmsContent.v11";
+const CMS_ABOUT_CACHE_KEY = "queenstown.cmsAbout.v1";
 const CMS_JOURNAL_CACHE_KEY = "queenstown.cmsJournal.v1";
 const ABOUT_DATA_CACHE_VERSION = 1;
 const LEGACY_CMS_CONTENT_CACHE_KEYS = [
@@ -483,6 +487,40 @@ function validateGalleryContent(documents: CmsGalleryDocuments) {
   return content;
 }
 
+async function loadAboutContent(): Promise<GalleryContent> {
+  const readPages = usesPublishedPageContent(import.meta.env.VITE_PAGE_CONTENT_MODE, window.location.search);
+  const { siteSettings, pageContent } = readPages
+    ? await fetchPreloadedCms<{ siteSettings: CmsSiteSettings | null; pageContent: CmsPageContent[] }>(cmsAboutQuery)
+    : { siteSettings: await fetchPreloadedCms<CmsSiteSettings | null>(cmsSiteSettingsQuery), pageContent: [] };
+
+  const photoIds = new Set<string>();
+  for (const section of pageContent.flatMap((page) => page.photoModules ?? [])) {
+    const references = section.type === "gallerySlot" && section.sourceMode === "category"
+      ? section.photos?.slice(0, galleryPhotoLimit(section)) ?? []
+      : sectionPhotoReferences(section);
+    for (const ref of references) {
+      if (ref?.id && !ref.isHidden && ref.categoryIsVisible !== false) photoIds.add(ref.id);
+    }
+  }
+  const ids = [...photoIds].sort();
+  const { photos: records, stories } = ids.length
+    ? await fetchCms<{ photos: CmsPhoto[]; stories: CmsStory[] }>(cmsAboutPhotosQuery(ids))
+    : { photos: [], stories: [] };
+  const photos = records.map(toPhoto).filter((photo): photo is Photo => photo !== null);
+  const placements = pagePhotoPlacements(adaptPublishedPages(pageContent, photos), photos, {});
+  return {
+    photos,
+    photoMeta: toPhotoMeta(records),
+    photoStories: toPhotoStories(stories, photos, placements),
+    aboutPages: pageContent,
+    aboutData: toAboutData(siteSettings),
+    siteTitle: siteSettings?.siteTitle?.trim() || undefined,
+    heroPhoto: toReferencedPhoto(siteSettings?.heroPhoto),
+    source: "cms",
+    isLoading: false,
+  };
+}
+
 async function loadCmsContent(
   onPublishedHero?: (photo: Photo | undefined) => void,
   onJournalPages?: (pages: CmsPageContent[]) => void,
@@ -591,7 +629,8 @@ function readCachedCmsContent(useCacheInDevelopment: boolean, cacheKey: string):
     }
 
     const content = JSON.parse(cached) as GalleryContent & { aboutDataVersion?: number };
-    if (content.source !== "cms" || content.photos.length === 0) {
+    if (content.source !== "cms" || !Array.isArray(content.photos)) return undefined;
+    if (cacheKey === CMS_ABOUT_CACHE_KEY ? !Array.isArray(content.aboutPages) : !content.photos.length) {
       return undefined;
     }
 
@@ -631,15 +670,17 @@ export function useGalleryContent({
   useCacheInDevelopment = false,
   loadPublishedHeroEarly = false,
   loadJournal = false,
+  loadAbout = false,
   studioPreview,
 }: {
   useCacheInDevelopment?: boolean;
   loadPublishedHeroEarly?: boolean;
   loadJournal?: boolean;
+  loadAbout?: boolean;
   studioPreview?: StudioPreview;
 } = {}) {
   const useStudioDocuments = studioPreview !== undefined;
-  const cacheKey = loadJournal ? CMS_JOURNAL_CACHE_KEY : CMS_CONTENT_CACHE_KEY;
+  const cacheKey = loadAbout ? CMS_ABOUT_CACHE_KEY : loadJournal ? CMS_JOURNAL_CACHE_KEY : CMS_CONTENT_CACHE_KEY;
   const [loadHeroOnMount] = useState(loadPublishedHeroEarly && !useStudioDocuments);
   const [content, setContent] = useState<GalleryContent>(() => ({
     ...(!useStudioDocuments && isSanityConfigured()
@@ -665,7 +706,8 @@ export function useGalleryContent({
       if (isMounted) setJournalPages(pages);
     } : undefined;
 
-    loadCmsContent(onPublishedHero, onJournalPages)
+    const request = loadAbout ? loadAboutContent() : loadCmsContent(onPublishedHero, onJournalPages);
+    request
       .then((cmsContent) => {
         if (isMounted) {
           writeCachedCmsContent(cmsContent, cacheKey);
@@ -686,7 +728,7 @@ export function useGalleryContent({
     return () => {
       isMounted = false;
     };
-  }, [cacheKey, loadHeroOnMount, loadJournal, useStudioDocuments]);
+  }, [cacheKey, loadAbout, loadHeroOnMount, loadJournal, useStudioDocuments]);
 
   const previewContent = useMemo(() => {
     if (!studioPreview) return undefined;
