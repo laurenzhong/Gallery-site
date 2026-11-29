@@ -7,6 +7,11 @@ import { photoReference, photoReferenceArray } from "./photoReference";
 
 const pages = contentPageKeys.map((value) => ({ title: contentPages[value].label, value }));
 
+function previewArray<T>(value: readonly T[] | Record<string, T | undefined> | null | undefined): T[] {
+  // Sanity turns arrays into indexed objects when a preview also selects a nested thumbnail.
+  return Object.values(value ?? {}).filter((item): item is T => item != null);
+}
+
 const linkFields = [
   defineField({ name: "linkPage", title: "链接到页面", type: "string", options: { list: pages } }),
   defineField({
@@ -188,7 +193,7 @@ const gallerySection = defineArrayMember({
       const layout = galleryPresentations[presentation as keyof typeof galleryPresentations] || "照片画廊";
       return {
         title: title || layout,
-        subtitle: visible === false ? "已隐藏" : `${layout} · ${source === "category" ? category || "未选分类" : `${photos?.length ?? 0} 张`}`,
+        subtitle: visible === false ? "已隐藏" : `${layout} · ${source === "category" ? category || "未选分类" : `${previewArray(photos).length} 张`}`,
         media,
       };
     },
@@ -289,7 +294,7 @@ const balconyGallery = defineArrayMember({
     prepare({ presentation, visible, photos, media }) {
       return {
         title: isBalconyPresentation(presentation) ? balconyPresentations[presentation] : "照片组",
-        subtitle: `${photos?.length ?? 0} 张${visible === false ? " · 已隐藏" : ""}`,
+        subtitle: `${previewArray(photos).length} 张${visible === false ? " · 已隐藏" : ""}`,
         media,
       };
     },
@@ -315,8 +320,8 @@ const balconyChapter = defineArrayMember({
   preview: {
     select: { title: "title", visible: "isVisible", galleries: "galleries", media: "galleries.0.photos.0.image" },
     prepare({ title, visible, galleries, media }) {
-      const details = (galleries ?? []).map(({ presentation, photos, isVisible }: { presentation?: string; photos?: unknown[]; isVisible?: boolean }) =>
-        `${isBalconyPresentation(presentation) ? balconyPresentations[presentation] : "照片组"} ${photos?.length ?? 0} 张${isVisible === false ? "（隐藏）" : ""}`,
+      const details = previewArray<{ presentation?: string; photos?: unknown[] | Record<string, unknown>; isVisible?: boolean }>(galleries).map(({ presentation, photos, isVisible }) =>
+        `${isBalconyPresentation(presentation) ? balconyPresentations[presentation] : "照片组"} ${previewArray(photos).length} 张${isVisible === false ? "（隐藏）" : ""}`,
       );
       if (visible === false) details.unshift("已隐藏");
       return { title: title || "未命名章节", subtitle: details.join(" · "), media };
