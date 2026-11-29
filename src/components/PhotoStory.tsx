@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { Photo } from "../data/photos";
 import {
   aboutData as staticAboutData,
@@ -8,21 +9,7 @@ import {
   type PhotoStory as PhotoStoryData,
 } from "../data/stories";
 import { photoPath, storyPath } from "../lib/routes";
-import { imageSrcSet, sizedImageUrl } from "../lib/imageUrl";
-
-const storyPhotoWidths = [480, 720, 960, 1280, 1600, 2000];
-
-function storyPhotoSizes(photo: Photo) {
-  // The 4:3 frame uses object-fit: cover. A wide source needs more pixels
-  // across the full image to keep the visible crop sharp.
-  const cropScale = Math.max(1, photo.width / photo.height * 0.75);
-  return [
-    `(max-width: 640px) calc((100vw - 32px) * ${cropScale})`,
-    `(max-width: 1000px) ${92 * cropScale}vw`,
-    `(max-width: 1320px) ${46 * cropScale}vw`,
-    `${Math.ceil(600 * cropScale)}px`,
-  ].join(", ");
-}
+import { sizedImageUrl } from "../lib/imageUrl";
 
 type PhotoStoryProps = {
   photos: Photo[];
@@ -71,6 +58,44 @@ function MetaCard({ photo, meta }: { photo: Photo; meta: PhotoMeta }) {
   );
 }
 
+function LeadStoryPhoto({ preview, src, alt }: { preview: string; src: string; alt: string }) {
+  const [stage, setStage] = useState<"preview" | "preview-ready" | "preview-failed" | "detail-ready">("preview");
+  const detailReady = stage === "detail-ready";
+
+  return (
+    <>
+      {(stage === "preview" || stage === "preview-ready") && (
+        <img
+          src={preview}
+          alt={alt}
+          fetchPriority="high"
+          decoding="async"
+          onLoad={() => setStage("preview-ready")}
+          onError={() => setStage("preview-failed")}
+        />
+      )}
+      {stage !== "preview" && (
+        <img
+          className="story-entry-photo-detail"
+          src={src}
+          alt={alt}
+          style={{ visibility: detailReady || stage === "preview-failed" ? "visible" : "hidden" }}
+          fetchPriority="high"
+          decoding="async"
+          onLoad={async ({ currentTarget: image }) => {
+            try {
+              await image.decode();
+            } catch {
+              if (!image.naturalWidth) return;
+            }
+            setStage("detail-ready");
+          }}
+        />
+      )}
+    </>
+  );
+}
+
 function StoryEntry({
   photo,
   story,
@@ -82,22 +107,17 @@ function StoryEntry({
   align: "left" | "right";
   priority: boolean;
 }) {
-  const cdnPhoto = photo.src.includes("cdn.sanity.io");
-  const widths = photo.width > 1
-    ? [...storyPhotoWidths.filter((width) => width < photo.width), Math.min(photo.width, 2400)]
-    : storyPhotoWidths;
+  const alt = photo.altText || `${photo.category} ${photo.title}`;
+  const preview = priority && photo.width > 360 ? sizedImageUrl(photo.src, 360, 75) : photo.src;
   return (
     <article className={`story-entry story-entry--${align}`}>
       <div className="story-entry-photo">
-        <img
-          src={sizedImageUrl(photo.src, Math.min(photo.width > 1 ? photo.width : 960, 960), 88)}
-          srcSet={cdnPhoto ? imageSrcSet(photo.src, widths, 88) : undefined}
-          sizes={cdnPhoto ? storyPhotoSizes(photo) : undefined}
-          alt={photo.altText || `${photo.category} ${photo.title}`}
-          loading={priority ? "eager" : "lazy"}
-          fetchPriority={priority ? "high" : undefined}
-          decoding="async"
-        />
+        {preview !== photo.src ? (
+          <LeadStoryPhoto key={photo.src} preview={preview} src={photo.src} alt={alt} />
+        ) : (
+          <img src={photo.src} alt={alt} loading={priority ? "eager" : "lazy"}
+            fetchPriority={priority ? "high" : undefined} decoding="async" />
+        )}
       </div>
       <div className="story-entry-body">
         <p className="story-entry-kicker">{photo.category} · {photo.filename}</p>

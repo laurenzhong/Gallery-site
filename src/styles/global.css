@@ -3095,6 +3095,11 @@ main:has(> .journal-page) {
   object-fit: cover;
 }
 
+.story-entry-photo-detail {
+  position: absolute;
+  inset: 0;
+}
+
 .story-entry-body {
   display: grid;
   gap: 14px;
