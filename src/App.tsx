@@ -8,7 +8,7 @@ import "./components/YearArchive.css";
 import "./components/pageModules.css";
 import type { Photo } from "./data/photos";
 import { useGalleryContent, useCatalogPhotoDetail } from "./lib/galleryContent";
-import { entryCoverPreview, homeHeroImage, imageSrcSet, sizedImageUrl } from "./lib/imageUrl";
+import { homeHeroImage, imageSrcSet, sizedImageUrl } from "./lib/imageUrl";
 import { adaptPageContent, photosForPlacement } from "./lib/pageContentAdapter";
 import { contentPageKey, usesPublishedPageContent } from "./lib/pageContentPages";
 import { pageDraftParameter, usePageDraftPreview } from "./lib/pageDraftPreview";
@@ -183,7 +183,10 @@ function App() {
   const isPhotographyHeroLoading = !earlyPhotographyHero && (
     isPhotographyLoading || (isPhotographyPage && useSiteSettingsHero && isPublishedHeroLoading)
   );
-  const photographyHero = earlyPhotographyHero ?? (isPhotographyHeroLoading ? undefined : heroPhoto);
+  const documentEntry = isPhotographyPage && !draftPageKey && !studioPreview ? window.__photographyEntry : undefined;
+  const photographyHero = earlyPhotographyHero ?? (isPhotographyHeroLoading ? documentEntry?.hero : heroPhoto);
+
+  const localCover = documentEntry?.mirror;
 
   const activePhotoIndex = useMemo(() => {
     if (!photoRouteSlug) return -1;
@@ -401,7 +404,6 @@ function App() {
     </div>
   );
   const archiveEntry = <div className="chronicle-loading" role="status" aria-label="Loading photo archive" />;
-  const homePreview = photographyHero && entryCoverPreview(photographyHero.src, window.__galleryEntryCover);
 
   return (
     <>
@@ -536,29 +538,31 @@ function App() {
           ) : (
             <>
               <section className="page-title-band" id="top" aria-labelledby="page-title">
-                <h1 id="page-title">{previewHome?.title || "Photography"}</h1>
+                <h1 id="page-title">{previewHome?.title || (pageContentPreview.isLoading && documentEntry?.pageTitle) || "Photography"}</h1>
                 {homeSubtitle && <p className="page-title-subtitle">{homeSubtitle}</p>}
               </section>
 
               <section className="hero" aria-label="Featured photograph" aria-busy={isPhotographyHeroLoading}>
-                {isPhotographyHeroLoading ? (
-                  <div className="hero-image hero-placeholder" aria-hidden="true" />
-                ) : photographyHero ? (
-                  <img
-                    className="hero-image"
-                    style={homePreview ? { backgroundImage: `url("${homePreview}")` } : undefined}
-                    src={sizedImageUrl(photographyHero.src, homeHeroImage.fallbackWidth, homeHeroImage.quality)}
-                    srcSet={imageSrcSet(photographyHero.src, homeHeroImage.widths, homeHeroImage.quality)}
-                    sizes={homeHeroImage.sizes}
-                    width={photographyHero.width}
-                    height={photographyHero.height}
-                    alt=""
-                    aria-hidden="true"
-                    loading="eager"
-                    fetchPriority="high"
-                    decoding="async"
-                  />
-                ) : null}
+                {photographyHero ? (
+                  <picture>
+                    {localCover && localCover.src === photographyHero.src.split("?")[0] && (
+                      <source type="image/webp" srcSet={localCover.srcset} sizes={homeHeroImage.sizes} />
+                    )}
+                    <img
+                      className="hero-image"
+                      src={sizedImageUrl(photographyHero.src, homeHeroImage.fallbackWidth, homeHeroImage.quality)}
+                      srcSet={imageSrcSet(photographyHero.src, homeHeroImage.widths, homeHeroImage.quality)}
+                      sizes={homeHeroImage.sizes}
+                      width={photographyHero.width}
+                      height={photographyHero.height}
+                      alt=""
+                      aria-hidden="true"
+                      loading="eager"
+                      fetchPriority="high"
+                      decoding="async"
+                    />
+                  </picture>
+                ) : isPhotographyHeroLoading ? <div className="hero-image hero-placeholder" aria-hidden="true" /> : null}
               </section>
 
               {showPreview && (

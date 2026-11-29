@@ -354,6 +354,8 @@ main:has(> .site-route-loading, > .balcony-hero[role="status"]) + .site-footer {
     radial-gradient(circle at 50% 18%, rgba(0, 0, 0, 0.26), transparent 34%);
 }
 
+.hero > picture { display: contents; }
+
 .hero-image {
   position: absolute;
   top: calc((var(--header-h) + var(--title-h)) * -1 - 20px);
@@ -373,10 +375,8 @@ main:has(> .site-route-loading, > .balcony-hero[role="status"]) + .site-footer {
   min-height: 100svh;
 }
 
-.hero-placeholder,
-html[data-entry-route="home"] #root:empty::before {
-  aspect-ratio: var(--entry-ratio, 3 / 2);
-  background: var(--entry-preview, linear-gradient(155deg, #b4c7c5, #859e9e 48%, #334841)) center / cover;
+.hero-placeholder {
+  aspect-ratio: 3 / 2;
 }
 
 .balcony-hero.balcony-entry,
@@ -389,12 +389,6 @@ html[data-entry-route] #root:empty::before,
   display: grid;
   place-items: center;
   font: italic 500 clamp(24px, 5vw, 60px) / 1.1 "Playfair Display", Georgia, serif;
-}
-
-html[data-entry-route="home"] #root:empty::before {
-  content: "Photography";
-  color: #101815;
-  max-height: 100svh;
 }
 
 html[data-entry-route="balcony"] #root:empty::before {

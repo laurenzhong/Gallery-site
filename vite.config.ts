@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto"
+import { readFileSync } from "node:fs"
 import { defineConfig, loadEnv, type Connect, type Plugin, type Rollup } from 'vite'
 import react from '@vitejs/plugin-react'
 import archiveSnapshot from "./src/data/yearArchive.json" with { type: "json" }
@@ -108,6 +110,55 @@ function routeAssetPreloadPlugin(): Plugin {
 function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageContentMode: string | undefined): Plugin {
   return {
     name: 'cms-preload',
+    async generateBundle() {
+      if (!projectId) return
+      const queryUrl = sanityReadQueryUrl(projectId, dataset, cmsHomeEntryQuery(pageContentMode !== 'stable'))
+      const assetBase = 'https://cdn.sanity.io/images/' + projectId + '/' + dataset + '/'
+      let mirror
+      try {
+        // Only use these immutable files when the live published cover has the same asset URL.
+        const response = await fetch(queryUrl, { signal: AbortSignal.timeout(8000) })
+        if (!response.ok) throw new Error('Could not read the published cover')
+        const { result } = await response.json() as { result: import("./src/lib/cmsQueries.ts").HomeEntry }
+        const hero = result?.hero
+        if (hero?.src?.startsWith(assetBase)) {
+          const widths = [...new Set(homeHeroImage.widths.map(width => Math.min(width, hero.width)))]
+          const download = async (width: number) => {
+            const url = new URL(sizedImageUrl(hero.src, width, homeHeroImage.quality))
+            url.searchParams.delete('auto')
+            url.searchParams.set('fm', 'webp')
+            const response = await fetch(url, { signal: AbortSignal.timeout(45000) })
+            if (!response.ok || response.headers.get('content-type') !== 'image/webp') throw new Error('Cover rendition ' + width + ': ' + response.status + ' ' + response.headers.get('content-type'))
+            const source = Buffer.from(await response.arrayBuffer())
+            const hash = createHash('sha256').update(source).digest('hex').slice(0, 12)
+            return { width, source, fileName: 'assets/cover-' + width + '-' + hash + '.webp' }
+          }
+          const images = []
+          for (let start = 0; start < widths.length; start += 3) {
+            images.push(...await Promise.all(widths.slice(start, start + 3).map(width => download(width).catch(() => download(width)))))
+          }
+          for (const { source, fileName } of images) this.emitFile({ type: 'asset', fileName, source })
+          mirror = { src: hero.src, srcset: images.map(i => '/' + i.fileName + ' ' + i.width + 'w').join(', '), fallback: '/' + images.at(-1)!.fileName }
+        }
+      } catch (error) {
+        this.warn('Using the responsive Sanity CDN cover directly for this build: ' + String(error))
+      }
+      const fontFace = (name: string, style: string) => {
+        const bytes = readFileSync(new URL('./src/assets/photography-fonts/' + name + '.woff2', import.meta.url))
+        return "@font-face{font-family:" + name + ";font-style:" + style + ";font-weight:600;font-display:block;src:url(data:font/woff2;base64," + bytes.toString('base64') + ") format('woff2')}"
+      }
+      const fonts = fontFace('PhotographyTitle', 'italic') + fontFace('GalleryWordmark', 'normal') + fontFace('GallerySuffix', 'normal')
+        + 'main:has(>.hero) .page-title-band h1{font-family:PhotographyTitle,"Playfair Display",Georgia,serif}'
+        + 'body:has(main>.hero) .brand-word{font-family:GalleryWordmark,"Playfair Display",Georgia,serif}'
+        + 'body:has(main>.hero) .brand-word em{font-family:GallerySuffix,Poppins,Arial,sans-serif}'
+      const suffix = (width: number) => new URL(sizedImageUrl('https://cdn.sanity.io/', width, homeHeroImage.quality)).search
+      this.emitFile({ type: 'asset', fileName: 'photography-entry.json', source: JSON.stringify({
+        queryUrl, assetBase, mirror,
+        fallback: suffix(homeHeroImage.fallbackWidth),
+        candidates: homeHeroImage.widths.map(width => suffix(width) + ' ' + width + 'w'),
+        fonts,
+      }) })
+    },
     apply: 'build',
     transformIndexHtml(_html, context) {
       if (!projectId || context.path !== '/index.html') return
@@ -190,7 +241,7 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
             }
           };
           if (isHome && readPages === ${usePageContent}) {
-            const request = fetch(${homeUrl}, { priority: 'high' }).then(async response => {
+            const request = window.__photographyEntry ? Promise.resolve(window.__photographyEntry) : fetch(${homeUrl}, { priority: 'high' }).then(async response => {
               if (!response.ok) return;
               const { result } = await response.json();
               showCover(result?.hero, ${renditions(homeHeroImage)});

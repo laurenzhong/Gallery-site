@@ -414,24 +414,25 @@ export const cmsSiteSettingsQuery = siteSettingsWithHero(cmsReferencedPhotoField
 
 export type HomeEntry = {
   settings: CmsSiteSettings | null;
-  hero: { src: string; width: number; height: number; lqip?: string } | null;
+  pageTitle?: string;
+  hero: { src: string; width: number; height: number } | null;
 };
 
 // Resolve the page override and site default on one published CMS snapshot.
 // An incomplete explicit override is left to the full page adapter.
 export function cmsHomeEntryQuery(readPages: boolean) {
   const override = readPages ? `*[_id == "pageContent-home" && _type == "pageContent" && pageKey == "home"][0].heroPhoto->{
-    title, isHidden, "categoryIsVisible": category->isVisible, "src": image.asset->url, "lqip": image.asset->metadata.lqip,
+    title, isHidden, "categoryIsVisible": category->isVisible, "src": image.asset->url,
     "filename": coalesce(sourceFilename, image.asset->originalFilename),
     "width": coalesce(image.asset->metadata.dimensions.width, dimensions.width),
     "height": coalesce(image.asset->metadata.dimensions.height, dimensions.height)
   }` : "null";
-  const settings = siteSettingsWithHero(cmsReferencedPhotoFields + ', "lqip": image.asset->metadata.lqip');
-  return `{"settings": ${settings}, "override": ${override}}
-    {settings, "selected": select(defined(override) && override.isHidden != true => override, settings.heroPhoto)}
-    {settings, "hero": select(selected.isHidden != true && selected.categoryIsVisible != false &&
+  const pageTitle = readPages ? '*[_id == "pageContent-home" && _type == "pageContent" && pageKey == "home"][0].title' : "null";
+  return `{"settings": ${cmsSiteSettingsQuery}, "override": ${override}, "pageTitle": ${pageTitle}}
+    {settings, pageTitle, "selected": select(defined(override) && override.isHidden != true => override, settings.heroPhoto)}
+    {settings, pageTitle, "hero": select(selected.isHidden != true && selected.categoryIsVisible != false &&
       length(selected.title) > 0 && length(selected.filename) > 0 && defined(selected.src) =>
-      selected{src, lqip, "width": coalesce(width, 1), "height": coalesce(height, 1)})}`;
+      selected{src, "width": coalesce(width, 1), "height": coalesce(height, 1)})}`;
 }
 
 export const sanityApiVersion = "2025-02-19";
