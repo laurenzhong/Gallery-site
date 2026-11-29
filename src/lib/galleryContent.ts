@@ -617,10 +617,11 @@ async function readHomeEntry(readPages: boolean): Promise<HomeEntry> {
   return { settings: await fetchCms<CmsSiteSettings | null>(cmsSiteSettingsQuery), hero: null };
 }
 
-async function loadCmsContent(
-  onPublishedHero?: (result: HomeHeroResult) => void,
-  onJournalPages?: (pages: CmsPageContent[]) => void,
-): Promise<GalleryContent> {
+async function loadCmsContent({ onPublishedHero, onHomePhotoMeta, onJournalPages }: {
+  onPublishedHero?: (result: HomeHeroResult) => void;
+  onHomePhotoMeta?: (photoMeta: GalleryContent["photoMeta"]) => void;
+  onJournalPages?: (pages: CmsPageContent[]) => void;
+}): Promise<GalleryContent> {
   const readPages = usesPublishedPageContent(import.meta.env.VITE_PAGE_CONTENT_MODE, window.location.search);
   if (onJournalPages) {
     try {
@@ -650,7 +651,11 @@ async function loadCmsContent(
     : Promise.all([fetchCms<CmsStory[]>(cmsStoriesQuery), fetchCms<CmsPhotobalconyLayout | null>(cmsPhotobalconyLayoutQuery)])
         .then(([stories, balconyPlacements]) => ({ stories, balconyPlacements }));
   const [photos, { stories, balconyPlacements }, settings, homepageLayout, pageContent] = await Promise.all([
-    fetchCms<CmsPhoto[]>(cmsPhotosQuery),
+    fetchCms<CmsPhoto[]>(cmsPhotosQuery).then((photos) => {
+      // Published homepage thumbnails can open before stories and layouts finish.
+      if (photos.length) onHomePhotoMeta?.(toPhotoMeta(photos));
+      return photos;
+    }),
     storyContent,
     siteSettings,
     fetchCms<CmsHomepageLayout | null>(cmsHomepageLayoutQuery),
@@ -819,7 +824,11 @@ export function useGalleryContent({
       if (isMounted) setJournalPages(pages);
     } : undefined;
 
-    const request = loadAbout ? loadAboutContent() : loadCmsContent(onPublishedHero, onJournalPages);
+    const onHomePhotoMeta = loadHome ? (photoMeta: GalleryContent["photoMeta"]) => {
+      if (isMounted) setContent((current) => ({ ...current, photoMeta }));
+    } : undefined;
+
+    const request = loadAbout ? loadAboutContent() : loadCmsContent({ onPublishedHero, onHomePhotoMeta, onJournalPages });
     request
       .then((cmsContent) => {
         if (isMounted) {
@@ -831,7 +840,7 @@ export function useGalleryContent({
         if (isMounted) {
           const message = error instanceof Error ? error.message : "Failed to load Sanity content";
           setContent((currentContent) => ({
-            ...(currentContent.source === "cms" ? currentContent : staticContent),
+            ...currentContent,
             isLoading: false,
             error: message,
           }));
