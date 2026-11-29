@@ -20,6 +20,28 @@ export function imageSrcSet(src: string, widths: number[], quality = 82) {
   return widths.map((width) => `${sizedImageUrl(src, width, quality)} ${width}w`).join(", ");
 }
 
+// A lightbox may reuse only an already loaded rendition with the same image
+// transforms. Keep its original URL so the browser can reuse the resource.
+export function loadedLightboxImages(src: string, loaded: string[]) {
+  const asset = src.split("?")[0];
+  if (!asset.startsWith("https://cdn.sanity.io/images/")) return [];
+
+  const candidates: { src: string; width: number; quality: number }[] = [];
+  for (const candidate of new Set(loaded)) {
+    if (!candidate.startsWith(asset + "?")) continue;
+    const url = new URL(candidate);
+    const width = Number(url.searchParams.get("w"));
+    const quality = Number(url.searchParams.get("q"));
+    if (!Number.isInteger(width) || width <= 0 || !Number.isInteger(quality) || quality < 82 || quality > 100) continue;
+
+    const expected = new URL(sizedImageUrl(src, width, quality));
+    url.searchParams.sort();
+    expected.searchParams.sort();
+    if (url.href === expected.href) candidates.push({ src: candidate, width, quality });
+  }
+  return candidates.sort((a, b) => a.width - b.width || b.quality - a.quality);
+}
+
 export const homeHeroImage = {
   widths: [640, 960, 1400, 2000, 2800],
   fallbackWidth: 2400,

@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight, Copy, X } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, type TouchEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type TouchEvent } from "react";
 import type { Photo } from "../data/photos";
 import {
   photoMeta as staticPhotoMeta,
@@ -7,7 +7,7 @@ import {
   type PhotoMeta,
   type PhotoStory,
 } from "../data/stories";
-import { imageSrcSet, sizedImageUrl } from "../lib/imageUrl";
+import { imageSrcSet, loadedLightboxImages, sizedImageUrl } from "../lib/imageUrl";
 import { LivePhotoPlayer } from "./LivePhotoPlayer";
 
 type AdvancedPhotoLightboxProps = {
@@ -33,24 +33,34 @@ function MetaRow({ label, value }: { label: string; value?: string | number }) {
   );
 }
 
-function LightboxPhoto({ photo, active, preview }: { photo: Photo; active: boolean; preview?: string }) {
+type PhotoFrame = { width: number; height: number; pixelRatio: number; loaded: string[] };
+
+function LightboxPhoto({ photo, active, preview, frame }: { photo: Photo; active: boolean; preview?: string; frame: PhotoFrame }) {
   const [status, setStatus] = useState<"loading" | "loaded" | "error">("loading");
   const isCdnImage = photo.src.includes("cdn.sanity.io");
   const srcSet = isCdnImage
     ? [imageSrcSet(photo.src, [480, 768, 960, 1200]), imageSrcSet(photo.src, [1400, 2200, 3000], 90)].join(", ")
     : undefined;
-  const ratio = photo.width / photo.height;
-  const phoneWidth = ratio > 0 && ratio < 1
-    ? `min(calc(100vw - 36px), clamp(${260 * ratio}px, ${54 * ratio}vh, ${420 * ratio}px))`
-    : "calc(100vw - 36px)";
+  const displayWidth = photo.width > 0 && photo.height > 0
+    ? Math.min(frame.width, frame.height * photo.width / photo.height)
+    : frame.width;
+  const reusable = useMemo(
+    () => loadedLightboxImages(photo.src, preview ? [...frame.loaded, preview] : frame.loaded),
+    [photo.src, preview, frame.loaded],
+  );
+  const [reuseFailed, setReuseFailed] = useState(false);
+  const requiredWidth = Math.ceil(displayWidth * frame.pixelRatio);
+  const quality = requiredWidth > 1200 ? 90 : 82;
+  const source = reuseFailed ? undefined
+    : reusable.find((image) => image.width >= requiredWidth && image.quality >= quality)?.src;
 
   return (
     <div hidden={!active}>
       {active && preview && status !== "loaded" && <img src={preview} alt={photo.altText || photo.title} />}
       <img
-        src={sizedImageUrl(photo.src, 2200, 90)}
-        srcSet={srcSet}
-        sizes={`(max-width: 640px) ${phoneWidth}, (max-width: 1000px) calc(100vw - 80px), 100vw`}
+        src={source ?? sizedImageUrl(photo.src, 2200, 90)}
+        srcSet={source ? undefined : srcSet}
+        sizes={`${displayWidth}px`}
         alt={photo.altText || `${photo.category} ${photo.title}`}
         width={photo.width}
         height={photo.height}
@@ -58,7 +68,14 @@ function LightboxPhoto({ photo, active, preview }: { photo: Photo; active: boole
         fetchPriority={active ? "high" : "low"}
         hidden={status !== "loaded"}
         onLoad={() => setStatus("loaded")}
-        onError={() => setStatus("error")}
+        onError={(event) => {
+          if (source && event.currentTarget.currentSrc === source) {
+            setReuseFailed(true);
+            setStatus("loading");
+          } else {
+            setStatus("error");
+          }
+        }}
       />
       {active && status === "loaded" && photo.liveVideoUrl && (
         <LivePhotoPlayer key={photo.liveVideoUrl} src={photo.liveVideoUrl} />
@@ -86,6 +103,8 @@ export function AdvancedPhotoLightbox({
   const [copyState, setCopyState] = useState<"idle" | "copied">("idle");
   const [touchStart, setTouchStart] = useState<{ x: number; y: number } | null>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const figureRef = useRef<HTMLElement>(null);
+  const [frame, setFrame] = useState<PhotoFrame>();
   const photo = index >= 0 ? photos[index] : undefined;
   const isOpen = Boolean(photo);
   const meta = photo ? photoMeta[photo.filename] : undefined;
@@ -98,13 +117,42 @@ export function AdvancedPhotoLightbox({
 
   useLayoutEffect(() => {
     const dialog = dialogRef.current;
-    if (!isOpen || !dialog) return;
+    const figure = figureRef.current;
+    if (!isOpen || !dialog || !figure) return;
 
     const trigger = document.activeElement;
     dialog.showModal();
     document.body.classList.add("advanced-lightbox-is-open");
 
+    const loaded = Array.from(document.images)
+      .filter((image) => image.complete && image.naturalWidth > 0)
+      .map((image) => image.currentSrc);
+    let resolution: MediaQueryList;
+    const measure = () => {
+      const pixelRatio = window.devicePixelRatio;
+      if (!resolution?.matches) {
+        resolution?.removeEventListener("change", measure);
+        resolution = window.matchMedia(`(resolution: ${pixelRatio}dppx)`);
+        resolution.addEventListener("change", measure);
+      }
+      const { width, height } = figure.getBoundingClientRect();
+      if (width > 0 && height > 0) {
+        setFrame((current) => {
+          if (current?.width === width && current.height === height && current.pixelRatio === pixelRatio) return current;
+          return { width, height, pixelRatio, loaded };
+        });
+      }
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(figure);
+    window.addEventListener("resize", measure);
+
     return () => {
+      observer.disconnect();
+      resolution.removeEventListener("change", measure);
+      window.removeEventListener("resize", measure);
+      setFrame(undefined);
       document.body.classList.remove("advanced-lightbox-is-open");
       dialog.close();
       if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({ preventScroll: true });
@@ -193,12 +241,12 @@ export function AdvancedPhotoLightbox({
 
         <div className={`advanced-lightbox-layout${hasStory ? "" : " advanced-lightbox-layout--no-story"}`}>
           <div className="advanced-lightbox-media-column">
-            <figure className="advanced-lightbox-photo">
-              {nearbyIndexes.map((photoIndex) => {
+            <figure className="advanced-lightbox-photo" ref={figureRef}>
+              {frame && nearbyIndexes.map((photoIndex) => {
                 const candidate = photos[photoIndex];
                 const active = photoIndex === index;
                 if (!candidate || (!active && !candidate.src.includes("cdn.sanity.io"))) return null;
-                return <LightboxPhoto key={`${photoIndex}:${candidate.id}:${candidate.src}`} photo={candidate} active={active} preview={openingPreview?.photoId === candidate.id ? openingPreview.src : undefined} />;
+                return <LightboxPhoto key={`${photoIndex}:${candidate.id}:${candidate.src}`} photo={candidate} active={active} frame={frame} preview={openingPreview?.photoId === candidate.id ? openingPreview.src : undefined} />;
               })}
             </figure>
 
