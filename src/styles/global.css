@@ -1905,6 +1905,8 @@ html[data-entry-route="balcony"] #root:empty::before {
   margin: 0;
   border: 0;
   padding: clamp(16px, 3vw, 36px);
+  overflow: hidden;
+  scrollbar-width: none;
   background: rgba(5, 5, 5, 0.96);
   color: var(--soft-white);
 }
@@ -1942,23 +1944,23 @@ html[data-entry-route="balcony"] #root:empty::before {
 }
 
 .advanced-lightbox-main {
+  --lightbox-photo-height: clamp(260px, 47vh, 520px);
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(min(260px, 38vh), var(--lightbox-photo-height));
   align-content: start;
   grid-auto-rows: max-content;
   gap: 14px;
   min-width: 0;
   min-height: 0;
   overflow-y: auto;
-  scrollbar-gutter: stable both-edges;
-  scrollbar-color: rgba(140, 239, 233, 0.9) rgba(255, 255, 255, 0.12);
-  scrollbar-width: thin;
+  scrollbar-width: none;
 }
 
 .advanced-lightbox-photo {
   position: relative;
   width: 100%;
-  height: clamp(260px, 47vh, 520px);
+  height: 100%;
   min-height: 0;
   margin: 0;
   overflow: hidden;
@@ -1998,7 +2000,13 @@ html[data-entry-route="balcony"] #root:empty::before {
 
 .advanced-lightbox-layout > .advanced-lightbox-story {
   overflow-y: auto;
-  scrollbar-width: thin;
+  scrollbar-width: none;
+}
+
+.advanced-lightbox::-webkit-scrollbar,
+.advanced-lightbox-main::-webkit-scrollbar,
+.advanced-lightbox-story::-webkit-scrollbar {
+  display: none;
 }
 
 .advanced-lightbox-story {
@@ -2189,7 +2197,6 @@ html[data-entry-route="balcony"] #root:empty::before {
   }
 
   .advanced-lightbox {
-    scrollbar-gutter: stable;
     padding: 14px;
     align-items: start;
     overflow-y: auto;
@@ -2230,8 +2237,11 @@ html[data-entry-route="balcony"] #root:empty::before {
 
   .advanced-lightbox-story {
     min-height: 320px;
-    overflow: visible;
     order: 4;
+  }
+
+  .advanced-lightbox-layout > .advanced-lightbox-story {
+    overflow: visible;
   }
 
   .advanced-lightbox-meta {

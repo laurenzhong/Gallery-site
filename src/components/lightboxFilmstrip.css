@@ -43,9 +43,10 @@
   padding: 5px 4px 8px;
   overflow-x: auto;
   overscroll-behavior-inline: contain;
-  scrollbar-width: thin;
-  scrollbar-color: #545c5b transparent;
+  scrollbar-width: none;
 }
+
+.advanced-lightbox-filmstrip__rail::-webkit-scrollbar { display: none; }
 
 .advanced-lightbox-filmstrip__rail[hidden] { display: none; }
 
