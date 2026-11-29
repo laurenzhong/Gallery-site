@@ -24,6 +24,7 @@ body:has(.site-header-title) { background: var(--paper); }
   color: var(--ink);
 }
 .chronicle-loading { margin: 0; padding: 20px var(--gutter); }
+.chronicle-measure { position: absolute; inset-inline: 0; height: 0; overflow: hidden; visibility: hidden; }
 main:has(.chronicle-loading) + .site-footer { display: none; }
 .chronicle-summary, .chronicle-collection {
   max-width: 1680px;

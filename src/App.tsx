@@ -490,8 +490,13 @@ function App() {
           ) : isYearArchivePage ? (
             <Suspense fallback={<p className="chronicle-loading" role="status">Loading photo archive…</p>}>
               {catalogPage === "archive" && (content.isLoading || content.error) ? (
-                <p className="chronicle-loading" role="status">{content.isLoading ? "Loading photo archive…" :
-                  <>The photo archive could not be loaded. <a href={window.location.href}>Reload archive</a></>}</p>
+                <div className="chronicle-loading">
+                  <span role="status">{content.isLoading ? "Loading photo archive…" :
+                    <>The photo archive could not be loaded. <a href={window.location.href}>Reload archive</a></>}</span>
+                  <div className="chronicle-collection chronicle-measure" aria-hidden="true">
+                    <div className="chronicle-year"><div /><div className="chronicle-grid" id="archive-loading-track" /></div>
+                  </div>
+                </div>
               ) : <ArchiveView
                 catalog={catalogContent}
                 includeLocal={isLocalArchivePreview}

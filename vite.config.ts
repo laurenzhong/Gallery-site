@@ -125,10 +125,11 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
           injectTo: 'head-prepend',
           children: `
     {
-      const preload = (url) => {
+      const preload = (url, priority = 'auto') => {
         const request = document.createElement('link');
         request.rel = 'preload';
         request.as = 'fetch';
+        request.fetchPriority = priority;
         request.crossOrigin = 'anonymous';
         request.href = url;
         document.head.append(request);
@@ -155,7 +156,7 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
         } else if (path === '/map' || path === '/map/route') {
           if (readPages === ${usePageContent}) preload(${mapUrl});
         } else if (path === '/archive') {
-          if (readPages === ${usePageContent}) preload(${archiveUrl});
+          if (readPages === ${usePageContent}) preload(${archiveUrl}, 'high');
         } else if (path === '/journal') {
           if (readPages === ${usePageContent}) preload(${journalUrl});
         } else {

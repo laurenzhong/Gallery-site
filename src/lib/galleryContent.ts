@@ -29,6 +29,7 @@ import {
   type CmsStory,
   type PortableTextBlock,
 } from "./cmsQueries";
+import type { prepareArchive } from "./yearArchive";
 import type { HomepageLayout } from "./homepageLayout";
 import { adaptPublishedPages, galleryPhotoLimit, pagePhotoPlacements, sectionPhotoReferences } from "./pageContentAdapter";
 import { usesPublishedPageContent } from "./pageContentPages";
@@ -42,6 +43,7 @@ export type GalleryContent = {
   photoStories: Record<string, PhotoStory[]>;
   aboutData: AboutData;
   aboutPages?: CmsPageContent[];
+  archive?: ReturnType<typeof prepareArchive>;
   catalogPages?: CmsPageContent[];
   siteTitle?: string;
   heroSubtitle?: string;
@@ -500,11 +502,17 @@ function readsPageContent() {
 }
 
 async function loadCatalogContent(page: CatalogPage): Promise<GalleryContent> {
-  const { photos, siteSettings, pageContent } = await fetchPreloadedCms<Pick<CmsGalleryDocuments, "photos" | "siteSettings" | "pageContent">>(cmsCatalogQuery(page, readsPageContent()));
+  const [documents, archiveModule] = await Promise.all([
+    fetchPreloadedCms<Pick<CmsGalleryDocuments, "photos" | "siteSettings" | "pageContent">>(cmsCatalogQuery(page, readsPageContent())),
+    page === "archive" ? import("./yearArchive") : undefined,
+  ]);
+  const { siteSettings, pageContent } = documents;
+  const photos = documents.photos.map(record => toPhoto(page === "archive" && !record.title ? { ...record, title: record.filename } : record))
+    .filter((photo): photo is Photo => photo !== null);
   return {
     ...pendingCatalog,
-    photos: photos.map(record => toPhoto(page === "archive" && !record.title ? { ...record, title: record.filename } : record))
-      .filter((photo): photo is Photo => photo !== null),
+    photos,
+    archive: archiveModule?.prepareArchive(photos),
     aboutData: toAboutData(siteSettings),
     heroPhoto: toReferencedPhoto(siteSettings?.heroPhoto),
     siteTitle: siteSettings?.siteTitle?.trim(),

@@ -1,15 +1,13 @@
 import { ChevronDown } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { photos as localPhotos, type Photo } from "../data/photos";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { type Photo } from "../data/photos";
 import type { PhotoMeta, PhotoStory } from "../data/stories";
 import { useCatalogPhotoDetail, type GalleryContent } from "../lib/galleryContent";
 import { imageSrcSet, sizedImageUrl } from "../lib/imageUrl";
+import { collectArchive, gridSizes, gridWidths, justifiedWidths, layoutRows, photoRatio, singleSizes, type ArchivePhoto, type GridSize } from "../lib/yearArchive";
 import { AdvancedPhotoLightbox } from "./AdvancedPhotoLightbox";
 import { BackToTop } from "./BackToTop";
 
-type ArchivePhoto = Photo & { hash: string };
-type Month = { key: string; label: string; photos: ArchivePhoto[] };
-type Year = { label: string; count: number; months: Map<string, Month> };
 export type ArchiveProps = {
   snapshot?: ArchivePhoto[];
   includeLocal: boolean;
@@ -20,55 +18,6 @@ export type ArchiveProps = {
   photoStories: Record<string, PhotoStory[]>;
   showBackToTop?: boolean;
 };
-
-type GridSize = { width: number; gap: number };
-type ArchiveRow = { photos: ArchivePhoto[]; width: number; height: number };
-
-const gridSizes = "(max-width: 640px) 54vw, (max-width: 1000px) 33vw, (max-width: 1680px) 22vw, 340px";
-const singleSizes = "(max-width: 640px) min(66vw, 360px), (max-width: 1000px) min(36vw, 360px), 360px";
-const gridWidths = [320, 640, 960];
-const justifiedWidths = [320, 480, 640, 768, 960, 1200, 1440];
-
-function photoRatio(photo: Photo) {
-  const ratio = photo.width / photo.height;
-  return Number.isFinite(ratio) && ratio > 0 ? ratio : 1;
-}
-
-function layoutRows(photos: ArchivePhoto[], { width, gap }: GridSize) {
-  const targetHeight = Math.min(320, Math.max(Math.min(220, width * 0.64), width * 0.25));
-  const rows: ArchiveRow[] = [];
-  let row: ArchivePhoto[] = [];
-  let ratioSum = 0;
-
-  function finishRow(justify: boolean) {
-    const gaps = gap * (row.length - 1);
-    const fittedHeight = (width - gaps) / ratioSum;
-    const height = justify ? fittedHeight : Math.min(targetHeight, fittedHeight);
-    rows.push({ photos: row, width: justify ? width : height * ratioSum + gaps, height });
-    row = [];
-    ratioSum = 0;
-  }
-
-  for (const photo of photos) {
-    const ratio = photoRatio(photo);
-    const nextHeight = (width - gap * row.length) / (ratioSum + ratio);
-
-    if (row.length && nextHeight <= targetHeight) {
-      const currentHeight = (width - gap * (row.length - 1)) / ratioSum;
-      // Wrap before adding the next photo when the current row is closer to the target height.
-      if (currentHeight <= targetHeight * 1.25 && currentHeight - targetHeight < targetHeight - nextHeight) {
-        finishRow(true);
-      }
-    }
-
-    row.push(photo);
-    ratioSum += ratio;
-    if ((width - gap * (row.length - 1)) / ratioSum <= targetHeight) finishRow(true);
-  }
-
-  if (row.length) finishRow(false);
-  return rows;
-}
 
 function ArchiveBackToTop() {
   const [visible, setVisible] = useState(false);
@@ -91,6 +40,23 @@ function ArchiveBackToTop() {
   );
 }
 
+function ArchiveMonth({ id, eager, children }: {
+  id: string; eager: boolean; children: (loadImages: boolean) => ReactNode;
+}) {
+  const node = useRef<HTMLDivElement>(null);
+  const [near, setNear] = useState(false);
+  useEffect(() => {
+    if (near || eager || !node.current) return;
+    if (typeof IntersectionObserver === "undefined") { setNear(true); return; }
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) { setNear(true); observer.disconnect(); }
+    }, { rootMargin: "800px 0px" });
+    observer.observe(node.current);
+    return () => observer.disconnect();
+  }, [near, eager]);
+  return <div ref={node} className="chronicle-month" id={id}>{children(eager || near)}</div>;
+}
+
 function ArchiveImage({ photo, eager, first, sizes, justified }: {
   photo: ArchivePhoto; eager: boolean; first: boolean; sizes: string; justified: boolean;
 }) {
@@ -101,62 +67,16 @@ function ArchiveImage({ photo, eager, first, sizes, justified }: {
     loading={eager ? "eager" : "lazy"} fetchPriority={first ? "high" : undefined} decoding="async" alt="" />;
 }
 
-function collectArchive(includeLocal: boolean, cmsPhotos: Photo[] | undefined, snapshot?: ArchivePhoto[]) {
-  const originals = new Map<string, ArchivePhoto>();
-  if (snapshot) {
-    for (const photo of snapshot) {
-      if (cmsPhotos && photo.id.startsWith("photo-live-")) continue;
-      originals.set(photo.hash, photo);
-    }
-  }
-  for (const photo of cmsPhotos ?? []) {
-    if (!photo.hash || (snapshot && !photo.liveVideoUrl)) continue;
-    const previous = originals.get(photo.hash);
-    // Preserve the published representative of a duplicate original. A Live
-    // Photo takes precedence so its motion remains available in the lightbox.
-    if (!snapshot && previous && !photo.liveVideoUrl && (previous.liveVideoUrl || previous.id < photo.id)) continue;
-    originals.set(photo.hash, { ...photo, hash: photo.hash, capturedAt: __ARCHIVE_CAPTURE_DATES__[photo.hash] ?? photo.capturedAt });
-  }
-  // Private migration folders are available only in the local preview.
-  if (includeLocal && ["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname)) {
-    for (const photo of localPhotos) {
-      if (!photo.hash) continue;
-      const catalogEntry = originals.get(photo.hash);
-      originals.set(photo.hash, {
-        ...photo, ...catalogEntry, hash: photo.hash, src: photo.src,
-        previewSrc: photo.previewSrc, capturedAt: photo.capturedAt ?? catalogEntry?.capturedAt,
-      });
-    }
-  }
-  const frames = [...originals.values()].sort((a, b) =>
-    (b.capturedAt ?? "").localeCompare(a.capturedAt ?? "") || a.filename.localeCompare(b.filename) || a.hash.localeCompare(b.hash)
-  );
-  const years = new Map<string, Year>();
-  const monthName = new Intl.DateTimeFormat("en", { month: "long", timeZone: "UTC" });
-  for (const photo of frames) {
-    const date = photo.capturedAt;
-    const label = date?.slice(0, 4) ?? "Undated";
-    const key = date?.slice(0, 7) ?? "undated";
-    const year = years.get(label) ?? { label, count: 0, months: new Map<string, Month>() };
-    const month = year.months.get(key) ?? { key, label: date ? monthName.format(new Date(date + "Z")) : "", photos: [] };
-    month.photos.push(photo);
-    year.months.set(key, month);
-    year.count++;
-    years.set(label, year);
-  }
-  return { frames, years: [...years.values()] };
-}
-
 function readSelection() {
   const params = new URLSearchParams(window.location.search);
   return { year: params.get("year"), frame: params.get("frame") };
 }
 
 export default function YearArchiveExperiment({ includeLocal, justifyRows, cmsPhotos, catalog, snapshot, photoMeta, photoStories, showBackToTop }: ArchiveProps) {
-  const archive = useMemo(() => collectArchive(includeLocal, cmsPhotos, snapshot), [includeLocal, cmsPhotos, snapshot]);
+  const archive = useMemo(() => catalog?.archive?.index ?? collectArchive(includeLocal, cmsPhotos, snapshot), [catalog, includeLocal, cmsPhotos, snapshot]);
   const [openingPreview, setOpeningPreview] = useState<{ photoId: string; src: string }>();
   const [selection, setSelection] = useState(readSelection);
-  const [gridSize, setGridSize] = useState<GridSize>({ width: 0, gap: 0 });
+  const [gridSize, setGridSize] = useState<GridSize>(catalog?.archive?.grid ?? { width: 0, gap: 0 });
   const toolbarRef = useRef<HTMLDivElement>(null);
   const pickerRef = useRef<HTMLDetailsElement>(null);
   const firstYearPhotosRef = useRef<HTMLDivElement>(null);
@@ -258,7 +178,7 @@ export default function YearArchiveExperiment({ includeLocal, justifyRows, cmsPh
     picker.querySelector("summary")?.focus({ preventScroll: true });
   }
 
-  function renderPhoto(photo: ArchivePhoto, sizes: string) {
+  function renderPhoto(photo: ArchivePhoto, sizes: string, loadImage: boolean) {
     const eager = eagerPhotos.includes(photo);
     return (
       <button type="button" key={photo.hash} data-frame={photo.hash}
@@ -270,7 +190,7 @@ export default function YearArchiveExperiment({ includeLocal, justifyRows, cmsPh
           event.currentTarget.focus({ preventScroll: true });
           select(activeYear?.label ?? null, photo.hash);
         }}>
-        <ArchiveImage photo={photo} eager={eager} first={eagerPhotos[0] === photo} sizes={sizes} justified={justifyRows} />
+        {loadImage && <ArchiveImage photo={photo} eager={eager} first={eagerPhotos[0] === photo} sizes={sizes} justified={justifyRows} />}
       </button>
     );
   }
@@ -344,16 +264,19 @@ export default function YearArchiveExperiment({ includeLocal, justifyRows, cmsPh
                 const single = month.photos.length === 1;
 
                 return (
-                  <div className="chronicle-month" key={month.key} id={"month-" + month.key}>
+                  <ArchiveMonth key={month.key} id={"month-" + month.key}
+                    eager={!justifyRows || eagerPhotos.some(photo => month.photos.includes(photo))}>
+                    {loadImages => <>
                     {month.label && <h3>{month.label}<span>{month.photos.length}</span></h3>}
                     <div className={rows ? "chronicle-grid chronicle-grid--justified" : single ? "chronicle-grid chronicle-grid--single" : "chronicle-grid"}>
                       {justifyRows && !gridSize.width ? null : rows ? rows.map((row) => (
                         <div className="chronicle-row" key={row.photos[0].hash} style={{ width: row.width, height: row.height }}>
-                          {row.photos.map((photo) => renderPhoto(photo, `${Math.ceil(row.height * photoRatio(photo))}px`))}
+                          {row.photos.map((photo) => renderPhoto(photo, `${Math.ceil(row.height * photoRatio(photo))}px`, loadImages))}
                         </div>
-                      )) : month.photos.map((photo) => renderPhoto(photo, single ? singleSizes : gridSizes))}
+                      )) : month.photos.map((photo) => renderPhoto(photo, single ? singleSizes : gridSizes, loadImages))}
                     </div>
-                  </div>
+                    </>}
+                  </ArchiveMonth>
                 );
               })}
             </div>
