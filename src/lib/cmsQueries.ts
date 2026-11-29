@@ -392,9 +392,9 @@ const cmsStoriesWithPhotoFields = (photoFields: string, filter = "") => `*[${cms
 
 export const cmsStoriesQuery = cmsStoriesWithPhotoFields(cmsReferencedPhotoFields);
 
-export const cmsSiteSettingsQuery = `*[_type == "siteSettings"] | order((_id == "siteSettings-main") desc, _id asc)[0] {
+const siteSettingsWithHero = (heroFields: string) => `*[_type == "siteSettings"] | order((_id == "siteSettings-main") desc, _id asc)[0] {
   siteTitle,
-  "heroPhoto": heroPhoto->{${cmsReferencedPhotoFields}},
+  "heroPhoto": heroPhoto->{${heroFields}},
   heroSubtitle,
   aboutName,
   aboutLocation,
@@ -410,25 +410,28 @@ export const cmsSiteSettingsQuery = `*[_type == "siteSettings"] | order((_id == 
   socialLinks
 }`;
 
+export const cmsSiteSettingsQuery = siteSettingsWithHero(cmsReferencedPhotoFields);
+
 export type HomeEntry = {
   settings: CmsSiteSettings | null;
-  hero: { src: string; width: number; height: number } | null;
+  hero: { src: string; width: number; height: number; lqip?: string } | null;
 };
 
 // Resolve the page override and site default on one published CMS snapshot.
 // An incomplete explicit override is left to the full page adapter.
 export function cmsHomeEntryQuery(readPages: boolean) {
   const override = readPages ? `*[_id == "pageContent-home" && _type == "pageContent" && pageKey == "home"][0].heroPhoto->{
-    title, isHidden, "categoryIsVisible": category->isVisible, "src": image.asset->url,
+    title, isHidden, "categoryIsVisible": category->isVisible, "src": image.asset->url, "lqip": image.asset->metadata.lqip,
     "filename": coalesce(sourceFilename, image.asset->originalFilename),
     "width": coalesce(image.asset->metadata.dimensions.width, dimensions.width),
     "height": coalesce(image.asset->metadata.dimensions.height, dimensions.height)
   }` : "null";
-  return `{"settings": ${cmsSiteSettingsQuery}, "override": ${override}}
+  const settings = siteSettingsWithHero(cmsReferencedPhotoFields + ', "lqip": image.asset->metadata.lqip');
+  return `{"settings": ${settings}, "override": ${override}}
     {settings, "selected": select(defined(override) && override.isHidden != true => override, settings.heroPhoto)}
     {settings, "hero": select(selected.isHidden != true && selected.categoryIsVisible != false &&
       length(selected.title) > 0 && length(selected.filename) > 0 && defined(selected.src) =>
-      selected{src, "width": coalesce(width, 1), "height": coalesce(height, 1)})}`;
+      selected{src, lqip, "width": coalesce(width, 1), "height": coalesce(height, 1)})}`;
 }
 
 export const sanityApiVersion = "2025-02-19";
@@ -545,13 +548,13 @@ const cmsPageSectionFields = (photoFields: string, overrides = "") => `{
     }${overrides}
 }`;
 
-const cmsPageContentFields = (photoFields = cmsPagePhotoFields) => `{
+const cmsPageContentFields = (photoFields = cmsPagePhotoFields, heroFields = photoFields) => `{
   "id": _id,
   pageKey,
   title,
   subtitle,
   modulesPosition,
-  "heroPhoto": heroPhoto->{${photoFields}},
+  "heroPhoto": heroPhoto->{${heroFields}},
   balconyChapters[] {
     "id": _key,
     title,
@@ -576,7 +579,7 @@ export const cmsPageContentQuery = `${publishedPageSelector} ${cmsPageContentFie
 
 const publishedStoryCoverIds = `array::unique(*[${cmsStoryPublicationFilter} && defined(title) && title != ""].coverPhoto._ref)`;
 
-export const cmsPublishedPagesQuery = `{"pages": ${cmsPageContentQuery}, "storyCoverIds": ${publishedStoryCoverIds}}`;
+export const cmsPublishedPagesQuery = `{"pages": ${publishedPageSelector} ${cmsPageContentFields(cmsPagePhotoFields, cmsPagePhotoFields + ', "lqip": image.asset->metadata.lqip')}, "storyCoverIds": ${publishedStoryCoverIds}}`;
 
 // The adapter displays at most 48 photos per category gallery. Resolve their
 // IDs in the same order as the full catalogue, including its visibility rules.

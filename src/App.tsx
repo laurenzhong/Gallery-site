@@ -8,7 +8,7 @@ import "./components/YearArchive.css";
 import "./components/pageModules.css";
 import type { Photo } from "./data/photos";
 import { useGalleryContent, useCatalogPhotoDetail } from "./lib/galleryContent";
-import { homeHeroImage, imageSrcSet, sizedImageUrl } from "./lib/imageUrl";
+import { entryCoverPreview, homeHeroImage, imageSrcSet, sizedImageUrl } from "./lib/imageUrl";
 import { adaptPageContent, photosForPlacement } from "./lib/pageContentAdapter";
 import { contentPageKey, usesPublishedPageContent } from "./lib/pageContentPages";
 import { pageDraftParameter, usePageDraftPreview } from "./lib/pageDraftPreview";
@@ -395,6 +395,14 @@ function App() {
     ? <PageSections sections={activePageContent.sections} onOpen={openModulePhoto} />
     : null;
 
+  const balconyEntry = (
+    <div className="balcony-hero balcony-entry" role="status" aria-label="Loading Balcony View">
+      <span aria-hidden="true">{activePageContent?.title || "Balcony View"}</span>
+    </div>
+  );
+  const archiveEntry = <div className="chronicle-loading" role="status" aria-label="Loading photo archive" />;
+  const homePreview = photographyHero && entryCoverPreview(photographyHero.src, window.__galleryEntryCover);
+
   return (
     <>
       {(showPreview || isStudioPreview) && (
@@ -418,7 +426,7 @@ function App() {
           <ul className="page-draft-status" aria-label="草稿内容提示">{adaptedDraft.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul>
         )}
         {activePageContent?.modulesPosition === "before" && supplementalModules}
-        <Suspense fallback={isJournalPage ? <div className="journal-loading" role="status"><span className="sr-only">Loading stories…</span></div> : <p className="site-route-loading" role="status">Loading…</p>}>
+        <Suspense fallback={isBalconyPage ? balconyEntry : isArchivePage ? archiveEntry : isJournalPage ? <div className="journal-loading" role="status"><span className="sr-only">Loading stories…</span></div> : <p className="site-route-loading" role="status">Loading…</p>}>
           {studioPreview && !studioPreview.documents ? (
             <p className="site-route-loading" role={studioPreview.error ? "alert" : "status"}>
               {studioPreview.error ?? "正在读取 CMS 预览…"}
@@ -445,7 +453,7 @@ function App() {
             </section>
           ) : isBalconyPage ? (
             !draftPageKey && !controlledBalcony?.heroPhoto && (content.isLoading || pageContentPreview.isLoading) ? (
-              <div className="balcony-hero" role="status"><span className="sr-only">Loading Balcony View…</span></div>
+              balconyEntry
             ) : <BalconyView
               storyCoverIds={storyCoverIds}
               photos={photos}
@@ -489,11 +497,11 @@ function App() {
           ) : isSashaKurmazPage ? (
             <SashaKurmazExperiment photos={photos} onOpen={openPhoto} />
           ) : isYearArchivePage ? (
-            <Suspense fallback={<p className="chronicle-loading" role="status">Loading photo archive…</p>}>
+            <Suspense fallback={archiveEntry}>
               {catalogPage === "archive" && (content.isLoading || content.error) ? (
                 <div className="chronicle-loading">
-                  <span role="status">{content.isLoading ? "Loading photo archive…" :
-                    <>The photo archive could not be loaded. <a href={window.location.href}>Reload archive</a></>}</span>
+                  {content.isLoading ? <span className="sr-only" role="status">Loading photo archive…</span> :
+                    <span role="alert">The photo archive could not be loaded. <a href={window.location.href}>Reload archive</a></span>}
                   <div className="chronicle-collection chronicle-measure" aria-hidden="true">
                     <div className="chronicle-year"><div /><div className="chronicle-grid" id="archive-loading-track" /></div>
                   </div>
@@ -538,6 +546,7 @@ function App() {
                 ) : photographyHero ? (
                   <img
                     className="hero-image"
+                    style={homePreview ? { backgroundImage: `url("${homePreview}")` } : undefined}
                     src={sizedImageUrl(photographyHero.src, homeHeroImage.fallbackWidth, homeHeroImage.quality)}
                     srcSet={imageSrcSet(photographyHero.src, homeHeroImage.widths, homeHeroImage.quality)}
                     sizes={homeHeroImage.sizes}

@@ -52,11 +52,15 @@ export async function fetchPreloadedCms<T>(query: string): Promise<T> {
   return result;
 }
 
-type PublishedPages = { pages: CmsPageContent[]; storyCoverIds: string[] };
+export type PublishedPages = { pages: CmsPageContent[]; storyCoverIds: string[] };
 let publishedPageRequest: Promise<PublishedPages> | undefined;
 
 export function fetchPublishedPages() {
-  publishedPageRequest ??= fetchPreloadedCms<PublishedPages>(cmsPublishedPagesQuery).finally(() => {
+  if (publishedPageRequest) return publishedPageRequest;
+  const early = window.__galleryBalconyPages;
+  delete window.__galleryBalconyPages;
+  const read = () => fetchPreloadedCms<PublishedPages>(cmsPublishedPagesQuery);
+  publishedPageRequest = (early ? early.then(result => result ?? read()) : read()).finally(() => {
     publishedPageRequest = undefined;
   });
   return publishedPageRequest;

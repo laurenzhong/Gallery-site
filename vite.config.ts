@@ -2,7 +2,7 @@ import { defineConfig, loadEnv, type Connect, type Plugin, type Rollup } from 'v
 import react from '@vitejs/plugin-react'
 import archiveSnapshot from "./src/data/yearArchive.json" with { type: "json" }
 import { Agent } from 'node:https'
-import { homeHeroImage, sizedImageUrl } from './src/lib/imageUrl.ts'
+import { balconyHeroImage, homeHeroImage, sizedImageUrl } from './src/lib/imageUrl.ts'
 import { bundledAboutPortrait } from './src/lib/aboutPortrait.ts'
 import { aboutContentCacheKey, cmsAboutQuery, cmsHomeEntryQuery, cmsJournalQuery, cmsCatalogQuery, cmsPublishedPagesQuery, cmsPhotosQuery, cmsSiteSettingsQuery, sanityReadQueryUrl } from './src/lib/cmsQueries.ts'
 
@@ -87,7 +87,7 @@ function routeAssetPreloadPlugin(): Plugin {
         return files
       }
       const shell = assetsFor(chunks.find(chunk => chunk.isEntry && chunk.facadeModuleId?.endsWith('/index.html')))
-      const routes = Object.fromEntries([['/map', 'MapHubDemo'], ['/map/route', 'TrailRouteExperiment'], ['/archive', 'YearArchiveExperiment']].map(([path, name]) => {
+      const routes = Object.fromEntries([['/map', 'MapHubDemo'], ['/map/route', 'TrailRouteExperiment'], ['/archive', 'YearArchiveExperiment'], ['/photobalcony', 'BalconyView']].map(([path, name]) => {
         const assets = assetsFor(chunks.find(chunk => chunk.facadeModuleId?.endsWith(`/${name}.tsx`)))
         return [path, [...assets].filter(file => !shell.has(file))]
       }))
@@ -119,8 +119,11 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
       const homeUrl = JSON.stringify(sanityReadQueryUrl(projectId, dataset, cmsHomeEntryQuery(usePageContent)))
       // The CMS supplies a canonical asset URL. Generate its rendition suffixes
       // with the same encoder used by the React image.
-      const heroSuffix = (width: number) => new URL(sizedImageUrl('https://cdn.sanity.io/', width, homeHeroImage.quality)).search
-      const heroCandidates = homeHeroImage.widths.map(width => heroSuffix(width) + ' ' + width + 'w')
+      const renditions = (spec: typeof homeHeroImage) => {
+        const suffix = (width: number) => new URL(sizedImageUrl('https://cdn.sanity.io/', width, spec.quality)).search
+        return JSON.stringify({ sizes: spec.sizes, fallback: suffix(spec.fallbackWidth),
+          candidates: spec.widths.map(width => suffix(width) + ' ' + width + 'w') })
+      }
       const mapUrl = JSON.stringify(sanityReadQueryUrl(projectId, dataset, cmsCatalogQuery("map", usePageContent)))
       const archiveUrl = JSON.stringify(sanityReadQueryUrl(projectId, dataset, cmsCatalogQuery("archive", usePageContent)))
       const journalUrl = JSON.stringify(sanityReadQueryUrl(projectId, dataset, cmsJournalQuery(usePageContent)))
@@ -166,26 +169,50 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
         } else if (path === '/journal') {
           if (readPages === ${usePageContent}) preload(${journalUrl});
         } else {
-          if ((path === '/' || path === '/photography') && readPages === ${usePageContent}) {
+          const isHome = path === '/' || path === '/photography';
+          const isBalcony = path === '/photobalcony';
+          if (isHome || isBalcony) document.documentElement.dataset.entryRoute = isHome ? 'home' : 'balcony';
+          const showCover = (hero, images) => {
+            if (!hero?.src?.startsWith('https://cdn.sanity.io/images/')) return;
+            const link = document.createElement('link');
+            link.rel = 'preload';
+            link.as = 'image';
+            link.fetchPriority = 'high';
+            link.imageSizes = images.sizes;
+            link.imageSrcset = images.candidates.map(candidate => hero.src + candidate).join(', ');
+            link.href = hero.src + images.fallback;
+            document.head.append(link);
+            if (typeof hero.lqip === 'string' && new RegExp('^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$').test(hero.lqip)) {
+              window.__galleryEntryCover = { src: hero.src, lqip: hero.lqip };
+              const style = document.documentElement.style;
+              style.setProperty('--entry-preview', 'url("' + hero.lqip + '")');
+              if (hero.width > 0 && hero.height > 0) style.setProperty('--entry-ratio', hero.width + ' / ' + hero.height);
+            }
+          };
+          if (isHome && readPages === ${usePageContent}) {
             const request = fetch(${homeUrl}, { priority: 'high' }).then(async response => {
               if (!response.ok) return;
               const { result } = await response.json();
-              const src = result?.hero?.src;
-              if (src && src.startsWith('https://cdn.sanity.io/images/')) {
-                const link = document.createElement('link');
-                link.rel = 'preload';
-                link.as = 'image';
-                link.fetchPriority = 'high';
-                link.imageSizes = ${JSON.stringify(homeHeroImage.sizes)};
-                link.imageSrcset = ${JSON.stringify(heroCandidates)}.map(candidate => src + candidate).join(', ');
-                link.href = src + ${JSON.stringify(heroSuffix(homeHeroImage.fallbackWidth))};
-                document.head.append(link);
-              }
+              showCover(result?.hero, ${renditions(homeHeroImage)});
               return result;
             }).catch(() => undefined);
             window.__galleryHomeEntry = { readPages, request };
           }
-          if (readPages) preload(${pageContentUrl});
+          if (readPages) {
+            const pagesUrl = ${pageContentUrl};
+            if (isBalcony) {
+              window.__galleryBalconyPages = fetch(pagesUrl, { priority: 'high' }).then(async response => {
+                if (!response.ok) return;
+                const { result } = await response.json();
+                const page = result?.pages?.find(p => p.pageKey === 'photobalcony');
+                const hero = [page?.heroPhoto, ...(page?.sections ?? [])
+                  .filter(slot => slot.type === 'heroSlot' && slot.isVisible !== false).map(slot => slot.photo)]
+                  .find(photo => photo?.id && photo.title && photo.src && !photo.isHidden && photo.categoryIsVisible !== false);
+                showCover(hero, ${renditions(balconyHeroImage)});
+                return result;
+              }).catch(() => undefined);
+            } else preload(pagesUrl);
+          }
           preload(${photoCatalogUrl});
         }
       }

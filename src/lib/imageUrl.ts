@@ -43,8 +43,19 @@ export function loadedLightboxImages(src: string, loaded: string[]) {
 }
 
 export const homeHeroImage = {
-  widths: [640, 960, 1400, 2000, 2800],
+  widths: [480, 640, 800, 960, 1200, 1440, 1920, 2400, 2800],
   fallbackWidth: 2400,
-  quality: 88,
+  quality: 84,
   sizes: "100vw",
 };
+
+export const balconyHeroImage = {
+  widths: [480, 640, 800, 960, 1200, 1440, 1600, 1920, 2400],
+  fallbackWidth: 1600,
+  quality: 82,
+  sizes: "100vw",
+};
+
+export function entryCoverPreview(src: string, cover?: { src: string; lqip: string }) {
+  return cover?.src === src.split("?")[0] ? cover.lqip : undefined;
+}

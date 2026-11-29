@@ -3,7 +3,7 @@ import type { PointerEvent as ReactPointerEvent } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { Photo } from "../data/photos";
 import type { PhotoMeta, PhotoStory } from "../data/stories";
-import { imageSrcSet, sizedImageUrl } from "../lib/imageUrl";
+import { balconyHeroImage, entryCoverPreview, imageSrcSet, sizedImageUrl } from "../lib/imageUrl";
 import { chaptersFromLegacyBalcony, type BalconyGallery, type PhotobalconyLayout, type PhotobalconyPeriod } from "../lib/photobalconyLayout";
 import { photoPath } from "../lib/routes";
 import { GalleryThumbnail, GalleryThumbnailsPaused } from "./GalleryThumbnail";
@@ -83,7 +83,7 @@ function PhotoButton({
 function BalconyHero({ photo }: { photo: Photo }) {
   const [ready, setReady] = useState(false);
   const smallSrc = sizedImageUrl(photo.src, 96, 55);
-  const preview = smallSrc === photo.src ? photo.mapSrc ?? photo.previewSrc : smallSrc;
+  const preview = entryCoverPreview(photo.src, window.__galleryEntryCover) ?? (smallSrc === photo.src ? photo.mapSrc ?? photo.previewSrc : smallSrc);
   const showPreview = !ready && !!preview && preview !== photo.src;
 
   return (
@@ -92,9 +92,9 @@ function BalconyHero({ photo }: { photo: Photo }) {
       <img
         className="balcony-hero-detail"
         style={{ opacity: showPreview ? 0 : 1 }}
-        src={sizedImageUrl(photo.src, 1800, 88)}
-        srcSet={imageSrcSet(photo.src, [480, 800, 1200, 1600, 2200], 88)}
-        sizes="100vw"
+        src={sizedImageUrl(photo.src, balconyHeroImage.fallbackWidth, balconyHeroImage.quality)}
+        srcSet={imageSrcSet(photo.src, balconyHeroImage.widths, balconyHeroImage.quality)}
+        sizes={balconyHeroImage.sizes}
         alt={photo.altText || `${photo.category} ${photo.title}`}
         width={photo.width}
         height={photo.height}
@@ -194,8 +194,8 @@ function BalconyCarousel({ title, photos, onOpen }: BalconyCarouselProps) {
           <img
             key={`previous-${transition.previous.id}`}
             className={`balcony-carousel-image balcony-carousel-image--previous balcony-carousel-image--${transition.direction}`}
-            src={sizedImageUrl(transition.previous.src, 1500, 86)}
-            srcSet={imageSrcSet(transition.previous.src, [700, 1100, 1700], 86)}
+            src={sizedImageUrl(transition.previous.src, 1500, 82)}
+            srcSet={imageSrcSet(transition.previous.src, [480, 800, 1100, 1440, 1700], 82)}
             sizes="(max-width: 900px) 100vw, 92vw"
             alt=""
             decoding="async"
@@ -204,8 +204,8 @@ function BalconyCarousel({ title, photos, onOpen }: BalconyCarouselProps) {
         <GalleryThumbnail
           key={`active-${active.id}`}
           className={`balcony-carousel-image${transition ? ` balcony-carousel-image--active balcony-carousel-image--${transition.direction}` : ""}`}
-          src={sizedImageUrl(active.src, 1500, 86)}
-          srcSet={imageSrcSet(active.src, [700, 1100, 1700], 86)}
+          src={sizedImageUrl(active.src, 1500, 82)}
+          srcSet={imageSrcSet(active.src, [480, 800, 1100, 1440, 1700], 82)}
           sizes="(max-width: 900px) 100vw, 92vw"
           alt={`${active.category} ${active.title}`}
           width={active.width}
@@ -353,8 +353,8 @@ export function BalconyPhotoGroup({ photos, presentation, title, onOpen }: Pick<
           photo={photos[0]}
           className="balcony-carousel-main"
           sizes="(max-width: 900px) 100vw, 92vw"
-          src={sizedImageUrl(photos[0].src, 1500, 86)}
-          srcSet={imageSrcSet(photos[0].src, [700, 1100, 1700], 86)}
+          src={sizedImageUrl(photos[0].src, 1500, 82)}
+          srcSet={imageSrcSet(photos[0].src, [480, 800, 1100, 1440, 1700], 82)}
           onOpen={onOpen}
         />
       </div>
@@ -386,8 +386,8 @@ export function BalconyPhotoGroup({ photos, presentation, title, onOpen }: Pick<
               key={photo.id}
               photo={photo}
               className={`balcony-grid-photo${wide ? " balcony-grid-photo--wide" : ""}`}
-              src={sizedImageUrl(photo.src, wide ? 1700 : 900, 86)}
-              srcSet={imageSrcSet(photo.src, wide ? [700, 1100, 1700, 2200] : [500, 900, 1300], 86)}
+              src={sizedImageUrl(photo.src, wide ? 1700 : 900, 82)}
+              srcSet={imageSrcSet(photo.src, wide ? [480, 800, 1100, 1440, 1700, 2200] : [400, 640, 900, 1300], 82)}
               sizes={wide ? "100vw" : featured ? "50vw" : "(max-width: 700px) 100vw, 50vw"}
               onOpen={onOpen}
             />
@@ -404,8 +404,8 @@ export function BalconyPhotoGroup({ photos, presentation, title, onOpen }: Pick<
           key={photo.id}
           photo={photo}
           className={index === 0 ? "balcony-final-photo balcony-final-photo--large" : "balcony-final-photo"}
-          src={sizedImageUrl(photo.src, 1800, 86)}
-          srcSet={imageSrcSet(photo.src, [1200, 1800, 2400], 86)}
+          src={sizedImageUrl(photo.src, 1800, 82)}
+          srcSet={imageSrcSet(photo.src, [480, 800, 1200, 1600, 2000, 2400], 82)}
           sizes="100vw"
           onOpen={onOpen}
         />
