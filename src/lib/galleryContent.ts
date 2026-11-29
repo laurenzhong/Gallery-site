@@ -13,6 +13,7 @@ import {
   cmsAboutQuery,
   cmsAboutPhotosQuery,
   cmsHomeEntryQuery,
+  cmsHomeStoriesQuery,
   type HomeEntry,
   cmsHomepageLayoutQuery,
   cmsJournalQuery,
@@ -75,6 +76,7 @@ const staticContent: GalleryContent = {
 // The previous page-layout rollout stored a different content shape under v4.
 // Never reuse those entries after restoring the native gallery renderer.
 const CMS_CONTENT_CACHE_KEY = "queenstown.cmsContent.v11";
+const CMS_HOME_CACHE_KEY = "queenstown.cmsHome.v1";
 const CMS_JOURNAL_CACHE_KEY = "queenstown.cmsJournal.v1";
 const ABOUT_DATA_CACHE_VERSION = 1;
 const LEGACY_CMS_CONTENT_CACHE_KEYS = [
@@ -489,8 +491,8 @@ export type CmsGalleryDocuments = {
   pageContent?: CmsPageContent[] | null;
 };
 
-function validateGalleryContent(documents: CmsGalleryDocuments) {
-  const content = toGalleryContent(documents);
+function validateGalleryContent(documents: CmsGalleryDocuments, balconyPlacements = documents.photobalconyLayout) {
+  const content = toGalleryContent(documents, balconyPlacements);
   if (!content.photos.length) throw new Error("Sanity returned no publishable photos");
   return content;
 }
@@ -643,16 +645,22 @@ async function loadCmsContent(
         },
       )
     : fetchCms<CmsSiteSettings | null>(cmsSiteSettingsQuery);
-  const [photos, stories, settings, homepageLayout, photobalconyLayout, pageContent] = await Promise.all([
+  const storyContent = onPublishedHero
+    ? fetchCms<{ stories: CmsStory[]; balconyPlacements: CmsPhotobalconyLayout | null }>(cmsHomeStoriesQuery)
+    : Promise.all([fetchCms<CmsStory[]>(cmsStoriesQuery), fetchCms<CmsPhotobalconyLayout | null>(cmsPhotobalconyLayoutQuery)])
+        .then(([stories, balconyPlacements]) => ({ stories, balconyPlacements }));
+  const [photos, { stories, balconyPlacements }, settings, homepageLayout, pageContent] = await Promise.all([
     fetchCms<CmsPhoto[]>(cmsPhotosQuery),
-    fetchCms<CmsStory[]>(cmsStoriesQuery),
+    storyContent,
     siteSettings,
     fetchCms<CmsHomepageLayout | null>(cmsHomepageLayoutQuery),
-    fetchCms<CmsPhotobalconyLayout | null>(cmsPhotobalconyLayoutQuery),
     readPages ? fetchPublishedPageContent().catch(() => []) : Promise.resolve([]),
   ]);
 
-  const content = validateGalleryContent({ photos, stories, siteSettings: settings, homepageLayout, photobalconyLayout, pageContent });
+  const content = validateGalleryContent({
+    photos, stories, siteSettings: settings, homepageLayout, pageContent,
+    photobalconyLayout: onPublishedHero ? null : balconyPlacements,
+  }, balconyPlacements);
   onJournalPages?.(pageContent);
   return content;
 }
@@ -664,7 +672,7 @@ function toGalleryContent({
   homepageLayout: cmsHomepageLayout,
   photobalconyLayout: cmsPhotobalconyLayout,
   pageContent,
-}: CmsGalleryDocuments): GalleryContent {
+}: CmsGalleryDocuments, balconyPlacements = cmsPhotobalconyLayout): GalleryContent {
   const cmsPhotoEntries = cmsPhotos.map(toPhoto).filter((photo): photo is Photo => photo !== null);
   const harborFallbackPhoto = staticPhotosByFilename.get("DSC_5026.JPG");
   const needsHarborFallback =
@@ -683,7 +691,7 @@ function toGalleryContent({
   const pages = adaptPublishedPages(pageContent ?? [], cmsPhotoEntries);
   const placements = pagePhotoPlacements(pages, cmsPhotoEntries, {
     home: cmsHomepageLayout,
-    balcony: cmsPhotobalconyLayout,
+    balcony: balconyPlacements,
     hero: cmsSiteSettings?.heroPhoto,
   });
   return {
@@ -762,27 +770,27 @@ function writeCachedCmsContent(content: GalleryContent, cacheKey: string) {
 
 export function useGalleryContent({
   useCacheInDevelopment = false,
-  loadPublishedHeroEarly = false,
+  loadHome = false,
   loadJournal = false,
   loadAbout = false,
   catalogPage,
   studioPreview,
 }: {
   useCacheInDevelopment?: boolean;
-  loadPublishedHeroEarly?: boolean;
+  loadHome?: boolean;
   loadJournal?: boolean;
   loadAbout?: boolean;
   catalogPage?: CatalogPage;
   studioPreview?: StudioPreview;
 } = {}) {
   const useStudioDocuments = studioPreview !== undefined;
-  const cacheKey = loadAbout ? aboutContentCacheKey : loadJournal ? CMS_JOURNAL_CACHE_KEY : CMS_CONTENT_CACHE_KEY;
-  const [loadHeroOnMount] = useState(loadPublishedHeroEarly && !useStudioDocuments);
+  const cacheKey = loadAbout ? aboutContentCacheKey : loadJournal ? CMS_JOURNAL_CACHE_KEY
+    : loadHome ? CMS_HOME_CACHE_KEY : CMS_CONTENT_CACHE_KEY;
   const [catalogResult, setCatalogResult] = useState<{ page: CatalogPage; content: GalleryContent }>();
   const [content, setContent] = useState<GalleryContent>(() => ({
     ...(!catalogPage && !useStudioDocuments && isSanityConfigured()
       ? readCachedCmsContent(useCacheInDevelopment, cacheKey) ??
-        (loadJournal ? readCachedCmsContent(useCacheInDevelopment, CMS_CONTENT_CACHE_KEY) : undefined) ?? staticContent
+        (loadJournal || loadHome ? readCachedCmsContent(useCacheInDevelopment, CMS_CONTENT_CACHE_KEY) : undefined) ?? staticContent
       : staticContent),
     isLoading: isSanityConfigured(),
   }));
@@ -803,7 +811,7 @@ export function useGalleryContent({
       );
       return () => { isMounted = false; };
     }
-    const onPublishedHero = loadHeroOnMount ? (result: HomeHeroResult) => {
+    const onPublishedHero = loadHome ? (result: HomeHeroResult) => {
       if (isMounted) setPublishedHero(result);
     } : undefined;
 
@@ -833,7 +841,7 @@ export function useGalleryContent({
     return () => {
       isMounted = false;
     };
-  }, [cacheKey, loadAbout, catalogPage, loadHeroOnMount, loadJournal, useStudioDocuments]);
+  }, [cacheKey, loadAbout, catalogPage, loadHome, loadJournal, useStudioDocuments]);
 
   const previewContent = useMemo(() => {
     if (!studioPreview) return undefined;
@@ -847,6 +855,6 @@ export function useGalleryContent({
     publishedHeroPhoto: publishedHero?.photo,
     entryHero: publishedHero?.entryHero,
     journalPages,
-    isPublishedHeroLoading: loadHeroOnMount && isSanityConfigured() && publishedHero === undefined,
+    isPublishedHeroLoading: loadHome && isSanityConfigured() && publishedHero === undefined,
   };
 }

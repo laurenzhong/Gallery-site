@@ -112,7 +112,7 @@ function App() {
   const loadJournal = isJournalPage && !draftPageKey && !studioPreview;
   const { content, entryHero, publishedHeroPhoto, isPublishedHeroLoading, journalPages } = useGalleryContent({
     useCacheInDevelopment: pathname === "/about",
-    loadPublishedHeroEarly: isPhotographyPage,
+    loadHome: isPhotographyPage && !draftPageKey && !studioPreview,
     loadJournal,
     catalogPage,
     loadAbout,

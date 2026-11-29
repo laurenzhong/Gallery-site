@@ -625,6 +625,24 @@ export function cmsCatalogQuery(page: CatalogPage, readPages: boolean) {
   }`;
 }
 
+const cmsBalconyPlacementIds = `*[_type == "photobalconyLayout"][0] {
+      "heroPhotoId": heroPhoto->_id,
+      "mayPhotoIds": mayPhotos[]->_id,
+      "marchPortraitPhotoIds": marchPortraitPhotos[]->_id,
+      "marchWidePhotoIds": marchWidePhotos[]->_id,
+      "februaryPhotoIds": februaryPhotos[]->_id,
+      "januaryPhotoIds": januaryPhotos[]->_id,
+      "winterPhotoIds": winterPhotos[]->_id,
+      "summerPhotoIds": summerPhotos[]->_id
+    }`;
+
+// The homepage lightbox resolves story references against its public photo
+// catalogue. Only the IDs of legacy balcony placements affect publication.
+export const cmsHomeStoriesQuery = `{
+  "stories": ${cmsStoriesWithPhotoFields('"id": _id')},
+  "balconyPlacements": ${cmsBalconyPlacementIds}
+}`;
+
 export function cmsPlacementReferences(readPages: boolean) {
   const pageReferences = cmsPageContentFields(aboutReference);
   return `"homepageLayout": *[_type == "homepageLayout"][0] {
@@ -639,16 +657,7 @@ export function cmsPlacementReferences(readPages: boolean) {
       "plantsStackPhotoIds": plantsStackPhotos[]->_id,
       "plantsSquarePhotoIds": plantsSquarePhotos[]->_id
     },
-    "photobalconyLayout": *[_type == "photobalconyLayout"][0] {
-      "heroPhotoId": heroPhoto->_id,
-      "mayPhotoIds": mayPhotos[]->_id,
-      "marchPortraitPhotoIds": marchPortraitPhotos[]->_id,
-      "marchWidePhotoIds": marchWidePhotos[]->_id,
-      "februaryPhotoIds": februaryPhotos[]->_id,
-      "januaryPhotoIds": januaryPhotos[]->_id,
-      "winterPhotoIds": winterPhotos[]->_id,
-      "summerPhotoIds": summerPhotos[]->_id
-    },
+    "photobalconyLayout": ${cmsBalconyPlacementIds},
     "pageContent": ${readPages ? `${publishedPageSelector} ${pageReferences}` : "[]"}`;
 }
 
