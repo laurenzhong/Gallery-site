@@ -578,7 +578,9 @@ export function cmsAboutPhotosQuery(ids: string[]) {
   }`;
 }
 
-export function cmsMapQuery(readPages: boolean) {
+export type CatalogPage = "map" | "archive";
+
+export function cmsCatalogQuery(page: CatalogPage, readPages: boolean) {
   return `{
     "photos": ${cmsVisiblePhotos} {
       "id": _id, title, "slug": slug.current, "src": image.asset->url,
@@ -588,13 +590,14 @@ export function cmsMapQuery(readPages: boolean) {
       "category": category->title, "categoryId": category._ref,
       defined(legacyId) => {legacyId},
       defined(altText) => {altText}, defined(caption) => {caption}, defined(credit) => {credit},
-      defined(liveVideo.asset) => {"liveVideoUrl": liveVideo.asset->url, date, "archiveHash": image.asset->sha1hash},
+      ${page === "archive" ? `"archiveHash": image.asset->sha1hash,
+      defined(liveVideo.asset) => {"liveVideoUrl": liveVideo.asset->url, date}` : `defined(liveVideo.asset) => {"liveVideoUrl": liveVideo.asset->url, date, "archiveHash": image.asset->sha1hash},
       defined(place) && coalesce(geo.visibility, "exact") != "private" => {"place": place->{title}},
       defined(spot) && coalesce(geo.visibility, "exact") == "exact" => {spot},
-      ${publicPhotoCoordinates}
+      ${publicPhotoCoordinates}`}
     },
     "siteSettings": ${cmsSiteSettingsQuery},
-    "pageContent": ${readPages ? `*[_id == "pageContent-map" && pageKey == "map" && _type == "pageContent"]{
+    "pageContent": ${readPages ? `*[_id == "pageContent-${page}" && pageKey == "${page}" && _type == "pageContent"]{
       "id": _id, pageKey, title, modulesPosition,
       "photoModules": sections[isVisible != false][] ${cmsPageSectionFields(aboutReference)}
     }` : "[]"}

@@ -1,8 +1,9 @@
 import { defineConfig, loadEnv, type Connect, type Plugin, type Rollup } from 'vite'
 import react from '@vitejs/plugin-react'
+import archiveSnapshot from "./src/data/yearArchive.json" with { type: "json" }
 import { Agent } from 'node:https'
 import { bundledAboutPortrait } from './src/lib/aboutPortrait.ts'
-import { aboutContentCacheKey, cmsAboutQuery, cmsJournalQuery, cmsMapQuery, cmsPageContentQuery, cmsPhotosQuery, cmsSiteSettingsQuery, sanityReadQueryUrl } from './src/lib/cmsQueries.ts'
+import { aboutContentCacheKey, cmsAboutQuery, cmsJournalQuery, cmsCatalogQuery, cmsPageContentQuery, cmsPhotosQuery, cmsSiteSettingsQuery, sanityReadQueryUrl } from './src/lib/cmsQueries.ts'
 
 // Match the public /privacy URL used by Vercel when running Vite locally.
 const privacyEntry: Connect.NextHandleFunction = (req, _res, next) => {
@@ -60,11 +61,10 @@ function fontPreloadPlugin(): Plugin {
   }
 }
 
-// The atlas and route story are lazy entries. Start their JS and CSS alongside
-// the application shell when a visitor lands directly on either map URL.
-function mapAssetPreloadPlugin(): Plugin {
+// Start route-specific JS and CSS alongside the shell on direct navigation.
+function routeAssetPreloadPlugin(): Plugin {
   return {
-    name: 'map-asset-preload',
+    name: 'route-asset-preload',
     apply: 'build',
     enforce: 'post',
     generateBundle(_options, bundle) {
@@ -86,7 +86,7 @@ function mapAssetPreloadPlugin(): Plugin {
         return files
       }
       const shell = assetsFor(chunks.find(chunk => chunk.isEntry && chunk.facadeModuleId?.endsWith('/index.html')))
-      const routes = Object.fromEntries([['/map', 'MapHubDemo'], ['/map/route', 'TrailRouteExperiment']].map(([path, name]) => {
+      const routes = Object.fromEntries([['/map', 'MapHubDemo'], ['/map/route', 'TrailRouteExperiment'], ['/archive', 'YearArchiveExperiment']].map(([path, name]) => {
         const assets = assetsFor(chunks.find(chunk => chunk.facadeModuleId?.endsWith(`/${name}.tsx`)))
         return [path, [...assets].filter(file => !shell.has(file))]
       }))
@@ -115,7 +115,8 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
       const settingsUrl = JSON.stringify(sanityReadQueryUrl(projectId, dataset, cmsSiteSettingsQuery))
       const pageContentUrl = JSON.stringify(sanityReadQueryUrl(projectId, dataset, cmsPageContentQuery))
       const usePageContent = pageContentMode !== 'stable'
-      const mapUrl = JSON.stringify(sanityReadQueryUrl(projectId, dataset, cmsMapQuery(usePageContent)))
+      const mapUrl = JSON.stringify(sanityReadQueryUrl(projectId, dataset, cmsCatalogQuery("map", usePageContent)))
+      const archiveUrl = JSON.stringify(sanityReadQueryUrl(projectId, dataset, cmsCatalogQuery("archive", usePageContent)))
       const journalUrl = JSON.stringify(sanityReadQueryUrl(projectId, dataset, cmsJournalQuery(usePageContent)))
       return [
         { tag: 'link', attrs: { rel: 'preconnect', href: 'https://cdn.sanity.io' }, injectTo: 'head-prepend' },
@@ -153,6 +154,8 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
           } catch { /* Private browsing can disable storage. */ }
         } else if (path === '/map' || path === '/map/route') {
           if (readPages === ${usePageContent}) preload(${mapUrl});
+        } else if (path === '/archive') {
+          if (readPages === ${usePageContent}) preload(${archiveUrl});
         } else if (path === '/journal') {
           if (readPages === ${usePageContent}) preload(${journalUrl});
         } else {
@@ -177,6 +180,9 @@ export default defineConfig(({ mode }) => {
 
   return {
     define: {
+      __ARCHIVE_CAPTURE_DATES__: JSON.stringify(Object.fromEntries(archiveSnapshot
+        .filter(photo => photo.capturedAt)
+        .map(photo => [photo.hash, photo.capturedAt]))),
       __LAST_UPDATE__: JSON.stringify(new Date().toISOString()),
     },
     build: {
@@ -191,7 +197,7 @@ export default defineConfig(({ mode }) => {
       },
       dropWoffFallback(),
       fontPreloadPlugin(),
-      mapAssetPreloadPlugin(),
+      routeAssetPreloadPlugin(),
       cmsPreloadPlugin(env.VITE_SANITY_PROJECT_ID, env.VITE_SANITY_DATASET ?? 'production', env.VITE_PAGE_CONTENT_MODE),
     ],
     server: {

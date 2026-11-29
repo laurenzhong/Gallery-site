@@ -14,7 +14,8 @@ import {
   cmsAboutPhotosQuery,
   cmsHomepageLayoutQuery,
   cmsJournalQuery,
-  cmsMapQuery,
+  cmsCatalogQuery,
+  type CatalogPage,
   cmsPlacementReferences,
   cmsPhotobalconyLayoutQuery,
   cmsPhotosQuery,
@@ -41,7 +42,7 @@ export type GalleryContent = {
   photoStories: Record<string, PhotoStory[]>;
   aboutData: AboutData;
   aboutPages?: CmsPageContent[];
-  mapPages?: CmsPageContent[];
+  catalogPages?: CmsPageContent[];
   siteTitle?: string;
   heroSubtitle?: string;
   heroPhoto?: Photo;
@@ -490,7 +491,7 @@ function validateGalleryContent(documents: CmsGalleryDocuments) {
   return content;
 }
 
-const pendingMap: GalleryContent = {
+const pendingCatalog: GalleryContent = {
   ...staticContent, photos: [], photoMeta: {}, photoStories: {}, isLoading: true,
 };
 
@@ -498,23 +499,24 @@ function readsPageContent() {
   return usesPublishedPageContent(import.meta.env.VITE_PAGE_CONTENT_MODE, window.location.search);
 }
 
-async function loadMapContent(): Promise<GalleryContent> {
-  const { photos, siteSettings, pageContent } = await fetchPreloadedCms<Pick<CmsGalleryDocuments, "photos" | "siteSettings" | "pageContent">>(cmsMapQuery(readsPageContent()));
+async function loadCatalogContent(page: CatalogPage): Promise<GalleryContent> {
+  const { photos, siteSettings, pageContent } = await fetchPreloadedCms<Pick<CmsGalleryDocuments, "photos" | "siteSettings" | "pageContent">>(cmsCatalogQuery(page, readsPageContent()));
   return {
-    ...pendingMap,
-    photos: photos.map(toPhoto).filter((photo): photo is Photo => photo !== null),
+    ...pendingCatalog,
+    photos: photos.map(record => toPhoto(page === "archive" && !record.title ? { ...record, title: record.filename } : record))
+      .filter((photo): photo is Photo => photo !== null),
     aboutData: toAboutData(siteSettings),
     heroPhoto: toReferencedPhoto(siteSettings?.heroPhoto),
     siteTitle: siteSettings?.siteTitle?.trim(),
-    mapPages: pageContent ?? [],
+    catalogPages: pageContent ?? [],
     source: "cms", isLoading: false,
   };
 }
 
-type MapPhotoDetail = Pick<GalleryContent, "photoMeta" | "photoStories">;
+type CatalogPhotoDetail = Pick<GalleryContent, "photoMeta" | "photoStories">;
 
-function mapPhotoDetailLoader(content: GalleryContent) {
-  const details = new Map<string, Promise<MapPhotoDetail>>();
+function catalogPhotoDetailLoader(content: GalleryContent) {
+  const details = new Map<string, Promise<CatalogPhotoDetail>>();
   let placements: Promise<ReturnType<typeof pagePhotoPlacements>> | undefined;
   async function load(id: string) {
     const { photos, stories } = await fetchCms<Pick<CmsGalleryDocuments, "photos" | "stories">>(cmsAboutPhotosQuery([id]));
@@ -534,12 +536,12 @@ function mapPhotoDetailLoader(content: GalleryContent) {
   };
 }
 
-export function useMapPhotoDetail(content: GalleryContent, id?: string) {
-  const load = useMemo(() => mapPhotoDetailLoader(content), [content]);
-  const [result, setResult] = useState<{ id: string; detail?: MapPhotoDetail; failed?: boolean }>();
+export function useCatalogPhotoDetail(content?: GalleryContent, id?: string) {
+  const load = useMemo(() => content && catalogPhotoDetailLoader(content), [content]);
+  const [result, setResult] = useState<{ id: string; detail?: CatalogPhotoDetail; failed?: boolean }>();
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    if (!id) { setResult(undefined); return; }
+    if (!id || !load) { setResult(undefined); return; }
     let active = true;
     load(id).then(
       (detail) => { if (active) setResult({ id, detail }); },
@@ -735,22 +737,22 @@ export function useGalleryContent({
   loadPublishedHeroEarly = false,
   loadJournal = false,
   loadAbout = false,
-  loadMap = false,
+  catalogPage,
   studioPreview,
 }: {
   useCacheInDevelopment?: boolean;
   loadPublishedHeroEarly?: boolean;
   loadJournal?: boolean;
   loadAbout?: boolean;
-  loadMap?: boolean;
+  catalogPage?: CatalogPage;
   studioPreview?: StudioPreview;
 } = {}) {
   const useStudioDocuments = studioPreview !== undefined;
   const cacheKey = loadAbout ? aboutContentCacheKey : loadJournal ? CMS_JOURNAL_CACHE_KEY : CMS_CONTENT_CACHE_KEY;
   const [loadHeroOnMount] = useState(loadPublishedHeroEarly && !useStudioDocuments);
-  const [mapContent, setMapContent] = useState(pendingMap);
+  const [catalogResult, setCatalogResult] = useState<{ page: CatalogPage; content: GalleryContent }>();
   const [content, setContent] = useState<GalleryContent>(() => ({
-    ...(!loadMap && !useStudioDocuments && isSanityConfigured()
+    ...(!catalogPage && !useStudioDocuments && isSanityConfigured()
       ? readCachedCmsContent(useCacheInDevelopment, cacheKey) ??
         (loadJournal ? readCachedCmsContent(useCacheInDevelopment, CMS_CONTENT_CACHE_KEY) : undefined) ?? staticContent
       : staticContent),
@@ -765,11 +767,11 @@ export function useGalleryContent({
     }
 
     let isMounted = true;
-    if (loadMap) {
-      setMapContent(pendingMap);
-      loadMapContent().then(
-        value => { if (isMounted) setMapContent(value); },
-        (error: unknown) => { if (isMounted) setMapContent({ ...pendingMap, isLoading: false, error: String(error) }); },
+    if (catalogPage) {
+      setCatalogResult(undefined);
+      loadCatalogContent(catalogPage).then(
+        value => { if (isMounted) setCatalogResult({ page: catalogPage, content: value }); },
+        (error: unknown) => { if (isMounted) setCatalogResult({ page: catalogPage, content: { ...pendingCatalog, isLoading: false, error: String(error) } }); },
       );
       return () => { isMounted = false; };
     }
@@ -803,7 +805,7 @@ export function useGalleryContent({
     return () => {
       isMounted = false;
     };
-  }, [cacheKey, loadAbout, loadMap, loadHeroOnMount, loadJournal, useStudioDocuments]);
+  }, [cacheKey, loadAbout, catalogPage, loadHeroOnMount, loadJournal, useStudioDocuments]);
 
   const previewContent = useMemo(() => {
     if (!studioPreview) return undefined;
@@ -811,8 +813,9 @@ export function useGalleryContent({
     return { ...staticContent, isLoading: !studioPreview.error, error: studioPreview.error };
   }, [studioPreview]);
 
+  const catalogContent = catalogResult?.page === catalogPage ? catalogResult?.content : undefined;
   return {
-    content: previewContent ?? (loadMap && isSanityConfigured() ? mapContent : content),
+    content: previewContent ?? (catalogPage && isSanityConfigured() ? catalogContent ?? pendingCatalog : content),
     publishedHeroPhoto: publishedHero?.photo,
     journalPages,
     isPublishedHeroLoading: loadHeroOnMount && isSanityConfigured() && publishedHero === undefined,

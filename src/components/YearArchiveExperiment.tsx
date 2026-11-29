@@ -2,7 +2,7 @@ import { ChevronDown } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { photos as localPhotos, type Photo } from "../data/photos";
 import type { PhotoMeta, PhotoStory } from "../data/stories";
-import published from "../data/yearArchive.json";
+import { useCatalogPhotoDetail, type GalleryContent } from "../lib/galleryContent";
 import { imageSrcSet, sizedImageUrl } from "../lib/imageUrl";
 import { AdvancedPhotoLightbox } from "./AdvancedPhotoLightbox";
 import { BackToTop } from "./BackToTop";
@@ -10,10 +10,12 @@ import { BackToTop } from "./BackToTop";
 type ArchivePhoto = Photo & { hash: string };
 type Month = { key: string; label: string; photos: ArchivePhoto[] };
 type Year = { label: string; count: number; months: Map<string, Month> };
-type Props = {
+export type ArchiveProps = {
+  snapshot?: ArchivePhoto[];
   includeLocal: boolean;
   justifyRows: boolean;
   cmsPhotos?: Photo[];
+  catalog?: GalleryContent;
   photoMeta: Record<string, PhotoMeta>;
   photoStories: Record<string, PhotoStory[]>;
   showBackToTop?: boolean;
@@ -25,7 +27,7 @@ type ArchiveRow = { photos: ArchivePhoto[]; width: number; height: number };
 const gridSizes = "(max-width: 640px) 54vw, (max-width: 1000px) 33vw, (max-width: 1680px) 22vw, 340px";
 const singleSizes = "(max-width: 640px) min(66vw, 360px), (max-width: 1000px) min(36vw, 360px), 360px";
 const gridWidths = [320, 640, 960];
-const justifiedWidths = [...gridWidths, 1440];
+const justifiedWidths = [320, 480, 640, 768, 960, 1200, 1440];
 
 function photoRatio(photo: Photo) {
   const ratio = photo.width / photo.height;
@@ -89,17 +91,31 @@ function ArchiveBackToTop() {
   );
 }
 
-function collectArchive(includeLocal: boolean, cmsPhotos: Photo[] | undefined) {
+function ArchiveImage({ photo, eager, first, sizes, justified }: {
+  photo: ArchivePhoto; eager: boolean; first: boolean; sizes: string; justified: boolean;
+}) {
+  const sources = useMemo(() => photo.previewSrc ? undefined : imageSrcSet(photo.src, justified ? justifiedWidths : gridWidths),
+    [photo.src, photo.previewSrc, justified]);
+  return <img src={photo.previewSrc ?? sizedImageUrl(photo.src, 640)} srcSet={sources}
+    sizes={(eager ? "" : "auto, ") + sizes} width={photo.width} height={photo.height}
+    loading={eager ? "eager" : "lazy"} fetchPriority={first ? "high" : undefined} decoding="async" alt="" />;
+}
+
+function collectArchive(includeLocal: boolean, cmsPhotos: Photo[] | undefined, snapshot?: ArchivePhoto[]) {
   const originals = new Map<string, ArchivePhoto>();
-  for (const photo of published) {
-    // Native uploads use the current CMS record so hiding or updating them takes effect on reload.
-    if (cmsPhotos && photo.id.startsWith("photo-live-")) continue;
-    originals.set(photo.hash, photo);
+  if (snapshot) {
+    for (const photo of snapshot) {
+      if (cmsPhotos && photo.id.startsWith("photo-live-")) continue;
+      originals.set(photo.hash, photo);
+    }
   }
   for (const photo of cmsPhotos ?? []) {
-    if (!photo.liveVideoUrl || !photo.hash) continue;
-    const cached = originals.get(photo.hash);
-    originals.set(photo.hash, { ...photo, hash: photo.hash, capturedAt: cached?.capturedAt ?? photo.capturedAt });
+    if (!photo.hash || (snapshot && !photo.liveVideoUrl)) continue;
+    const previous = originals.get(photo.hash);
+    // Preserve the published representative of a duplicate original. A Live
+    // Photo takes precedence so its motion remains available in the lightbox.
+    if (!snapshot && previous && !photo.liveVideoUrl && (previous.liveVideoUrl || previous.id < photo.id)) continue;
+    originals.set(photo.hash, { ...photo, hash: photo.hash, capturedAt: __ARCHIVE_CAPTURE_DATES__[photo.hash] ?? photo.capturedAt });
   }
   // Private migration folders are available only in the local preview.
   if (includeLocal && ["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname)) {
@@ -136,8 +152,9 @@ function readSelection() {
   return { year: params.get("year"), frame: params.get("frame") };
 }
 
-export default function YearArchiveExperiment({ includeLocal, justifyRows, cmsPhotos, photoMeta, photoStories, showBackToTop }: Props) {
-  const archive = useMemo(() => collectArchive(includeLocal, cmsPhotos), [includeLocal, cmsPhotos]);
+export default function YearArchiveExperiment({ includeLocal, justifyRows, cmsPhotos, catalog, snapshot, photoMeta, photoStories, showBackToTop }: ArchiveProps) {
+  const archive = useMemo(() => collectArchive(includeLocal, cmsPhotos, snapshot), [includeLocal, cmsPhotos, snapshot]);
+  const [openingPreview, setOpeningPreview] = useState<{ photoId: string; src: string }>();
   const [selection, setSelection] = useState(readSelection);
   const [gridSize, setGridSize] = useState<GridSize>({ width: 0, gap: 0 });
   const toolbarRef = useRef<HTMLDivElement>(null);
@@ -223,6 +240,7 @@ export default function YearArchiveExperiment({ includeLocal, justifyRows, cmsPh
   const frames = activeYear ? [...activeYear.months.values()].flatMap((month) => month.photos) : archive.frames;
   const index = selection.frame ? frames.findIndex((photo) => photo.hash === selection.frame) : -1;
   const active = frames[index];
+  const { detail, retry } = useCatalogPhotoDetail(catalog, active?.id);
   const fragment = window.location.hash;
   const entryMonth = fragment.startsWith("#month-")
     ? visibleYears.map((year) => year.months.get(fragment.slice(7))).find(Boolean)
@@ -247,14 +265,12 @@ export default function YearArchiveExperiment({ includeLocal, justifyRows, cmsPh
         style={{ "--photo-ratio": photoRatio(photo) } as CSSProperties}
         aria-label={"Open " + photo.title + (photo.capturedAt ? ", " + photo.capturedAt.slice(0, 10) : "")}
         onClick={(event) => {
+          const image = event.currentTarget.querySelector("img");
+          setOpeningPreview(image?.complete && image.naturalWidth ? { photoId: photo.id, src: image.currentSrc } : undefined);
           event.currentTarget.focus({ preventScroll: true });
           select(activeYear?.label ?? null, photo.hash);
         }}>
-        <img src={photo.previewSrc ?? sizedImageUrl(photo.src, 640)}
-          srcSet={photo.previewSrc ? undefined : imageSrcSet(photo.src, justifyRows ? justifiedWidths : gridWidths)}
-          sizes={(eager ? "" : "auto, ") + sizes}
-          width={photo.width} height={photo.height} loading={eager ? "eager" : "lazy"}
-          fetchPriority={eagerPhotos[0] === photo ? "high" : undefined} decoding="async" alt="" />
+        <ArchiveImage photo={photo} eager={eager} first={eagerPhotos[0] === photo} sizes={sizes} justified={justifyRows} />
       </button>
     );
   }
@@ -331,7 +347,7 @@ export default function YearArchiveExperiment({ includeLocal, justifyRows, cmsPh
                   <div className="chronicle-month" key={month.key} id={"month-" + month.key}>
                     {month.label && <h3>{month.label}<span>{month.photos.length}</span></h3>}
                     <div className={rows ? "chronicle-grid chronicle-grid--justified" : single ? "chronicle-grid chronicle-grid--single" : "chronicle-grid"}>
-                      {rows ? rows.map((row) => (
+                      {justifyRows && !gridSize.width ? null : rows ? rows.map((row) => (
                         <div className="chronicle-row" key={row.photos[0].hash} style={{ width: row.width, height: row.height }}>
                           {row.photos.map((photo) => renderPhoto(photo, `${Math.ceil(row.height * photoRatio(photo))}px`))}
                         </div>
@@ -351,8 +367,11 @@ export default function YearArchiveExperiment({ includeLocal, justifyRows, cmsPh
           if (window.history.state?.archiveFrameOpened) window.history.back();
           else select(activeYear?.label ?? null, null, true);
         }}
-        photoMeta={{ [active.filename]: { ...photoMeta[active.filename], date: active.capturedAt?.replace("T", " ") } }}
-        photoStories={photoStories} />}
+        openingPreview={openingPreview}
+        retryDetails={retry}
+        photoMeta={{ [active.filename]: { ...(detail?.photoMeta ?? photoMeta)[active.filename],
+          date: active.capturedAt?.replace("T", " ") ?? (detail?.photoMeta ?? photoMeta)[active.filename]?.date } }}
+        photoStories={detail?.photoStories ?? photoStories} />}
     </article>
   );
 }

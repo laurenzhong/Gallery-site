@@ -7,7 +7,7 @@ import { Header } from "./components/Header";
 import "./components/YearArchive.css";
 import "./components/pageModules.css";
 import type { Photo } from "./data/photos";
-import { useGalleryContent, useMapPhotoDetail } from "./lib/galleryContent";
+import { useGalleryContent, useCatalogPhotoDetail } from "./lib/galleryContent";
 import { imageSrcSet, sizedImageUrl } from "./lib/imageUrl";
 import { adaptPageContent, photosForPlacement } from "./lib/pageContentAdapter";
 import { contentPageKey, usesPublishedPageContent } from "./lib/pageContentPages";
@@ -38,6 +38,7 @@ const VisualEditingBridge = lazy(() => import("./components/VisualEditingBridge"
 const PhotoMapMapLibreExperiment = lazy(() =>
   import("./components/PhotoMapMapLibreExperiment").then((module) => ({ default: module.PhotoMapMapLibreExperiment })),
 );
+const ArchiveSnapshot = lazy(() => import("./components/ArchiveSnapshot"));
 const YearArchiveExperiment = lazy(() => import("./components/YearArchiveExperiment"));
 
 const SITE_TITLE = "Queenstown.top | Photography";
@@ -105,14 +106,16 @@ function App() {
   const isAboutPage = pathname === "/about";
   const isMapPage = pathname === "/map";
   const isMapRoutePage = pathname === "/map/route";
-  const loadMap = (isMapPage || isMapRoutePage) && !draftPageKey && !studioPreview;
+  const isArchivePage = pathname === "/archive";
+  const catalogPage = draftPageKey || studioPreview ? undefined
+    : isArchivePage ? "archive" : isMapPage || isMapRoutePage ? "map" : undefined;
   const loadAbout = isAboutPage && !draftPageKey && !studioPreview;
   const loadJournal = isJournalPage && !draftPageKey && !studioPreview;
   const { content, publishedHeroPhoto, isPublishedHeroLoading, journalPages } = useGalleryContent({
     useCacheInDevelopment: pathname === "/about",
     loadPublishedHeroEarly: isPhotographyPage,
     loadJournal,
-    loadMap,
+    catalogPage,
     loadAbout,
     studioPreview,
   });
@@ -130,7 +133,6 @@ function App() {
   const isPhotographyArchivePage = pathname === "/experiments/photography-archive";
   const isSashaKurmazPage = pathname === "/experiments/sasha-kurmaz";
   const isLocalArchivePreview = pathname === "/experiments/year-archive";
-  const isArchivePage = pathname === "/archive";
   const isYearArchivePage = isArchivePage || isLocalArchivePreview;
   const isAgarunAtlasPage = pathname === "/experiments/agarun-atlas";
   const isPhotoMapExperimentPage = pathname === "/experiments/photo-map";
@@ -143,7 +145,7 @@ function App() {
     showPageContentPreview,
     photos,
     studioPreview,
-    loadMap ? { documents: content.mapPages, error: content.error }
+    catalogPage ? { documents: content.catalogPages, error: content.error }
       : loadAbout ? { documents: content.isLoading ? undefined : content.aboutPages, error: content.error }
       : loadJournal ? { documents: journalPages, error: content.error } : undefined,
   );
@@ -211,7 +213,9 @@ function App() {
     lightboxState ??
     (activePhotoIndex >= 0 ? { photos, index: activePhotoIndex } : null);
 
-  const mapPhoto = useMapPhotoDetail(content, loadMap && content.source === "cms" ? activeLightbox?.photos[activeLightbox.index]?.id : undefined);
+  const catalogContent = catalogPage && content.source === "cms" ? content : undefined;
+  const ArchiveView = catalogContent ? YearArchiveExperiment : ArchiveSnapshot;
+  const catalogDetail = useCatalogPhotoDetail(catalogContent, activeLightbox?.photos[activeLightbox.index]?.id);
 
   const setBrowserPath = (path: string, mode: "push" | "replace" = "push") => {
     if (window.location.pathname === path) {
@@ -485,14 +489,18 @@ function App() {
             <SashaKurmazExperiment photos={photos} onOpen={openPhoto} />
           ) : isYearArchivePage ? (
             <Suspense fallback={<p className="chronicle-loading" role="status">Loading photo archive…</p>}>
-              <YearArchiveExperiment
+              {catalogPage === "archive" && (content.isLoading || content.error) ? (
+                <p className="chronicle-loading" role="status">{content.isLoading ? "Loading photo archive…" :
+                  <>The photo archive could not be loaded. <a href={window.location.href}>Reload archive</a></>}</p>
+              ) : <ArchiveView
+                catalog={catalogContent}
                 includeLocal={isLocalArchivePreview}
                 justifyRows={isArchivePage}
                 cmsPhotos={content.source === "cms" ? photos : undefined}
                 photoMeta={photoMeta}
                 photoStories={photoStories}
                 showBackToTop={isArchivePage}
-              />
+              />}
             </Suspense>
           ) : isAgarunAtlasPage ? (
             <AgarunAtlasExperiment photos={photos} onOpen={openPhoto} />
@@ -578,9 +586,9 @@ function App() {
           index={activeLightbox.index}
           onClose={closePhoto}
           onNavigate={navigatePhoto}
-          photoMeta={mapPhoto.detail?.photoMeta ?? photoMeta}
-          photoStories={mapPhoto.detail?.photoStories ?? photoStories}
-          retryDetails={mapPhoto.retry}
+          photoMeta={catalogDetail.detail?.photoMeta ?? photoMeta}
+          photoStories={catalogDetail.detail?.photoStories ?? photoStories}
+          retryDetails={catalogDetail.retry}
         />
       )}
     </>
