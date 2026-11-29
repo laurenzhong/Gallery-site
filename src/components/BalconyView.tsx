@@ -10,6 +10,7 @@ import { GalleryThumbnail, GalleryThumbnailsPaused } from "./GalleryThumbnail";
 import { AdvancedPhotoLightbox } from "./AdvancedPhotoLightbox";
 
 type BalconyViewProps = {
+  storyCoverIds?: string[];
   photos: Photo[];
   layout?: PhotobalconyLayout;
   photoMeta?: Record<string, PhotoMeta>;
@@ -229,7 +230,7 @@ function BalconyCarousel({ title, photos, onOpen }: BalconyCarouselProps) {
   );
 }
 
-export function BalconyView({ photos, layout, photoMeta, photoStories }: BalconyViewProps) {
+export function BalconyView({ photos, layout, photoMeta, photoStories, storyCoverIds }: BalconyViewProps) {
   const [lightboxState, setLightboxState] = useState<{ photos: Photo[]; index: number } | null>(null);
   const pageRef = useRef<HTMLElement>(null);
   const openingPreview = useRef<{ photoId: string; src: string } | undefined>(undefined);
@@ -323,6 +324,7 @@ export function BalconyView({ photos, layout, photoMeta, photoStories }: Balcony
       </GalleryThumbnailsPaused>
 
       <AdvancedPhotoLightbox
+        storyCoverIds={storyCoverIds}
         prioritizeCurrentPhoto
         photos={lightboxState?.photos ?? []}
         index={lightboxState?.index ?? -1}

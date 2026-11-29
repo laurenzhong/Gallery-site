@@ -1,4 +1,4 @@
-import { cmsPageContentQuery, sanityApiVersion, sanityReadQueryUrl, type CmsPageContent } from "./cmsQueries";
+import { cmsPublishedPagesQuery, sanityApiVersion, sanityReadQueryUrl, type CmsPageContent } from "./cmsQueries";
 
 const projectId = import.meta.env.VITE_SANITY_PROJECT_ID;
 const dataset = import.meta.env.VITE_SANITY_DATASET ?? "production";
@@ -52,11 +52,16 @@ export async function fetchPreloadedCms<T>(query: string): Promise<T> {
   return result;
 }
 
-let publishedPageRequest: Promise<CmsPageContent[]> | undefined;
+type PublishedPages = { pages: CmsPageContent[]; storyCoverIds: string[] };
+let publishedPageRequest: Promise<PublishedPages> | undefined;
 
-export function fetchPublishedPageContent() {
-  publishedPageRequest ??= fetchPreloadedCms<CmsPageContent[]>(cmsPageContentQuery).finally(() => {
+export function fetchPublishedPages() {
+  publishedPageRequest ??= fetchPreloadedCms<PublishedPages>(cmsPublishedPagesQuery).finally(() => {
     publishedPageRequest = undefined;
   });
   return publishedPageRequest;
+}
+
+export async function fetchPublishedPageContent() {
+  return (await fetchPublishedPages()).pages;
 }

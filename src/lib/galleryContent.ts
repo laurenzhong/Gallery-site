@@ -19,7 +19,6 @@ import {
   cmsJournalQuery,
   cmsCatalogQuery,
   type CatalogPage,
-  cmsPlacementReferences,
   cmsPhotobalconyLayoutQuery,
   cmsPhotosQuery,
   cmsSiteSettingsQuery,
@@ -48,6 +47,8 @@ export type GalleryContent = {
   aboutPages?: CmsPageContent[];
   archive?: ReturnType<typeof prepareArchive>;
   catalogPages?: CmsPageContent[];
+  storyCoverIds?: string[];
+  catalogPlacements?: ReturnType<typeof pagePhotoPlacements>;
   siteTitle?: string;
   heroSubtitle?: string;
   heroPhoto?: Photo;
@@ -507,12 +508,15 @@ function readsPageContent() {
 
 async function loadCatalogContent(page: CatalogPage): Promise<GalleryContent> {
   const [documents, archiveModule] = await Promise.all([
-    fetchPreloadedCms<Pick<CmsGalleryDocuments, "photos" | "siteSettings" | "pageContent">>(cmsCatalogQuery(page, readsPageContent())),
+    fetchPreloadedCms<Omit<CmsGalleryDocuments, "stories"> & { storyCoverIds: string[] }>(cmsCatalogQuery(page, readsPageContent())),
     page === "archive" ? import("./yearArchive") : undefined,
   ]);
   const { siteSettings, pageContent } = documents;
   const photos = documents.photos.map(record => toPhoto(page === "archive" && !record.title ? { ...record, title: record.filename } : record))
     .filter((photo): photo is Photo => photo !== null);
+  const placements = pagePhotoPlacements(adaptPublishedPages(pageContent ?? [], photos), photos, {
+    home: documents.homepageLayout, balcony: documents.photobalconyLayout, hero: siteSettings?.heroPhoto,
+  });
   return {
     ...pendingCatalog,
     photos,
@@ -520,7 +524,9 @@ async function loadCatalogContent(page: CatalogPage): Promise<GalleryContent> {
     aboutData: toAboutData(siteSettings),
     heroPhoto: toReferencedPhoto(siteSettings?.heroPhoto),
     siteTitle: siteSettings?.siteTitle?.trim(),
-    catalogPages: pageContent ?? [],
+    catalogPages: pageContent?.filter(document => document.pageKey === page) ?? [],
+    catalogPlacements: placements,
+    storyCoverIds: documents.storyCoverIds.filter(id => placements.has(id)),
     source: "cms", isLoading: false,
   };
 }
@@ -529,17 +535,11 @@ type CatalogPhotoDetail = Pick<GalleryContent, "photoMeta" | "photoStories">;
 
 function catalogPhotoDetailLoader(content: GalleryContent) {
   const details = new Map<string, Promise<CatalogPhotoDetail>>();
-  let placements: Promise<ReturnType<typeof pagePhotoPlacements>> | undefined;
   async function load(id: string) {
     const { photos, stories } = await fetchCms<Pick<CmsGalleryDocuments, "photos" | "stories">>(cmsAboutPhotosQuery([id]));
     const photoMeta = toPhotoMeta(photos);
-    if (!stories.length) return { photoMeta, photoStories: {} };
-    placements ??= fetchCms<Pick<CmsGalleryDocuments, "pageContent" | "homepageLayout" | "photobalconyLayout">>(`{${cmsPlacementReferences(readsPageContent())}}`)
-      .then(({ pageContent, homepageLayout, photobalconyLayout }) => pagePhotoPlacements(
-        adaptPublishedPages(pageContent ?? [], content.photos), content.photos,
-        { home: homepageLayout, balcony: photobalconyLayout, hero: content.heroPhoto && { id: content.heroPhoto.id } },
-      )).catch((error: unknown) => { placements = undefined; throw error; });
-    return { photoMeta, photoStories: toPhotoStories(stories, content.photos, await placements) };
+    const photoStories = content.catalogPlacements ? toPhotoStories(stories, content.photos, content.catalogPlacements) : {};
+    return { photoMeta, photoStories };
   }
   return (id: string) => {
     const request = details.get(id) ?? load(id).catch((error: unknown) => { details.delete(id); throw error; });

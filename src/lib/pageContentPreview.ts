@@ -4,12 +4,13 @@ import { type CmsPageContent } from "./cmsQueries";
 import { toReferencedPhoto } from "./galleryContent";
 import type { HomepageContentSection } from "./homepageLayout";
 import { adaptPageContent, adaptPublishedPages, sectionPhotoReferences, type AdaptedPages } from "./pageContentAdapter";
-import { fetchPublishedPageContent, isSanityConfigured } from "./sanity";
+import { fetchPublishedPages, isSanityConfigured } from "./sanity";
 import type { StudioPreview } from "./studioPreview";
 
 export type PageContentPreviewState = {
   pages: AdaptedPages;
   publishedHomeHero?: Pick<Photo, "src" | "width" | "height"> | null;
+  storyCoverIds?: string[];
   publishedHomeGallery?: HomepageContentSection[];
   isLoading: boolean;
   error?: string;
@@ -50,7 +51,7 @@ function getPublishedHomeGallery(home: CmsPageContent) {
   return adaptPageContent(home, photos).sections;
 }
 
-type PublishedPagesResult = { documents?: CmsPageContent[]; error?: string };
+type PublishedPagesResult = { storyCoverIds?: string[]; documents?: CmsPageContent[]; error?: string };
 
 export function usePageContentPreview(
   enabled: boolean,
@@ -69,9 +70,9 @@ export function usePageContentPreview(
 
     let isMounted = true;
 
-    fetchPublishedPageContent()
-      .then((documents) => {
-        if (isMounted) setResult({ documents });
+    fetchPublishedPages()
+      .then(({ pages, storyCoverIds }) => {
+        if (isMounted) setResult({ documents: pages, storyCoverIds });
       })
       .catch((error: unknown) => {
         if (!isMounted) return;
@@ -99,9 +100,10 @@ export function usePageContentPreview(
     const home = documents.findLast((document) => document.pageKey === "home");
     return {
       pages,
+      storyCoverIds: published?.storyCoverIds,
       publishedHomeHero: getPublishedHomeHero(home),
       publishedHomeGallery: home ? getPublishedHomeGallery(home) : undefined,
       isLoading: false,
     };
-  }, [enabled, documents, error, photos, studioPreview]);
+  }, [enabled, documents, error, photos, studioPreview, published?.storyCoverIds]);
 }

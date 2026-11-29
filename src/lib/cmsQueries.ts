@@ -574,6 +574,10 @@ const cmsPageContentFields = (photoFields = cmsPagePhotoFields) => `{
 const publishedPageSelector = `*[_type == "pageContent" && _id in ${JSON.stringify(contentPageKeys.map((key) => `pageContent-${key}`))}]`;
 export const cmsPageContentQuery = `${publishedPageSelector} ${cmsPageContentFields()}`;
 
+const publishedStoryCoverIds = `array::unique(*[${cmsStoryPublicationFilter} && defined(title) && title != ""].coverPhoto._ref)`;
+
+export const cmsPublishedPagesQuery = `{"pages": ${cmsPageContentQuery}, "storyCoverIds": ${publishedStoryCoverIds}}`;
+
 // The adapter displays at most 48 photos per category gallery. Resolve their
 // IDs in the same order as the full catalogue, including its visibility rules.
 const aboutReference = '"id": _id, isHidden, "categoryIsVisible": category->isVisible';
@@ -618,10 +622,8 @@ export function cmsCatalogQuery(page: CatalogPage, readPages: boolean) {
       ${publicPhotoCoordinates}`}
     },
     "siteSettings": ${cmsSiteSettingsQuery},
-    "pageContent": ${readPages ? `*[_id == "pageContent-${page}" && pageKey == "${page}" && _type == "pageContent"]{
-      "id": _id, pageKey, title, modulesPosition,
-      "photoModules": sections[isVisible != false][] ${cmsPageSectionFields(aboutReference)}
-    }` : "[]"}
+    "storyCoverIds": ${publishedStoryCoverIds},
+    ${cmsPlacementReferences(readPages)}
   }`;
 }
 

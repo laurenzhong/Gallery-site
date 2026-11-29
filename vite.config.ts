@@ -4,7 +4,7 @@ import archiveSnapshot from "./src/data/yearArchive.json" with { type: "json" }
 import { Agent } from 'node:https'
 import { homeHeroImage, sizedImageUrl } from './src/lib/imageUrl.ts'
 import { bundledAboutPortrait } from './src/lib/aboutPortrait.ts'
-import { aboutContentCacheKey, cmsAboutQuery, cmsHomeEntryQuery, cmsJournalQuery, cmsCatalogQuery, cmsPageContentQuery, cmsPhotosQuery, cmsSiteSettingsQuery, sanityReadQueryUrl } from './src/lib/cmsQueries.ts'
+import { aboutContentCacheKey, cmsAboutQuery, cmsHomeEntryQuery, cmsJournalQuery, cmsCatalogQuery, cmsPublishedPagesQuery, cmsPhotosQuery, cmsSiteSettingsQuery, sanityReadQueryUrl } from './src/lib/cmsQueries.ts'
 
 // Match the public /privacy URL used by Vercel when running Vite locally.
 const privacyEntry: Connect.NextHandleFunction = (req, _res, next) => {
@@ -114,7 +114,7 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
       const aboutUrl = JSON.stringify(sanityReadQueryUrl(projectId, dataset, cmsAboutQuery))
       const photoCatalogUrl = JSON.stringify(sanityReadQueryUrl(projectId, dataset, cmsPhotosQuery))
       const settingsUrl = JSON.stringify(sanityReadQueryUrl(projectId, dataset, cmsSiteSettingsQuery))
-      const pageContentUrl = JSON.stringify(sanityReadQueryUrl(projectId, dataset, cmsPageContentQuery))
+      const pageContentUrl = JSON.stringify(sanityReadQueryUrl(projectId, dataset, cmsPublishedPagesQuery))
       const usePageContent = pageContentMode !== 'stable'
       const homeUrl = JSON.stringify(sanityReadQueryUrl(projectId, dataset, cmsHomeEntryQuery(usePageContent)))
       // The CMS supplies a canonical asset URL. Generate its rendition suffixes

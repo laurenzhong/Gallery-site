@@ -293,6 +293,7 @@ export default function YearArchiveExperiment({ includeLocal, justifyRows, cmsPh
           if (window.history.state?.archiveFrameOpened) window.history.back();
           else select(activeYear?.label ?? null, null, true);
         }}
+        storyCoverIds={catalog?.storyCoverIds}
         openingPreview={openingPreview}
         retryDetails={retry}
         photoMeta={{ [active.filename]: { ...(detail?.photoMeta ?? photoMeta)[active.filename],

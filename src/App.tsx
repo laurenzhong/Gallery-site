@@ -214,6 +214,7 @@ function App() {
 
   const catalogContent = catalogPage && content.source === "cms" ? content : undefined;
   const ArchiveView = catalogContent ? YearArchiveExperiment : ArchiveSnapshot;
+  const storyCoverIds = catalogContent?.storyCoverIds ?? (content.isLoading || content.error ? pageContentPreview.storyCoverIds : undefined);
   const catalogDetail = useCatalogPhotoDetail(catalogContent, activeLightbox?.photos[activeLightbox.index]?.id);
 
   const setBrowserPath = (path: string, mode: "push" | "replace" = "push") => {
@@ -446,6 +447,7 @@ function App() {
             !draftPageKey && !controlledBalcony?.heroPhoto && (content.isLoading || pageContentPreview.isLoading) ? (
               <div className="balcony-hero" role="status"><span className="sr-only">Loading Balcony View…</span></div>
             ) : <BalconyView
+              storyCoverIds={storyCoverIds}
               photos={photos}
               layout={balconyLayout}
               photoMeta={photoMeta}
@@ -592,6 +594,7 @@ function App() {
           onNavigate={navigatePhoto}
           photoMeta={catalogDetail.detail?.photoMeta ?? photoMeta}
           photoStories={catalogDetail.detail?.photoStories ?? photoStories}
+          storyCoverIds={storyCoverIds}
           retryDetails={catalogDetail.retry}
         />
       )}
