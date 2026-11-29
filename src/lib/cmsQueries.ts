@@ -410,6 +410,27 @@ export const cmsSiteSettingsQuery = `*[_type == "siteSettings"] | order((_id == 
   socialLinks
 }`;
 
+export type HomeEntry = {
+  settings: CmsSiteSettings | null;
+  hero: { src: string; width: number; height: number } | null;
+};
+
+// Resolve the page override and site default on one published CMS snapshot.
+// An incomplete explicit override is left to the full page adapter.
+export function cmsHomeEntryQuery(readPages: boolean) {
+  const override = readPages ? `*[_id == "pageContent-home" && _type == "pageContent" && pageKey == "home"][0].heroPhoto->{
+    title, isHidden, "categoryIsVisible": category->isVisible, "src": image.asset->url,
+    "filename": coalesce(sourceFilename, image.asset->originalFilename),
+    "width": coalesce(image.asset->metadata.dimensions.width, dimensions.width),
+    "height": coalesce(image.asset->metadata.dimensions.height, dimensions.height)
+  }` : "null";
+  return `{"settings": ${cmsSiteSettingsQuery}, "override": ${override}}
+    {settings, "selected": select(defined(override) && override.isHidden != true => override, settings.heroPhoto)}
+    {settings, "hero": select(selected.isHidden != true && selected.categoryIsVisible != false &&
+      length(selected.title) > 0 && length(selected.filename) > 0 && defined(selected.src) =>
+      selected{src, "width": coalesce(width, 1), "height": coalesce(height, 1)})}`;
+}
+
 export const sanityApiVersion = "2025-02-19";
 
 export function sanityReadQueryUrl(projectId: string, dataset: string, query: string) {

@@ -19,3 +19,10 @@ export function imageSrcSet(src: string, widths: number[], quality = 82) {
   if (!src.includes("cdn.sanity.io")) return undefined;
   return widths.map((width) => `${sizedImageUrl(src, width, quality)} ${width}w`).join(", ");
 }
+
+export const homeHeroImage = {
+  widths: [640, 960, 1400, 2000, 2800],
+  fallbackWidth: 2400,
+  quality: 88,
+  sizes: "100vw",
+};

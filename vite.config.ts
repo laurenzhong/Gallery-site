@@ -2,8 +2,9 @@ import { defineConfig, loadEnv, type Connect, type Plugin, type Rollup } from 'v
 import react from '@vitejs/plugin-react'
 import archiveSnapshot from "./src/data/yearArchive.json" with { type: "json" }
 import { Agent } from 'node:https'
+import { homeHeroImage, sizedImageUrl } from './src/lib/imageUrl.ts'
 import { bundledAboutPortrait } from './src/lib/aboutPortrait.ts'
-import { aboutContentCacheKey, cmsAboutQuery, cmsJournalQuery, cmsCatalogQuery, cmsPageContentQuery, cmsPhotosQuery, cmsSiteSettingsQuery, sanityReadQueryUrl } from './src/lib/cmsQueries.ts'
+import { aboutContentCacheKey, cmsAboutQuery, cmsHomeEntryQuery, cmsJournalQuery, cmsCatalogQuery, cmsPageContentQuery, cmsPhotosQuery, cmsSiteSettingsQuery, sanityReadQueryUrl } from './src/lib/cmsQueries.ts'
 
 // Match the public /privacy URL used by Vercel when running Vite locally.
 const privacyEntry: Connect.NextHandleFunction = (req, _res, next) => {
@@ -115,6 +116,11 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
       const settingsUrl = JSON.stringify(sanityReadQueryUrl(projectId, dataset, cmsSiteSettingsQuery))
       const pageContentUrl = JSON.stringify(sanityReadQueryUrl(projectId, dataset, cmsPageContentQuery))
       const usePageContent = pageContentMode !== 'stable'
+      const homeUrl = JSON.stringify(sanityReadQueryUrl(projectId, dataset, cmsHomeEntryQuery(usePageContent)))
+      // The CMS supplies a canonical asset URL. Generate its rendition suffixes
+      // with the same encoder used by the React image.
+      const heroSuffix = (width: number) => new URL(sizedImageUrl('https://cdn.sanity.io/', width, homeHeroImage.quality)).search
+      const heroCandidates = homeHeroImage.widths.map(width => heroSuffix(width) + ' ' + width + 'w')
       const mapUrl = JSON.stringify(sanityReadQueryUrl(projectId, dataset, cmsCatalogQuery("map", usePageContent)))
       const archiveUrl = JSON.stringify(sanityReadQueryUrl(projectId, dataset, cmsCatalogQuery("archive", usePageContent)))
       const journalUrl = JSON.stringify(sanityReadQueryUrl(projectId, dataset, cmsJournalQuery(usePageContent)))
@@ -160,7 +166,25 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
         } else if (path === '/journal') {
           if (readPages === ${usePageContent}) preload(${journalUrl});
         } else {
-          if (path === '/' || path === '/photography') preload(${settingsUrl});
+          if ((path === '/' || path === '/photography') && readPages === ${usePageContent}) {
+            const request = fetch(${homeUrl}, { priority: 'high' }).then(async response => {
+              if (!response.ok) return;
+              const { result } = await response.json();
+              const src = result?.hero?.src;
+              if (src && src.startsWith('https://cdn.sanity.io/images/')) {
+                const link = document.createElement('link');
+                link.rel = 'preload';
+                link.as = 'image';
+                link.fetchPriority = 'high';
+                link.imageSizes = ${JSON.stringify(homeHeroImage.sizes)};
+                link.imageSrcset = ${JSON.stringify(heroCandidates)}.map(candidate => src + candidate).join(', ');
+                link.href = src + ${JSON.stringify(heroSuffix(homeHeroImage.fallbackWidth))};
+                document.head.append(link);
+              }
+              return result;
+            }).catch(() => undefined);
+            window.__galleryHomeEntry = { readPages, request };
+          }
           if (readPages) preload(${pageContentUrl});
           preload(${photoCatalogUrl});
         }

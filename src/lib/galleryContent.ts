@@ -12,6 +12,8 @@ import {
   aboutContentCacheKey,
   cmsAboutQuery,
   cmsAboutPhotosQuery,
+  cmsHomeEntryQuery,
+  type HomeEntry,
   cmsHomepageLayoutQuery,
   cmsJournalQuery,
   cmsCatalogQuery,
@@ -595,8 +597,26 @@ async function loadAboutContent(): Promise<GalleryContent> {
   };
 }
 
+type HomeHeroResult = { photo?: Photo; entryHero?: HomeEntry["hero"] };
+
+async function readHomeEntry(readPages: boolean): Promise<HomeEntry> {
+  const early = window.__galleryHomeEntry;
+  try {
+    if (early && early.readPages === readPages) {
+      const result = await early.request;
+      if (window.__galleryHomeEntry === early) delete window.__galleryHomeEntry;
+      if (result) return result;
+    } else {
+      return await fetchPreloadedCms<HomeEntry>(cmsHomeEntryQuery(readPages));
+    }
+  } catch {
+    // The normal page and settings reads can still resolve the published hero.
+  }
+  return { settings: await fetchCms<CmsSiteSettings | null>(cmsSiteSettingsQuery), hero: null };
+}
+
 async function loadCmsContent(
-  onPublishedHero?: (photo: Photo | undefined) => void,
+  onPublishedHero?: (result: HomeHeroResult) => void,
   onJournalPages?: (pages: CmsPageContent[]) => void,
 ): Promise<GalleryContent> {
   const readPages = usesPublishedPageContent(import.meta.env.VITE_PAGE_CONTENT_MODE, window.location.search);
@@ -612,13 +632,13 @@ async function loadCmsContent(
   }
 
   const siteSettings = onPublishedHero
-    ? fetchPreloadedCms<CmsSiteSettings | null>(cmsSiteSettingsQuery).then(
-        (settings) => {
-          onPublishedHero(toReferencedPhoto(settings?.heroPhoto));
+    ? readHomeEntry(readPages).then(
+        ({ settings, hero }) => {
+          onPublishedHero({ photo: toReferencedPhoto(settings?.heroPhoto), entryHero: hero });
           return settings;
         },
         (error: unknown) => {
-          onPublishedHero(undefined);
+          onPublishedHero({});
           throw error;
         },
       )
@@ -766,7 +786,7 @@ export function useGalleryContent({
       : staticContent),
     isLoading: isSanityConfigured(),
   }));
-  const [publishedHero, setPublishedHero] = useState<{ photo?: Photo }>();
+  const [publishedHero, setPublishedHero] = useState<HomeHeroResult>();
   const [journalPages, setJournalPages] = useState<CmsPageContent[]>();
 
   useEffect(() => {
@@ -783,8 +803,8 @@ export function useGalleryContent({
       );
       return () => { isMounted = false; };
     }
-    const onPublishedHero = loadHeroOnMount ? (photo: Photo | undefined) => {
-      if (isMounted) setPublishedHero({ photo });
+    const onPublishedHero = loadHeroOnMount ? (result: HomeHeroResult) => {
+      if (isMounted) setPublishedHero(result);
     } : undefined;
 
     const onJournalPages = loadJournal ? (pages: CmsPageContent[]) => {
@@ -825,6 +845,7 @@ export function useGalleryContent({
   return {
     content: previewContent ?? (catalogPage && isSanityConfigured() ? catalogContent ?? pendingCatalog : content),
     publishedHeroPhoto: publishedHero?.photo,
+    entryHero: publishedHero?.entryHero,
     journalPages,
     isPublishedHeroLoading: loadHeroOnMount && isSanityConfigured() && publishedHero === undefined,
   };

@@ -8,7 +8,7 @@ import "./components/YearArchive.css";
 import "./components/pageModules.css";
 import type { Photo } from "./data/photos";
 import { useGalleryContent, useCatalogPhotoDetail } from "./lib/galleryContent";
-import { imageSrcSet, sizedImageUrl } from "./lib/imageUrl";
+import { homeHeroImage, imageSrcSet, sizedImageUrl } from "./lib/imageUrl";
 import { adaptPageContent, photosForPlacement } from "./lib/pageContentAdapter";
 import { contentPageKey, usesPublishedPageContent } from "./lib/pageContentPages";
 import { pageDraftParameter, usePageDraftPreview } from "./lib/pageDraftPreview";
@@ -42,7 +42,6 @@ const ArchiveSnapshot = lazy(() => import("./components/ArchiveSnapshot"));
 const YearArchiveExperiment = lazy(() => import("./components/YearArchiveExperiment"));
 
 const SITE_TITLE = "Queenstown.top | Photography";
-const PHOTOGRAPHY_HERO_WIDTHS = [640, 960, 1400, 2000, 2800];
 const DEFAULT_DESCRIPTION =
   "Queenstown.top 是 JiaKaiZhong 的摄影档案，记录山野、海港、森林、城市边缘与旅行片段。";
 
@@ -111,7 +110,7 @@ function App() {
     : isArchivePage ? "archive" : isMapPage || isMapRoutePage ? "map" : undefined;
   const loadAbout = isAboutPage && !draftPageKey && !studioPreview;
   const loadJournal = isJournalPage && !draftPageKey && !studioPreview;
-  const { content, publishedHeroPhoto, isPublishedHeroLoading, journalPages } = useGalleryContent({
+  const { content, entryHero, publishedHeroPhoto, isPublishedHeroLoading, journalPages } = useGalleryContent({
     useCacheInDevelopment: pathname === "/about",
     loadPublishedHeroEarly: isPhotographyPage,
     loadJournal,
@@ -179,7 +178,7 @@ function App() {
 
   const useSiteSettingsHero = pageContentPreview.publishedHomeHero === null;
   const earlyPhotographyHero = isPhotographyPage && !draftPageKey
-    ? useSiteSettingsHero ? publishedHeroPhoto : pageContentPreview.publishedHomeHero
+    ? pageContentPreview.isLoading ? entryHero : useSiteSettingsHero ? publishedHeroPhoto : pageContentPreview.publishedHomeHero
     : undefined;
   const isPhotographyHeroLoading = !earlyPhotographyHero && (
     isPhotographyLoading || (isPhotographyPage && useSiteSettingsHero && isPublishedHeroLoading)
@@ -537,9 +536,9 @@ function App() {
                 ) : photographyHero ? (
                   <img
                     className="hero-image"
-                    src={sizedImageUrl(photographyHero.src, 2400, 88)}
-                    srcSet={imageSrcSet(photographyHero.src, PHOTOGRAPHY_HERO_WIDTHS, 88)}
-                    sizes="100vw"
+                    src={sizedImageUrl(photographyHero.src, homeHeroImage.fallbackWidth, homeHeroImage.quality)}
+                    srcSet={imageSrcSet(photographyHero.src, homeHeroImage.widths, homeHeroImage.quality)}
+                    sizes={homeHeroImage.sizes}
                     width={photographyHero.width}
                     height={photographyHero.height}
                     alt=""
