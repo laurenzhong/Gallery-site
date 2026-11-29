@@ -1,5 +1,6 @@
 import { defineArrayMember, defineField, defineType } from "sanity";
 import { PhotoReadinessInput } from "../components/PhotoReadinessInput";
+import { PhotoStoryDraftInput } from "../components/PhotoStoryDraftInput";
 import { PhotoUsageInput } from "../components/PhotoUsageInput";
 import { photoConditionOptions, photoSubjectOptions } from "../photoTaxonomy";
 
@@ -138,6 +139,14 @@ export const photoType = defineType({
       type: "string",
       fieldset: "identity",
       description: "可选的摄影师署名或版权说明。",
+    }),
+    defineField({
+      name: "storyDraftGenerator",
+      title: "AI 手记",
+      type: "string",
+      fieldset: "identity",
+      readOnly: true,
+      components: { input: PhotoStoryDraftInput },
     }),
     defineField({
       name: "subjects",

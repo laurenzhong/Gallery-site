@@ -13,6 +13,17 @@ const conditions = [
   ["fog", "雾"], ["rain", "雨"], ["snow", "雪"], ["overcast", "阴天"],
 ];
 
+const storySchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    title: { type: "string" },
+    excerpt: { type: "string" },
+    body: { type: "array", items: { type: "string" } },
+  },
+  required: ["title", "excerpt", "body"],
+};
+
 const responseSchema = {
   type: "object",
   additionalProperties: false,
@@ -23,16 +34,7 @@ const responseSchema = {
     title: { type: "string" },
     altText: { type: "string" },
     caption: { type: ["string", "null"] },
-    story: {
-      type: ["object", "null"],
-      additionalProperties: false,
-      properties: {
-        title: { type: "string" },
-        excerpt: { type: "string" },
-        body: { type: "array", items: { type: "string" } },
-      },
-      required: ["title", "excerpt", "body"],
-    },
+    story: { ...storySchema, type: ["object", "null"] },
   },
   required: ["subjects", "conditions", "primarySubject", "title", "altText", "caption", "story"],
 };
@@ -47,6 +49,18 @@ function json(res, status, body) {
 
 function cleanJson(value) {
   return String(value || "").trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
+}
+
+function normalizeStory(story, fallbackTitle) {
+  const body = Array.isArray(story?.body)
+    ? story.body.filter((paragraph) => typeof paragraph === "string").map((paragraph) => paragraph.trim()).filter(Boolean).slice(0, 12)
+    : [];
+  if (!body.length) return null;
+  return {
+    title: String(story.title || fallbackTitle || "照片手记").trim().slice(0, 160),
+    excerpt: String(story.excerpt || "").trim().slice(0, 500),
+    body,
+  };
 }
 
 function normalize(result) {
@@ -64,13 +78,6 @@ function normalize(result) {
   const normalizedSubjects = normalizeList(result?.subjects, subjectValues, 5);
   const normalizedConditions = normalizeList(result?.conditions, conditionValues, 4);
   const primarySubject = subjectValues.has(result?.primarySubject) && normalizedSubjects.some((item) => item.value === result.primarySubject) ? result.primarySubject : null;
-  const story = result?.story && typeof result.story === "object"
-    ? {
-        title: String(result.story.title || result.title || "照片手记").trim().slice(0, 160),
-        excerpt: String(result.story.excerpt || "").trim().slice(0, 500),
-        body: (Array.isArray(result.story.body) ? result.story.body : []).map((item) => String(item || "").trim()).filter(Boolean).slice(0, 12),
-      }
-    : null;
   return {
     subjects: normalizedSubjects,
     conditions: normalizedConditions,
@@ -78,7 +85,7 @@ function normalize(result) {
     title: String(result?.title || "").trim().slice(0, 160),
     altText: String(result?.altText || "").trim().slice(0, 160),
     caption: typeof result?.caption === "string" ? result.caption.trim().slice(0, 800) : null,
-    story: story?.body.length ? story : null,
+    story: normalizeStory(result?.story, result?.title),
   };
 }
 
@@ -114,13 +121,14 @@ async function sanityRequest(pathname, init = {}) {
   return payload;
 }
 
-async function sanityQuery(query, params = {}) {
+async function sanityQuery(query, params = {}, perspective = "published") {
   const projectId = env("SANITY_STUDIO_PROJECT_ID", env("VITE_SANITY_PROJECT_ID"));
   const dataset = env("SANITY_STUDIO_DATASET", env("VITE_SANITY_DATASET", "production"));
   const token = env("SANITY_WRITE_TOKEN", env("SANITY_AUTH_TOKEN"));
   if (!projectId || !token) throw new Error("Sanity server credentials are not configured");
   const url = new URL(`https://${projectId}.api.sanity.io/v${apiVersion}/data/query/${dataset}`);
   url.searchParams.set("query", query);
+  url.searchParams.set("perspective", perspective);
   for (const [key, value] of Object.entries(params)) url.searchParams.set(`$${key}`, JSON.stringify(value));
   const response = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
   const payload = await response.json().catch(() => ({}));
@@ -163,7 +171,10 @@ function readModelResult(payload) {
   const text = typeof payload?.output_text === "string" && payload.output_text.trim()
     ? payload.output_text
     : parts.filter((part) => part?.type === "output_text" && typeof part.text === "string").map((part) => part.text).join("");
-  const result = JSON.parse(cleanJson(text));
+  return JSON.parse(cleanJson(text));
+}
+
+function readClassification(result) {
   if (typeof result?.title !== "string" || !result.title.trim() || typeof result?.altText !== "string" || !result.altText.trim()) {
     throw new ModelAttemptError("AI 返回的照片信息不完整，请稍后重试 AI。", "missing-fields");
   }
@@ -177,7 +188,7 @@ function modelError(status) {
   return `AI 服务未能处理图片（${status}），可以在照片库重试。`;
 }
 
-async function requestModel(endpoint, request) {
+async function requestModel(endpoint, request, parseResult = readClassification) {
   const key = env("OPENAI_API_KEY");
   if (!key) throw new Error("AI 服务尚未配置，照片已保存。");
   const compatibleFallback = new URL(endpoint).hostname === "speedance.pro" && request.model === "gpt-6.1-sol" ? "gpt-5.6-sol" : request.model;
@@ -200,7 +211,7 @@ async function requestModel(endpoint, request) {
         await response.body?.cancel().catch(() => undefined);
         throw new ModelAttemptError(modelError(response.status), "http", { retryable: upstreamBusy.includes(response.status) });
       }
-      return { ...readModelResult(await response.json()), model };
+      return { ...parseResult(readModelResult(await response.json())), model };
     } catch (error) {
       const failure = error instanceof ModelAttemptError ? error
         : signal.aborted || ["AbortError", "TimeoutError"].includes(error?.name)
@@ -223,8 +234,10 @@ async function requestModel(endpoint, request) {
   }
 }
 
-async function storyInstructions(prompt) {
-  const examples = await sanityQuery(`*[_type == "story" && isHidden != true && defined(body) && (!defined(publishedAt) || dateTime(publishedAt) <= dateTime(now()))] | order(publishedAt desc)[0...3]{title,excerpt,"body":body[0...3]}`).catch(() => []);
+async function storyInstructions(prompt, photoId = "") {
+  const examples = await sanityQuery(`*[_type == "story" && isHidden != true && defined(body) &&
+    ($photoId == "" || (sourcePhoto._ref != $photoId && coverPhoto._ref != $photoId)) &&
+    (!defined(publishedAt) || dateTime(publishedAt) <= dateTime(now()))] | order(publishedAt desc)[0...3]{title,excerpt,"body":body[0...3]}`, { photoId }).catch(() => []);
   const style = (examples ?? []).map((story) => {
     const body = (story.body || []).map((block) => block.children?.map((child) => child.text || "").join("") || "").join("\n");
     return [story.title, story.excerpt, body].filter(Boolean).join("\n").slice(0, 600);
@@ -232,16 +245,121 @@ async function storyInstructions(prompt) {
   return `为这张照片写一段第一人称摄影手记。${prompt ? `\n用户补充提示词：${prompt}` : ""}\n\n手记风格参考：\n${style || "使用具体、克制、第一人称的摄影现场记录。"}`;
 }
 
+function imageModelRequest(photo, instruction, model, name, schema) {
+  return {
+    model,
+    input: [{ role: "user", content: [{ type: "input_text", text: instruction }, { type: "input_image", image_url: modelImageUrl(photo.imageUrl), detail: "low" }] }],
+    text: { format: { type: "json_schema", name, strict: true, schema } },
+  };
+}
+
+function modelEndpoint() {
+  return env("OPENAI_API_ENDPOINT") || `${env("OPENAI_BASE_URL", "https://api.openai.com").replace(/\/$/, "")}/v1/responses`;
+}
+
 async function callModel(photo, options, model) {
-  const endpoint = env("OPENAI_API_ENDPOINT") || `${env("OPENAI_BASE_URL", "https://api.openai.com").replace(/\/$/, "")}/v1/responses`;
   const locationText = [photo.place, photo.spot].filter(Boolean).join(" / ") || "未知";
   const storyTask = options.generateStory ? await storyInstructions(options.prompt) : "只填写照片标签、标题及说明。story 必须为 null。";
   const instruction = `你是摄影档案的分类助手。请直接观察图片，并参考 EXIF 和地点信息。\n\n地点标签用于归档：${locationText}。不要把宽泛地点和具体拍摄点混淆。\n\n主体标签只能使用：${subjects.map(([value, title]) => `${value}（${title}）`).join(", ")}\n时间 / 天气标签只能使用：${conditions.map(([value, title]) => `${value}（${title}）`).join(", ")}\n\n照片文件名：${photo.sourceFilename || "未知"}\n原始标题：${photo.title || "未命名"}\n拍摄日期：${photo.date || "未知"}\nEXIF 地点：${photo.location || "未知"}\n相机：${photo.camera || "未知"}\n镜头：${photo.lens || "未知"}\n光圈：${photo.aperture || "未知"}\n快门：${photo.shutter || "未知"}\nISO：${photo.iso || "未知"}\n焦距：${photo.focalLength || "未知"}\n\n${storyTask}`;
-  return requestModel(endpoint, {
-    model,
-    input: [{ role: "user", content: [{ type: "input_text", text: instruction }, { type: "input_image", image_url: modelImageUrl(photo.imageUrl), detail: "low" }] }],
-    text: { format: { type: "json_schema", name: "photo_ai_result", strict: true, schema: responseSchema } },
+  return requestModel(modelEndpoint(), imageModelRequest(photo, instruction, model, "photo_ai_result", responseSchema));
+}
+
+async function generateStoryDraft(job, dataset) {
+  const mutationPath = `/data/mutate/${dataset}`;
+  const mutate = (mutations, options = "") => sanityRequest(mutationPath + options, {
+    method: "POST",
+    body: JSON.stringify({ mutations }),
   });
+  const update = (revision, set, unset) => ({
+    patch: { id: job._id, ifRevisionID: revision, set, ...(unset && { unset }) },
+  });
+  const skipped = { id: job._id, status: "skipped" };
+  let claim;
+  try {
+    claim = await mutate([update(job._rev, { status: "processing" })], "?returnDocuments=true");
+  } catch (error) {
+    if ([404, 409].includes(error.status)) return skipped;
+    throw error;
+  }
+  const revision = claim.results?.[0]?.document?._rev;
+  if (!revision) throw new Error("Story request claim did not return a revision");
+
+  try {
+    const photo = job.input;
+    if (!job.photoExists) throw new Error("找不到已发布的来源照片。");
+    if (!photo?.imageUrl || new URL(photo.imageUrl).hostname !== "cdn.sanity.io") {
+      throw new Error("找不到照片的图片资源，请检查图片后重试。");
+    }
+    const context = [
+      ["照片名称", photo.title], ["图片说明", photo.caption], ["替代文本", photo.altText],
+      ["拍摄地点", photo.location], ["地点标签", photo.place], ["具体拍摄点", photo.spot],
+      ["拍摄日期", photo.date], ["相机", photo.camera], ["镜头", photo.lens],
+      ["光圈", photo.aperture], ["快门", photo.shutter], ["ISO", photo.iso], ["焦距", photo.focalLength],
+      ["主主体", subjects.find(([key]) => key === photo.primarySubject)?.[1] ?? photo.primarySubject],
+      ["主体标签", photo.subjects?.map((value) => subjects.find(([key]) => key === value)?.[1] ?? value).join("、")],
+      ["时间和天气", photo.conditions?.map((value) => conditions.find(([key]) => key === value)?.[1] ?? value).join("、")],
+    ].filter(([, value]) => value !== null && value !== undefined && value !== "")
+      .map(([label, value]) => `${label}：${String(value).slice(0, 1000)}`).join("\n");
+    const prompt = String(job.prompt ?? "").trim().slice(0, 1000);
+    const task = await storyInstructions(prompt, job.photoId);
+    const instruction = `请观察图片，以当前照片名称为主题，结合下面的照片信息，写一篇新的第一人称摄影手记，返回标题、摘要和分段正文。以提供的信息和画面细节为依据，避免虚构具体地点、经历或拍摄过程。参考手记仅用于模仿风格。\n\n${context}\n\n${task}`;
+    const model = env("OPENAI_VISION_MODEL", defaultModel);
+    const story = await requestModel(
+      modelEndpoint(),
+      imageModelRequest(photo, instruction, model, "photo_story_draft", storySchema),
+      (output) => {
+        const result = normalizeStory(output, photo.title);
+        if (!result?.title || !result.excerpt) {
+          throw new ModelAttemptError("AI 返回的手记不完整，请重试。", "missing-story");
+        }
+        return result;
+      },
+    );
+    const storyId = `story-ai-${job.runId}`;
+    const reference = { _type: "reference", _ref: job.photoId };
+    const draft = {
+      _id: `drafts.${storyId}`,
+      _type: "story",
+      title: story.title,
+      slug: { _type: "slug", current: `${slugify(story.title, "photo-story").slice(0, 58)}-${job.runId}` },
+      excerpt: story.excerpt,
+      body: blocksFromStory(story.body, storyId),
+      coverPhoto: reference,
+      relatedPhotos: [{ ...reference, _key: "source-photo" }],
+      sourcePhoto: reference,
+      aiGenerated: true,
+      aiModel: story.model,
+      aiPrompt: prompt,
+    };
+    await mutate([
+      update(revision, { status: "complete", storyId }, ["input", "prompt"]),
+      { createIfNotExists: draft },
+    ]);
+    return { id: job._id, status: "complete", storyId };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "手记生成失败，请稍后重试。";
+    try {
+      await mutate([update(revision, { status: "error", error: message }, ["input", "prompt"])]);
+    } catch (mutationError) {
+      if ([404, 409].includes(mutationError.status)) return skipped;
+      throw mutationError;
+    }
+    return { id: job._id, status: "error", error: message };
+  }
+}
+
+async function processStoryRequest(id, runId, dataset) {
+  const job = await sanityQuery(`*[_type == "photoStoryRequest" && _id == $id && runId == $runId && status == "queued"][0]{
+    _id,_rev,photoId,runId,prompt,
+    "photoExists": defined(*[_type == "photo" && _id == ^.photoId][0]._id),
+    input {
+      title, caption, altText, date, location, spot, camera, lens, aperture, shutter, iso, focalLength, primarySubject, subjects, conditions,
+      "imageUrl": *[_type == "sanity.imageAsset" && _id == ^.assetId][0].url,
+      "place": *[_type == "place" && _id == ^.placeId][0].title
+    }
+  }`, { id, runId }, "raw");
+  if (!job) return { status: "empty" };
+  return generateStoryDraft(job, dataset);
 }
 
 async function processPhoto(photo, options) {
@@ -289,12 +407,27 @@ async function processPhoto(photo, options) {
 
 export default async function handler(req, res) {
   if (req.method !== "POST") return json(res, 405, { error: "Method not allowed" });
-  const expectedSecret = env("AI_WEBHOOK_SECRET");
-  if (!expectedSecret) return json(res, 500, { error: "AI_WEBHOOK_SECRET is not configured" });
-  if (req.headers["x-ai-webhook-secret"] !== expectedSecret) return json(res, 401, { error: "Unauthorized" });
+  let payload;
   try {
-    const payload = typeof req.body === "string" ? JSON.parse(req.body) : req.body || {};
+    payload = (typeof req.body === "string" ? JSON.parse(req.body) : req.body) ?? {};
+  } catch {
+    return json(res, 400, { error: "Invalid JSON" });
+  }
+  try {
     const dataset = env("SANITY_STUDIO_DATASET", env("VITE_SANITY_DATASET", "production"));
+    if (payload.action === "generateStoryDraft") {
+      const { id, runId } = payload;
+      if (typeof id !== "string" || !/^drafts\.ai-story-request-[a-zA-Z0-9._-]{1,104}$/.test(id) ||
+          typeof runId !== "string" || !/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(runId)) {
+        return json(res, 401, { error: "Unauthorized" });
+      }
+      // Only a Studio user with write access can queue the private document that holds this key.
+      res.setHeader("Cache-Control", "no-store");
+      return json(res, 200, await processStoryRequest(id, runId, dataset));
+    }
+    const expectedSecret = env("AI_WEBHOOK_SECRET");
+    if (!expectedSecret) return json(res, 500, { error: "AI_WEBHOOK_SECRET is not configured" });
+    if (req.headers["x-ai-webhook-secret"] !== expectedSecret) return json(res, 401, { error: "Unauthorized" });
     const photoId = payload.photoId || payload._id || payload.documentId;
     const filter = `_type == "photo" && aiClassification.status == "queued" && !(_id in path("drafts.**"))`;
     const pick = photoId ? `*[${filter} && _id == $id][0]` : `*[${filter}] | order(_createdAt asc)[0]`;
