@@ -25,7 +25,13 @@ function withCover(html, config, entry) {
     const firstScreen = `<div class="site-header" aria-hidden="true"></div><main><section class="page-title-band"><h1>${title}</h1></section><section class="hero">${picture}</section></main>`;
     html = html.replace('<div id="root"></div>', () => `<div id="root">${firstScreen}</div>`);
   }
-  return html.replace("<head>", () => `<head>${head}`);
+  // The responsive preload scanner needs the mobile viewport first. Discover
+  // the render-blocking styles before the shared route bootstrap scripts.
+  const metadata = [];
+  const stylesheets = [];
+  html = html.replace(/<meta (?:charset=|name="viewport")[^>]*>/gi, tag => { metadata.push(tag); return ""; });
+  html = html.replace(/<link rel="stylesheet"[^>]*>/gi, tag => { stylesheets.push(tag); return ""; });
+  return html.replace("<head>", () => "<head>" + metadata.join("") + head + stylesheets.join(""));
 }
 
 export default async function handler(request, response) {
