@@ -1,0 +1,75 @@
+.privacy-page {
+  width: min(100% - 40px, 60rem);
+  margin-inline: auto;
+  padding-bottom: clamp(40px, 8vw, 96px);
+  color: var(--soft-white);
+}
+
+.privacy-page__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-block: 12px;
+  border-bottom: 1px solid #424242;
+}
+
+.privacy-page a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+}
+
+a.privacy-page__brand {
+  font: italic 600 24px/1.2 "Playfair Display", Georgia, serif;
+  text-decoration: none;
+}
+
+.privacy-page a:hover {
+  color: var(--aqua);
+}
+
+.privacy-page a:focus-visible {
+  outline: 2px solid var(--aqua);
+  outline-offset: 3px;
+}
+
+.privacy-page main {
+  max-width: 39rem;
+  margin: clamp(32px, 6vw, 72px) auto 0;
+}
+
+.privacy-page h1 {
+  margin: 0;
+  font: 500 clamp(38px, 6vw, 64px)/1.15 "Playfair Display", "Songti SC", SimSun, serif;
+}
+
+.privacy-page p {
+  margin: 0;
+  color: #cecccc;
+  font-size: 1rem;
+  line-height: 1.75;
+}
+
+.privacy-page .privacy-page__intro {
+  margin-top: 16px;
+  color: var(--soft-white);
+  font-size: 1.125rem;
+}
+
+.privacy-page section {
+  margin-top: 28px;
+}
+
+.privacy-page h2 {
+  margin: 0 0 6px;
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.privacy-page__contact {
+  margin-top: 24px;
+}

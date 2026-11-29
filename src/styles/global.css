@@ -1582,6 +1582,32 @@ main:has(> .journal-page) {
   gap: 8px;
 }
 
+.footer-legal {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 20px;
+}
+
+.footer-privacy-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  min-width: 44px;
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+}
+
+.footer-privacy-link:hover {
+  color: var(--aqua);
+}
+
+.footer-privacy-link:focus-visible {
+  outline: 2px solid var(--aqua);
+  outline-offset: 3px;
+}
+
 .footer-copy {
   margin: 0 !important;
   color: rgba(232, 230, 230, 0.62);

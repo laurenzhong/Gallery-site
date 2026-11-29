@@ -150,7 +150,7 @@ export function Footer({
             ))}
           </nav>
 
-          <div className="footer-column">
+          <div className="footer-column" id="contact">
             <h2 className="footer-label">Contact</h2>
             {emailContacts.length > 0 ? (
               emailContacts.map(({ label, href, value }) => (
@@ -198,7 +198,10 @@ export function Footer({
         </div>
 
         <div className="footer-bottom">
-          <p className="footer-copy">© {year} Queenstown.top · All rights reserved</p>
+          <div className="footer-legal">
+            <p className="footer-copy">© {year} Queenstown.top · All rights reserved</p>
+            <a className="footer-privacy-link" id="privacy" href="/privacy" lang="en">Privacy</a>
+          </div>
 
           <div className="footer-colophon">
             <div className="footer-colophon__meta">

@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { Analytics } from "@vercel/analytics/react";
 import { SpeedInsights } from "@vercel/speed-insights/react";
 import App from "./App";
+import { PrivacyNotice } from "./components/PrivacyNotice";
 import "@fontsource/poppins/latin-400.css";
 import "@fontsource/poppins/latin-500.css";
 import "@fontsource/poppins/latin-600.css";
@@ -19,7 +20,7 @@ import "./styles/global.css";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <App />
+    {/^\/privacy\/?$/.test(window.location.pathname) ? <PrivacyNotice /> : <App />}
     <Analytics />
     <SpeedInsights />
   </StrictMode>,
