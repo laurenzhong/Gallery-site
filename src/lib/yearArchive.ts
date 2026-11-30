@@ -5,22 +5,23 @@ export type ArchivePhoto = Photo & { hash: string };
 type Month = { key: string; label: string; photos: ArchivePhoto[] };
 type Year = { label: string; count: number; months: Map<string, Month> };
 export type GridSize = { width: number; gap: number };
-type ArchiveRow = { photos: ArchivePhoto[]; width: number; height: number };
+type Dimensions = Pick<Photo, "width" | "height">;
+type ArchiveRow<T extends Dimensions> = { photos: T[]; width: number; height: number };
 
 export const gridSizes = "(max-width: 640px) 54vw, (max-width: 1000px) 33vw, (max-width: 1680px) 22vw, 340px";
 export const singleSizes = "(max-width: 640px) min(66vw, 360px), (max-width: 1000px) min(36vw, 360px), 360px";
 export const gridWidths = [320, 640, 960];
 export const justifiedWidths = [320, 480, 640, 768, 960, 1200, 1440];
 
-export function photoRatio(photo: Photo) {
+export function photoRatio(photo: Dimensions) {
   const ratio = photo.width / photo.height;
   return Number.isFinite(ratio) && ratio > 0 ? ratio : 1;
 }
 
-export function layoutRows(photos: ArchivePhoto[], { width, gap }: GridSize) {
+export function layoutRows<T extends Dimensions>(photos: T[], { width, gap }: GridSize) {
   const targetHeight = Math.min(320, Math.max(Math.min(220, width * 0.64), width * 0.25));
-  const rows: ArchiveRow[] = [];
-  let row: ArchivePhoto[] = [];
+  const rows: ArchiveRow<T>[] = [];
+  let row: T[] = [];
   let ratioSum = 0;
 
   function finishRow(justify: boolean) {
@@ -102,7 +103,7 @@ export function collectArchive(includeLocal: boolean, cmsPhotos: Photo[] | undef
 // Start verified first-row images before React constructs the rest of the grid.
 export function prepareArchive(photos: Photo[]) {
   const index = collectArchive(false, photos);
-  const track = document.getElementById("archive-loading-track");
+  const track = document.getElementById("archive-loading-track") ?? document.querySelector("#archive-years .chronicle-grid");
   const grid = track && { width: track.getBoundingClientRect().width, gap: parseFloat(getComputedStyle(track).columnGap) || 0 };
   const params = new URLSearchParams(location.search);
   const year = index.years.find(item => item.label === params.get("year"));

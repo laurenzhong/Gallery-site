@@ -506,11 +506,17 @@ function readsPageContent() {
   return usesPublishedPageContent(import.meta.env.VITE_PAGE_CONTENT_MODE, window.location.search);
 }
 
+export type CatalogDocuments = Omit<CmsGalleryDocuments, "stories"> & { storyCoverIds: string[] };
+
 async function loadCatalogContent(page: CatalogPage): Promise<GalleryContent> {
   const [documents, archiveModule] = await Promise.all([
-    fetchPreloadedCms<Omit<CmsGalleryDocuments, "stories"> & { storyCoverIds: string[] }>(cmsCatalogQuery(page, readsPageContent())),
+    fetchPreloadedCms<CatalogDocuments>(cmsCatalogQuery(page, readsPageContent())),
     page === "archive" ? import("./yearArchive") : undefined,
   ]);
+  return adaptCatalog(page, documents, archiveModule?.prepareArchive);
+}
+
+export function adaptCatalog(page: CatalogPage, documents: CatalogDocuments, prepare?: typeof prepareArchive): GalleryContent {
   const { siteSettings, pageContent } = documents;
   const photos = documents.photos.map(record => toPhoto(page === "archive" && !record.title ? { ...record, title: record.filename } : record))
     .filter((photo): photo is Photo => photo !== null);
@@ -520,7 +526,7 @@ async function loadCatalogContent(page: CatalogPage): Promise<GalleryContent> {
   return {
     ...pendingCatalog,
     photos,
-    archive: archiveModule?.prepareArchive(photos),
+    archive: prepare?.(photos),
     aboutData: toAboutData(siteSettings),
     heroPhoto: toReferencedPhoto(siteSettings?.heroPhoto),
     siteTitle: siteSettings?.siteTitle?.trim(),
@@ -779,6 +785,7 @@ export function useGalleryContent({
   loadJournal = false,
   loadAbout = false,
   catalogPage,
+  initialArchive,
   studioPreview,
 }: {
   useCacheInDevelopment?: boolean;
@@ -786,6 +793,7 @@ export function useGalleryContent({
   loadJournal?: boolean;
   loadAbout?: boolean;
   catalogPage?: CatalogPage;
+  initialArchive?: GalleryContent;
   studioPreview?: StudioPreview;
 } = {}) {
   const useStudioDocuments = studioPreview !== undefined;
@@ -809,6 +817,7 @@ export function useGalleryContent({
 
     let isMounted = true;
     if (catalogPage) {
+      if (catalogPage === "archive" && initialArchive) return;
       setCatalogResult(undefined);
       loadCatalogContent(catalogPage).then(
         value => { if (isMounted) setCatalogResult({ page: catalogPage, content: value }); },
@@ -850,7 +859,7 @@ export function useGalleryContent({
     return () => {
       isMounted = false;
     };
-  }, [cacheKey, loadAbout, catalogPage, loadHome, loadJournal, useStudioDocuments]);
+  }, [cacheKey, loadAbout, catalogPage, loadHome, loadJournal, initialArchive, useStudioDocuments]);
 
   const previewContent = useMemo(() => {
     if (!studioPreview) return undefined;
@@ -858,7 +867,8 @@ export function useGalleryContent({
     return { ...staticContent, isLoading: !studioPreview.error, error: studioPreview.error };
   }, [studioPreview]);
 
-  const catalogContent = catalogResult?.page === catalogPage ? catalogResult?.content : undefined;
+  const catalogContent = catalogPage === "archive" && initialArchive ? initialArchive
+    : catalogResult?.page === catalogPage ? catalogResult?.content : undefined;
   return {
     content: previewContent ?? (catalogPage && isSanityConfigured() ? catalogContent ?? pendingCatalog : content),
     publishedHeroPhoto: publishedHero?.photo,

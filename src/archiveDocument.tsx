@@ -1,0 +1,29 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { Header } from "./components/Header";
+import YearArchiveExperiment from "./components/YearArchiveExperiment";
+import { PageSections } from "./components/GallerySections";
+import { adaptCatalog, type CatalogDocuments } from "./lib/galleryContent";
+import { cmsCatalogQuery, sanityReadQueryUrl } from "./lib/cmsQueries";
+import { adaptPublishedPages } from "./lib/pageContentAdapter";
+
+const project = import.meta.env.VITE_SANITY_PROJECT_ID;
+export const queryUrl = project && sanityReadQueryUrl(project, import.meta.env.VITE_SANITY_DATASET ?? "production",
+  cmsCatalogQuery("archive", import.meta.env.VITE_PAGE_CONTENT_MODE !== "stable"));
+
+export const archiveHeader = renderToStaticMarkup(
+  <Header currentSection="archive" pageTitle={<>Photo <em>archive</em></>} scrollWithPage="always" />
+);
+
+export function archiveMarkup(documents: CatalogDocuments, year: string | null, frame: string | null) {
+  const catalog = adaptCatalog("archive", documents);
+  const page = adaptPublishedPages(catalog.catalogPages ?? [], catalog.photos).archive;
+  const modules = page?.sections && <PageSections sections={page.sections} onOpen={() => {}} />;
+  return renderToStaticMarkup(
+    <main>
+      {page?.modulesPosition === "before" && modules}
+      <YearArchiveExperiment includeLocal={false} justifyRows cmsPhotos={catalog.photos}
+        photoMeta={catalog.photoMeta} photoStories={catalog.photoStories} documentSelection={{ year, frame }} showBackToTop />
+      {page?.modulesPosition !== "before" && modules}
+    </main>
+  );
+}

@@ -84,7 +84,9 @@ function detailSlug(path: string, prefix: string) {
 
 const noMapPhotos: Photo[] = [];
 
-function App() {
+type InitialArchive = { content: import("./lib/galleryContent").GalleryContent; View: typeof import("./components/YearArchiveExperiment").default };
+
+function App({ initialArchive }: { initialArchive?: InitialArchive }) {
   const [lightboxState, setLightboxState] = useState<{ photos: Photo[]; index: number } | null>(null);
   const [journalContentReady, setJournalContentReady] = useState(false);
   const lightboxReturnPath = useRef<string | null>(null);
@@ -111,6 +113,7 @@ function App() {
   const loadAbout = isAboutPage && !draftPageKey && !studioPreview;
   const loadJournal = isJournalPage && !draftPageKey && !studioPreview;
   const { content, entryHero, publishedHeroPhoto, isPublishedHeroLoading, journalPages } = useGalleryContent({
+    initialArchive: initialArchive?.content,
     useCacheInDevelopment: pathname === "/about",
     loadHome: isPhotographyPage && !draftPageKey && !studioPreview,
     loadJournal,
@@ -216,7 +219,7 @@ function App() {
     (activePhotoIndex >= 0 ? { photos, index: activePhotoIndex } : null);
 
   const catalogContent = catalogPage && content.source === "cms" ? content : undefined;
-  const ArchiveView = catalogContent ? YearArchiveExperiment : ArchiveSnapshot;
+  const ArchiveView = catalogContent ? initialArchive?.View ?? YearArchiveExperiment : ArchiveSnapshot;
   const storyCoverIds = catalogContent?.storyCoverIds ?? (content.isLoading || content.error ? pageContentPreview.storyCoverIds : undefined);
   const catalogDetail = useCatalogPhotoDetail(catalogContent, activeLightbox?.photos[activeLightbox.index]?.id);
 

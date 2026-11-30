@@ -2,6 +2,7 @@ import { createHash } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { defineConfig, loadEnv, type Connect, type Plugin, type Rollup } from 'vite'
 import react from '@vitejs/plugin-react'
+import { build as bundleScript } from 'esbuild'
 import archiveSnapshot from "./src/data/yearArchive.json" with { type: "json" }
 import { Agent } from 'node:https'
 import { balconyHeroImage, homeHeroImage, sizedImageUrl } from './src/lib/imageUrl.ts'
@@ -216,7 +217,7 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
         } else if (path === '/map' || path === '/map/route') {
           if (readPages === ${usePageContent}) preload(${mapUrl});
         } else if (path === '/archive') {
-          if (readPages === ${usePageContent}) preload(${archiveUrl}, 'high');
+          if (!document.getElementById("archive-server-document") && readPages === ${usePageContent}) preload(${archiveUrl}, 'high');
         } else if (path === '/journal') {
           if (readPages === ${usePageContent}) preload(${journalUrl});
         } else {
@@ -276,7 +277,7 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
 }
 
 // https://vite.dev/config/
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ mode, isSsrBuild }) => {
   const env = loadEnv(mode, process.cwd(), '')
   const sanityProjectId = env.VITE_SANITY_PROJECT_ID || 'zj2ik922'
   const cmsProxy = env.SANITY_DEV_HTTPS_PROXY
@@ -289,9 +290,18 @@ export default defineConfig(({ mode }) => {
       __LAST_UPDATE__: JSON.stringify(new Date().toISOString()),
     },
     build: {
-      rolldownOptions: { input: { gallery: 'index.html', privacy: 'privacy/index.html' } },
+      ...(isSsrBuild ? { outDir: 'dist-ssr', copyPublicDir: false } : {}),
+      rolldownOptions: isSsrBuild ? { output: { entryFileNames: 'archive.mjs', codeSplitting: false } }
+        : { input: { gallery: 'index.html', privacy: 'privacy/index.html' } },
     },
-    plugins: [
+    ssr: { noExternal: true },
+    plugins: isSsrBuild ? [react(), {
+      name: "archive-first-rows",
+      async generateBundle() {
+        const result = await bundleScript({ entryPoints: ["src/archiveFirstRows.ts"], bundle: true, minify: true, format: "iife", write: false });
+        this.emitFile({ type: "asset", fileName: "rows.js", source: result.outputFiles[0].text });
+      },
+    }] : [
       react(),
       {
         name: 'privacy-entry',

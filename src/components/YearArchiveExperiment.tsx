@@ -18,6 +18,7 @@ export type ArchiveProps = {
   photoMeta: Record<string, PhotoMeta>;
   photoStories: Record<string, PhotoStory[]>;
   showBackToTop?: boolean;
+  documentSelection?: { year: string | null; frame: string | null };
 };
 
 function ArchiveBackToTop() {
@@ -73,10 +74,10 @@ function readSelection() {
   return { year: params.get("year"), frame: params.get("frame") };
 }
 
-export default function YearArchiveExperiment({ includeLocal, justifyRows, cmsPhotos, catalog, snapshot, photoMeta, photoStories, showBackToTop }: ArchiveProps) {
+export default function YearArchiveExperiment({ includeLocal, justifyRows, cmsPhotos, catalog, snapshot, photoMeta, photoStories, showBackToTop, documentSelection }: ArchiveProps) {
   const archive = useMemo(() => catalog?.archive?.index ?? collectArchive(includeLocal, cmsPhotos, snapshot), [catalog, includeLocal, cmsPhotos, snapshot]);
   const [openingPreview, setOpeningPreview] = useState<{ photoId: string; src: string }>();
-  const [selection, setSelection] = useState(readSelection);
+  const [selection, setSelection] = useState(() => documentSelection ?? readSelection());
   const [gridSize, setGridSize] = useState<GridSize>(catalog?.archive?.grid ?? { width: 0, gap: 0 });
   const toolbarRef = useRef<HTMLDivElement>(null);
   const pickerRef = useRef<HTMLDetailsElement>(null);
@@ -159,15 +160,15 @@ export default function YearArchiveExperiment({ includeLocal, justifyRows, cmsPh
   }, [justifyRows, firstYearLabel]);
 
   const frames = activeYear ? [...activeYear.months.values()].flatMap((month) => month.photos) : archive.frames;
-  const index = selection.frame ? frames.findIndex((photo) => photo.hash === selection.frame) : -1;
+  const index = !documentSelection && selection.frame ? frames.findIndex((photo) => photo.hash === selection.frame) : -1;
   const active = frames[index];
   const { detail, retry } = useCatalogPhotoDetail(catalog, active?.id);
-  const fragment = window.location.hash;
+  const fragment = documentSelection ? "" : window.location.hash;
   const entryMonth = fragment.startsWith("#month-")
     ? visibleYears.map((year) => year.months.get(fragment.slice(7))).find(Boolean)
     : undefined;
   const firstVisibleFrame = entryMonth ? frames.indexOf(entryMonth.photos[0]) : 0;
-  const eagerPhotos = frames.slice(firstVisibleFrame, firstVisibleFrame + 5);
+  const eagerPhotos = documentSelection?.frame ? [] : frames.slice(firstVisibleFrame, firstVisibleFrame + 5);
   const dated = archive.years.filter((year) => year.label !== "Undated");
   const monthYears = activeYear ? dated.filter((year) => year === activeYear) : dated;
   const span = dated.length > 1 ? dated[dated.length - 1].label + " — " + dated[0].label : dated[0]?.label;
@@ -181,6 +182,17 @@ export default function YearArchiveExperiment({ includeLocal, justifyRows, cmsPh
 
   function renderPhoto(photo: ArchivePhoto, sizes: string, loadImage: boolean) {
     const eager = eagerPhotos.includes(photo);
+    if (documentSelection) {
+      const params = new URLSearchParams();
+      if (activeYear) params.set("year", activeYear.label);
+      params.set("frame", photo.hash);
+      return <a key={photo.hash} href={`?${params}`} className="chronicle-photo-link"
+        style={{ "--photo-ratio": photoRatio(photo) } as CSSProperties} aria-label={`Open ${photo.title}`}>
+        {eager && <img src={photo.previewSrc ?? sizedImageUrl(photo.src, 640)}
+          srcSet={photo.previewSrc ? undefined : imageSrcSet(photo.src, justifiedWidths)} sizes={"auto, " + sizes}
+          width={photo.width} height={photo.height} loading="lazy" fetchPriority={eagerPhotos[0] === photo ? "high" : undefined} alt="" />}
+      </a>;
+    }
     return (
       <button type="button" key={photo.hash} data-frame={photo.hash}
         style={{ "--photo-ratio": photoRatio(photo) } as CSSProperties}
@@ -201,7 +213,11 @@ export default function YearArchiveExperiment({ includeLocal, justifyRows, cmsPh
       <div className="chronicle-summary"><strong>{archive.frames.length} photographs</strong>{span && <span>{span}</span>}</div>
       <div className="chronicle-toolbar" ref={toolbarRef}>
         <nav className="chronicle-filter" aria-label="Filter by capture year">
-          {[null, ...archive.years.map((year) => year.label)].map((year) => (
+          {[null, ...archive.years.map((year) => year.label)].map((year) => documentSelection ? (
+            <a key={year ?? "all"} href={year ? `?year=${encodeURIComponent(year)}` : "/archive"} aria-current={(activeYear?.label ?? null) === year ? "true" : undefined}>
+              {year ?? <>All<span className="chronicle-all-years"> years</span></>}
+            </a>
+          ) : (
             <button type="button" key={year ?? "all"} aria-pressed={(activeYear?.label ?? null) === year}
               aria-label={year === null ? "All years" : undefined}
               onClick={() => {
@@ -271,7 +287,7 @@ export default function YearArchiveExperiment({ includeLocal, justifyRows, cmsPh
                       {loadImages => <>
                       {month.label && <h3>{month.label}<span>{month.photos.length}</span></h3>}
                       <div className={rows ? "chronicle-grid chronicle-grid--justified" : single ? "chronicle-grid chronicle-grid--single" : "chronicle-grid"}>
-                        {justifyRows && !gridSize.width ? null : rows ? rows.map((row) => (
+                        {justifyRows && !gridSize.width && !documentSelection ? null : rows ? rows.map((row) => (
                           <div className="chronicle-row" key={row.photos[0].hash} style={{ width: row.width, height: row.height }}>
                             {row.photos.map((photo) => renderPhoto(photo, `${Math.ceil(row.height * photoRatio(photo))}px`, loadImages))}
                           </div>

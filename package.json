@@ -32,7 +32,7 @@
     "dev": "vite",
     "prebuild": "npm run sync:photos && npm run sync:archive && npm run cms:build && node scripts/embed-studio.mjs",
     "postbuild": "node scripts/generate-sitemap.mjs --built",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && vite build && vite build --ssr src/archiveDocument.tsx",
     "lint": "oxlint",
     "preview": "vite preview"
   },

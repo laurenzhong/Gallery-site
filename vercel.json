@@ -1,8 +1,42 @@
 {
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
-  "functions": { "api/photography.mjs": { "includeFiles": "dist/{index.html,photography-entry.json}" } },
+  "functions": {
+    "api/photography.mjs": { "includeFiles": "dist/{index.html,photography-entry.json}" },
+    "api/archive.mjs": { "includeFiles": "{dist/index.html,dist-ssr/archive.mjs,dist-ssr/rows.js}" }
+  },
   "routes": [
+    {
+      "src": "/archive/?",
+      "methods": [
+        "GET",
+        "HEAD"
+      ],
+      "missing": [
+        {
+          "type": "query",
+          "key": "page-content-preview"
+        },
+        {
+          "type": "query",
+          "key": "studio-preview"
+        },
+        {
+          "type": "query",
+          "key": "page-draft"
+        },
+        {
+          "type": "query",
+          "key": "preview"
+        },
+        {
+          "type": "header",
+          "key": "sec-fetch-dest",
+          "value": "iframe"
+        }
+      ],
+      "dest": "/api/archive"
+    },
     {
       "src": "/(?:photography/?)?",
       "methods": ["GET", "HEAD"],
