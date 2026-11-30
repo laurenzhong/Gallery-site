@@ -28,7 +28,7 @@ export default async function handler(_request, response) {
         const { result: pages } = await result.json();
         const entry = renderer.balconyDocument(pages, mirror);
         if (entry) {
-          const state = JSON.stringify({ pages, mirror: entry.mirror }).replace(/</g, "\\u003c");
+          const state = JSON.stringify({ pages, mirror: entry.mirror, railMirrors: entry.railMirrors }).replace(/</g, "\\u003c");
           const html = shell.replace("<style>", () => entry.preload + "<style>")
             .replace('<div id="root"></div>', () => '<div id="root">' + entry.markup + '</div><script>window.__balconyDocument=' + state + '</script>');
           response.setHeader("Cache-Control", "public, max-age=0, must-revalidate");

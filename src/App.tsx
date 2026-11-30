@@ -465,6 +465,7 @@ function App({ initialArchive, initialBalcony }: { initialArchive?: InitialArchi
               balconyEntry
             ) : <BalconyPage
               coverMirror={initialBalcony?.mirror}
+              railMirrors={initialBalcony?.railMirrors}
               storyCoverIds={storyCoverIds}
               photos={photos}
               layout={balconyLayout}

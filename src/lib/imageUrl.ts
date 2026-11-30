@@ -42,7 +42,7 @@ export function loadedLightboxImages(src: string, loaded: string[]) {
   return candidates.sort((a, b) => a.width - b.width || b.quality - a.quality);
 }
 
-export type CoverMirror = { src: string; srcset: string; fallback: string };
+export type CoverMirror = { type: "image/webp" | "image/avif"; src: string; srcset: string; fallback: string };
 
 export const homeHeroImage = {
   widths: [480, 640, 800, 960, 1200, 1440, 1920, 2400, 2800],

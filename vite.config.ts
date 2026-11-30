@@ -115,25 +115,29 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
       if (!projectId) return
       const queryUrl = sanityReadQueryUrl(projectId, dataset, cmsHomeEntryQuery(pageContentMode !== 'stable'))
       const assetBase = 'https://cdn.sanity.io/images/' + projectId + '/' + dataset + '/'
-      const mirrorCover = async (hero: { src: string; width: number } | null | undefined, spec: typeof homeHeroImage) => {
+      const mirrorCover = async (hero: { src: string; width: number } | null | undefined, spec: Pick<typeof homeHeroImage, "widths" | "quality">, format: "webp" | "avif" = "webp") => {
         if (!hero?.src?.startsWith(assetBase) || !(hero.width > 0)) return
         const widths = [...new Set(spec.widths.map(width => Math.min(width, hero.width)))]
-        const download = async (width: number) => {
+        const download = async (width: number, retry = false) => {
           const url = new URL(sizedImageUrl(hero.src, width, spec.quality))
-          url.searchParams.delete('auto')
-          url.searchParams.set('fm', 'webp')
-          const response = await fetch(url, { signal: AbortSignal.timeout(45000) })
-          if (!response.ok || response.headers.get('content-type') !== 'image/webp') throw new Error('Cover rendition ' + width + ': ' + response.status + ' ' + response.headers.get('content-type'))
+          // Sanity negotiates AVIF via Accept. Explicit fm=webp also works for older clients.
+          if (format === 'webp') {
+            url.searchParams.delete('auto')
+            url.searchParams.set('fm', format)
+          }
+          const accept = format === "avif" && !retry ? "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8" : "image/" + format
+          const response = await fetch(url, { headers: { Accept: accept }, signal: AbortSignal.timeout(45000) })
+          if (!response.ok || response.headers.get('content-type') !== 'image/' + format) throw new Error('Cover rendition ' + width + ': ' + response.status + ' ' + response.headers.get('content-type'))
           const source = Buffer.from(await response.arrayBuffer())
           const hash = createHash('sha256').update(source).digest('hex').slice(0, 12)
-          return { width, source, fileName: 'assets/cover-' + width + '-' + hash + '.webp' }
+          return { width, source, fileName: 'assets/cover-' + width + '-' + hash + '.' + format }
         }
         const images = []
         for (let start = 0; start < widths.length; start += 3) {
-          images.push(...await Promise.all(widths.slice(start, start + 3).map(width => download(width).catch(() => download(width)))))
+          images.push(...await Promise.all(widths.slice(start, start + 3).map(width => download(width).catch(() => download(width, true)))))
         }
         for (const { source, fileName } of images) this.emitFile({ type: 'asset', fileName, source })
-        return { src: hero.src, srcset: images.map(i => '/' + i.fileName + ' ' + i.width + 'w').join(', '), fallback: '/' + images.at(-1)!.fileName }
+        return { src: hero.src, type: "image/" + format, srcset: images.map(i => '/' + i.fileName + ' ' + i.width + 'w').join(', '), fallback: '/' + images.at(-1)!.fileName }
       }
       let mirror
       try {
@@ -144,6 +148,7 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
       } catch (error) {
         this.warn('Using the responsive Sanity CDN cover directly for this build: ' + String(error))
       }
+      const railMirrors = []
       let balconyMirror
       if (pageContentMode !== 'stable') {
         try {
@@ -154,12 +159,25 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
           const page = result.pages.find(p => p.pageKey === 'photobalcony')
           const hero = [page?.heroPhoto, ...(page?.sections ?? []).flatMap(s => s.type === 'heroSlot' && s.isVisible !== false ? [s.photo] : [])]
             .find(p => p?.id && p.title && p.src && !p.isHidden && p.categoryIsVisible !== false)
-          if (hero?.src && hero.width) balconyMirror = await mirrorCover({ src: hero.src, width: hero.width }, balconyHeroImage)
+          if (hero?.src && hero.width) {
+            const cover = { src: hero.src, width: hero.width }
+            balconyMirror = await mirrorCover(cover, balconyHeroImage, "avif").catch(() => mirrorCover(cover, balconyHeroImage))
+          }
+          const rail = page?.balconyChapters
+            ? page.balconyChapters.filter(c => c.isVisible !== false).flatMap(c => c.galleries ?? [])
+                .find(g => g.isVisible !== false && g.presentation === 'portraitRail')?.photos
+            : page?.sections?.flatMap(s => s.type === 'balconyPeriodSlot' && s.isVisible !== false && s.periodKey === 'marchPortraits' ? s.photos ?? [] : [])
+          for (const photo of (rail ?? []).filter(p => p?.src && p.title && !p.isHidden && p.categoryIsVisible !== false).slice(0, 4)) {
+            if (!photo.src || !photo.width) continue
+            const thumb = await mirrorCover({ src: photo.src, width: photo.width }, { widths: [400, 640, 800, 1200], quality: 82 })
+              .catch(() => undefined)
+            if (thumb) railMirrors.push(thumb)
+          }
         } catch (error) {
           this.warn('Using the responsive Sanity CDN for the Balcony cover: ' + String(error))
         }
       }
-      this.emitFile({ type: 'asset', fileName: 'balcony-cover.json', source: JSON.stringify(balconyMirror ?? null) })
+      this.emitFile({ type: 'asset', fileName: 'balcony-cover.json', source: JSON.stringify({ hero: balconyMirror, rails: railMirrors }) })
       const fontFace = (name: string, style: string) => {
         const bytes = readFileSync(new URL('./src/assets/photography-fonts/' + name + '.woff2', import.meta.url))
         return "@font-face{font-family:" + name + ";font-style:" + style + ";font-weight:600;font-display:block;src:url(data:font/woff2;base64," + bytes.toString('base64') + ") format('woff2')}"

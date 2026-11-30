@@ -12,6 +12,7 @@ import { AdvancedPhotoLightbox } from "./AdvancedPhotoLightbox";
 type BalconyViewProps = {
   storyCoverIds?: string[];
   coverMirror?: CoverMirror;
+  railMirrors?: CoverMirror[];
   serverDocument?: boolean;
   photos: Photo[];
   layout?: PhotobalconyLayout;
@@ -34,6 +35,7 @@ type PhotoButtonProps = {
   src?: string;
   srcSet?: string;
   loading?: "eager" | "lazy";
+  mirror?: CoverMirror;
   onOpen: (photo: Photo, trigger: HTMLButtonElement) => void;
 };
 
@@ -64,13 +66,17 @@ function PhotoButton({
   src = sizedImageUrl(photo.src, 900),
   srcSet = imageSrcSet(photo.src, [700, 1100]),
   loading = "lazy",
+  mirror,
   onOpen,
 }: PhotoButtonProps) {
+  const [failed, setFailed] = useState(false);
+  const local = !failed && mirror?.src === photo.src ? mirror : undefined;
   return (
     <button type="button" className={className} onClick={(event) => onOpen(photo, event.currentTarget)} aria-label={`Open ${photo.title}`}>
       <GalleryThumbnail
-        src={src}
-        srcSet={srcSet}
+        src={local?.fallback ?? src}
+        srcSet={local?.srcset ?? srcSet}
+        onError={local ? () => setFailed(true) : undefined}
         sizes={sizes}
         alt={`${photo.category} ${photo.title}`}
         width={photo.width}
@@ -88,7 +94,7 @@ function BalconyHero({ photo, mirror }: { photo: Photo; mirror?: CoverMirror }) 
   return (
     <div className="balcony-hero">
       <picture>
-        {useMirror && <source type="image/webp" srcSet={mirror.srcset} sizes={balconyHeroImage.sizes} />}
+        {useMirror && <source type={mirror.type} srcSet={mirror.srcset} sizes={balconyHeroImage.sizes} />}
         <img className="balcony-hero-detail"
           src={sizedImageUrl(photo.src, balconyHeroImage.fallbackWidth, balconyHeroImage.quality)}
           srcSet={imageSrcSet(photo.src, balconyHeroImage.widths, balconyHeroImage.quality)}
@@ -218,7 +224,7 @@ function BalconyCarousel({ title, photos, onOpen }: BalconyCarouselProps) {
   );
 }
 
-export function BalconyView({ photos, layout, photoMeta, photoStories, storyCoverIds, coverMirror, serverDocument }: BalconyViewProps) {
+export function BalconyView({ photos, layout, photoMeta, photoStories, storyCoverIds, coverMirror, railMirrors, serverDocument }: BalconyViewProps) {
   const [lightboxState, setLightboxState] = useState<{ photos: Photo[]; index: number } | null>(null);
   const pageRef = useRef<HTMLElement>(null);
   const openingPreview = useRef<{ photoId: string; src: string } | undefined>(undefined);
@@ -305,7 +311,7 @@ export function BalconyView({ photos, layout, photoMeta, photoStories, storyCove
               </header>
               {chapter.galleries.map((gallery) => (
                 <div className="balcony-gallery" key={gallery.id}>
-                  <BalconyPhotoGroup title={chapter.title} photos={gallery.photos} presentation={gallery.presentation} onOpen={(photo, trigger) => openPhoto(photo, gallery.photos, trigger)} />
+                  <BalconyPhotoGroup railMirrors={railMirrors} title={chapter.title} photos={gallery.photos} presentation={gallery.presentation} onOpen={(photo, trigger) => openPhoto(photo, gallery.photos, trigger)} />
                 </div>
               ))}
             </section>
@@ -332,7 +338,8 @@ export function BalconyView({ photos, layout, photoMeta, photoStories, storyCove
   );
 }
 
-export function BalconyPhotoGroup({ photos, presentation, title, onOpen }: Pick<BalconyGallery<Photo>, "photos" | "presentation"> & {
+export function BalconyPhotoGroup({ photos, presentation, title, onOpen, railMirrors }: Pick<BalconyGallery<Photo>, "photos" | "presentation"> & {
+  railMirrors?: CoverMirror[];
   title: string;
   onOpen: (photo: Photo, trigger: HTMLButtonElement) => void;
 }) {
@@ -360,6 +367,7 @@ export function BalconyPhotoGroup({ photos, presentation, title, onOpen }: Pick<
       <div className="balcony-portrait-row" role="group" aria-label={`${title} portrait photos`}>
         {photos.map((photo) => (
           <PhotoButton key={photo.id} photo={photo} className="balcony-portrait-photo"
+            mirror={railMirrors?.find(mirror => mirror.src === photo.src)}
             srcSet={imageSrcSet(photo.src, [320, 400, 480, 640, 800, 960, 1200])}
             sizes="auto, (max-width: 640px) max(245px, 78vw), (max-width: 1000px) max(230px, calc(25vw - 9px)), max(260px, calc(25vw - 9px))" onOpen={onOpen} />
         ))}
