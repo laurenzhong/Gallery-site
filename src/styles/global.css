@@ -1953,10 +1953,10 @@ html[data-entry-route="balcony"] #root:empty::before {
 }
 
 .advanced-lightbox-main {
-  --lightbox-photo-height: clamp(260px, 47vh, 520px);
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(min(260px, 38vh), var(--lightbox-photo-height));
+  /* EXIF and filmstrip changes can grow the scroll area without resizing the photo. */
+  grid-template-rows: clamp(260px, 47vh, 520px);
   align-content: start;
   grid-auto-rows: max-content;
   gap: 14px;
