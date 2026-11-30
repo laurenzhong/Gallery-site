@@ -3,29 +3,34 @@ import { createContext, useContext, useEffect, useRef, useState, type ImgHTMLAtt
 const pauseContext = createContext<boolean | undefined>(undefined);
 export const GalleryThumbnailsPaused = pauseContext.Provider;
 
-const pending = new Map<Element, () => void>();
-let observer: IntersectionObserver | undefined;
+const lookAheadContext = createContext(false);
+export const GalleryThumbnailLookAhead = lookAheadContext.Provider;
 
-function watchThumbnail(image: HTMLImageElement, reveal: () => void) {
-  observer ??= new IntersectionObserver((entries) => {
+const pending = new Map<Element, () => void>();
+const observers = new Map<boolean, IntersectionObserver>();
+
+function watchThumbnail(image: HTMLImageElement, reveal: () => void, lookAhead: boolean) {
+  const observer = observers.get(lookAhead) ?? new IntersectionObserver((entries) => {
     for (const entry of entries) {
       if (entry.isIntersecting) pending.get(entry.target)?.();
     }
-  }, { rootMargin: "320px 0px" });
+  }, { rootMargin: lookAhead ? "1500px 320px" : "320px 0px" });
+  observers.set(lookAhead, observer);
   pending.set(image, reveal);
   observer.observe(image);
   return () => {
     observer?.unobserve(image);
     pending.delete(image);
     if (!pending.size) {
-      observer?.disconnect();
-      observer = undefined;
+      for (const active of observers.values()) active.disconnect();
+      observers.clear();
     }
   };
 }
 
 export function GalleryThumbnail({ src, srcSet, loading, style, ...props }: ImgHTMLAttributes<HTMLImageElement>) {
   const paused = useContext(pauseContext);
+  const lookAhead = useContext(lookAheadContext);
   const ref = useRef<HTMLImageElement>(null);
   const [started, setStarted] = useState(!paused && loading === "eager");
 
@@ -35,8 +40,8 @@ export function GalleryThumbnail({ src, srcSet, loading, style, ...props }: ImgH
       setStarted(true);
       return;
     }
-    return watchThumbnail(ref.current, () => setStarted(true));
-  }, [loading, paused, started]);
+    return watchThumbnail(ref.current, () => setStarted(true), lookAhead);
+  }, [loading, paused, started, lookAhead]);
 
   // Once admitted, keep the original img mounted through opening and closing the dialog.
   const load = paused === undefined || started;

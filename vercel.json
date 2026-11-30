@@ -3,9 +3,41 @@
   "outputDirectory": "dist",
   "functions": {
     "api/photography.mjs": { "includeFiles": "dist/{index.html,photography-entry.json}" },
+    "api/balcony.mjs": { "includeFiles": "{dist/index.html,dist/balcony-cover.json,dist-ssr/entry.html,dist-ssr/archive.mjs}" },
     "api/archive.mjs": { "includeFiles": "dist-ssr/{entry.html,archive.mjs,rows.js}" }
   },
   "routes": [
+    {
+      "src": "/photobalcony/?",
+      "methods": [
+        "GET",
+        "HEAD"
+      ],
+      "missing": [
+        {
+          "type": "query",
+          "key": "page-content-preview"
+        },
+        {
+          "type": "query",
+          "key": "studio-preview"
+        },
+        {
+          "type": "query",
+          "key": "page-draft"
+        },
+        {
+          "type": "query",
+          "key": "preview"
+        },
+        {
+          "type": "header",
+          "key": "sec-fetch-dest",
+          "value": "iframe"
+        }
+      ],
+      "dest": "/api/balcony"
+    },
     {
       "src": "/archive/?",
       "methods": [

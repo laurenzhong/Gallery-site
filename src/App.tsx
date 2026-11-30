@@ -86,7 +86,10 @@ const noMapPhotos: Photo[] = [];
 
 type InitialArchive = { content: import("./lib/galleryContent").GalleryContent; View: typeof import("./components/YearArchiveExperiment").default };
 
-function App({ initialArchive }: { initialArchive?: InitialArchive }) {
+type InitialBalcony = NonNullable<Window["__balconyDocument"]> & { View: typeof import("./components/BalconyView").BalconyView };
+
+function App({ initialArchive, initialBalcony }: { initialArchive?: InitialArchive; initialBalcony?: InitialBalcony }) {
+  const BalconyPage = initialBalcony?.View ?? BalconyView;
   const [lightboxState, setLightboxState] = useState<{ photos: Photo[]; index: number } | null>(null);
   const [journalContentReady, setJournalContentReady] = useState(false);
   const lightboxReturnPath = useRef<string | null>(null);
@@ -149,7 +152,8 @@ function App({ initialArchive }: { initialArchive?: InitialArchive }) {
     studioPreview,
     catalogPage ? { documents: content.catalogPages, error: content.error }
       : loadAbout ? { documents: content.isLoading ? undefined : content.aboutPages, error: content.error }
-      : loadJournal ? { documents: journalPages, error: content.error } : undefined,
+      : loadJournal ? { documents: journalPages, error: content.error }
+      : isBalconyPage && initialBalcony ? { documents: initialBalcony.pages.pages, storyCoverIds: initialBalcony.pages.storyCoverIds } : undefined,
   );
   const activePageContent = draftPageKey && draftPage !== null ? adaptedDraft : pageKey ? pageContentPreview.pages[pageKey] : undefined;
   const previewHome = draftPageKey === "home" && draftPage !== null ? adaptedDraft : pageContentPreview.pages.home;
@@ -459,7 +463,8 @@ function App({ initialArchive }: { initialArchive?: InitialArchive }) {
           ) : isBalconyPage ? (
             !draftPageKey && !controlledBalcony?.heroPhoto && (content.isLoading || pageContentPreview.isLoading) ? (
               balconyEntry
-            ) : <BalconyView
+            ) : <BalconyPage
+              coverMirror={initialBalcony?.mirror}
               storyCoverIds={storyCoverIds}
               photos={photos}
               layout={balconyLayout}

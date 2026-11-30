@@ -27,3 +27,5 @@ export function archiveMarkup(documents: CatalogDocuments, year: string | null, 
     </main>
   );
 }
+
+export { balconyQueryUrl, balconyDocument } from "./balconyDocument";

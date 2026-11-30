@@ -115,35 +115,51 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
       if (!projectId) return
       const queryUrl = sanityReadQueryUrl(projectId, dataset, cmsHomeEntryQuery(pageContentMode !== 'stable'))
       const assetBase = 'https://cdn.sanity.io/images/' + projectId + '/' + dataset + '/'
+      const mirrorCover = async (hero: { src: string; width: number } | null | undefined, spec: typeof homeHeroImage) => {
+        if (!hero?.src?.startsWith(assetBase) || !(hero.width > 0)) return
+        const widths = [...new Set(spec.widths.map(width => Math.min(width, hero.width)))]
+        const download = async (width: number) => {
+          const url = new URL(sizedImageUrl(hero.src, width, spec.quality))
+          url.searchParams.delete('auto')
+          url.searchParams.set('fm', 'webp')
+          const response = await fetch(url, { signal: AbortSignal.timeout(45000) })
+          if (!response.ok || response.headers.get('content-type') !== 'image/webp') throw new Error('Cover rendition ' + width + ': ' + response.status + ' ' + response.headers.get('content-type'))
+          const source = Buffer.from(await response.arrayBuffer())
+          const hash = createHash('sha256').update(source).digest('hex').slice(0, 12)
+          return { width, source, fileName: 'assets/cover-' + width + '-' + hash + '.webp' }
+        }
+        const images = []
+        for (let start = 0; start < widths.length; start += 3) {
+          images.push(...await Promise.all(widths.slice(start, start + 3).map(width => download(width).catch(() => download(width)))))
+        }
+        for (const { source, fileName } of images) this.emitFile({ type: 'asset', fileName, source })
+        return { src: hero.src, srcset: images.map(i => '/' + i.fileName + ' ' + i.width + 'w').join(', '), fallback: '/' + images.at(-1)!.fileName }
+      }
       let mirror
       try {
-        // Only use these immutable files when the live published cover has the same asset URL.
         const response = await fetch(queryUrl, { signal: AbortSignal.timeout(8000) })
         if (!response.ok) throw new Error('Could not read the published cover')
         const { result } = await response.json() as { result: import("./src/lib/cmsQueries.ts").HomeEntry }
-        const hero = result?.hero
-        if (hero?.src?.startsWith(assetBase)) {
-          const widths = [...new Set(homeHeroImage.widths.map(width => Math.min(width, hero.width)))]
-          const download = async (width: number) => {
-            const url = new URL(sizedImageUrl(hero.src, width, homeHeroImage.quality))
-            url.searchParams.delete('auto')
-            url.searchParams.set('fm', 'webp')
-            const response = await fetch(url, { signal: AbortSignal.timeout(45000) })
-            if (!response.ok || response.headers.get('content-type') !== 'image/webp') throw new Error('Cover rendition ' + width + ': ' + response.status + ' ' + response.headers.get('content-type'))
-            const source = Buffer.from(await response.arrayBuffer())
-            const hash = createHash('sha256').update(source).digest('hex').slice(0, 12)
-            return { width, source, fileName: 'assets/cover-' + width + '-' + hash + '.webp' }
-          }
-          const images = []
-          for (let start = 0; start < widths.length; start += 3) {
-            images.push(...await Promise.all(widths.slice(start, start + 3).map(width => download(width).catch(() => download(width)))))
-          }
-          for (const { source, fileName } of images) this.emitFile({ type: 'asset', fileName, source })
-          mirror = { src: hero.src, srcset: images.map(i => '/' + i.fileName + ' ' + i.width + 'w').join(', '), fallback: '/' + images.at(-1)!.fileName }
-        }
+        mirror = await mirrorCover(result?.hero, homeHeroImage)
       } catch (error) {
         this.warn('Using the responsive Sanity CDN cover directly for this build: ' + String(error))
       }
+      let balconyMirror
+      if (pageContentMode !== 'stable') {
+        try {
+          const url = sanityReadQueryUrl(projectId, dataset, cmsPublishedPagesQuery)
+          const response = await fetch(url, { signal: AbortSignal.timeout(8000) })
+          if (!response.ok) throw new Error('Could not read the published Balcony page')
+          const { result } = await response.json() as { result: { pages: import("./src/lib/cmsQueries.ts").CmsPageContent[] } }
+          const page = result.pages.find(p => p.pageKey === 'photobalcony')
+          const hero = [page?.heroPhoto, ...(page?.sections ?? []).flatMap(s => s.type === 'heroSlot' && s.isVisible !== false ? [s.photo] : [])]
+            .find(p => p?.id && p.title && p.src && !p.isHidden && p.categoryIsVisible !== false)
+          if (hero?.src && hero.width) balconyMirror = await mirrorCover({ src: hero.src, width: hero.width }, balconyHeroImage)
+        } catch (error) {
+          this.warn('Using the responsive Sanity CDN for the Balcony cover: ' + String(error))
+        }
+      }
+      this.emitFile({ type: 'asset', fileName: 'balcony-cover.json', source: JSON.stringify(balconyMirror ?? null) })
       const fontFace = (name: string, style: string) => {
         const bytes = readFileSync(new URL('./src/assets/photography-fonts/' + name + '.woff2', import.meta.url))
         return "@font-face{font-family:" + name + ";font-style:" + style + ";font-weight:600;font-display:block;src:url(data:font/woff2;base64," + bytes.toString('base64') + ") format('woff2')}"
@@ -235,12 +251,6 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
             link.imageSrcset = images.candidates.map(candidate => hero.src + candidate).join(', ');
             link.href = hero.src + images.fallback;
             document.head.append(link);
-            if (typeof hero.lqip === 'string' && new RegExp('^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$').test(hero.lqip)) {
-              window.__galleryEntryCover = { src: hero.src, lqip: hero.lqip };
-              const style = document.documentElement.style;
-              style.setProperty('--entry-preview', 'url("' + hero.lqip + '")');
-              if (hero.width > 0 && hero.height > 0) style.setProperty('--entry-ratio', hero.width + ' / ' + hero.height);
-            }
           };
           if (isHome && readPages === ${usePageContent}) {
             const request = window.__photographyEntry ? Promise.resolve(window.__photographyEntry) : fetch(${homeUrl}, { priority: 'high' }).then(async response => {

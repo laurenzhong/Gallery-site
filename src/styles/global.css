@@ -381,7 +381,7 @@ main:has(> .site-route-loading, > .balcony-hero[role="status"]) + .site-footer {
 
 .balcony-hero.balcony-entry,
 html[data-entry-route="balcony"] #root:empty::before {
-  background: var(--entry-preview, radial-gradient(ellipse at 47% 44%, #4a3644, #22202b 42%, #10131b 78%)) center / cover;
+  background: var(--black);
 }
 
 html[data-entry-route] #root:empty::before,

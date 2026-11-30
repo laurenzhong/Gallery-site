@@ -42,6 +42,8 @@ export function loadedLightboxImages(src: string, loaded: string[]) {
   return candidates.sort((a, b) => a.width - b.width || b.quality - a.quality);
 }
 
+export type CoverMirror = { src: string; srcset: string; fallback: string };
+
 export const homeHeroImage = {
   widths: [480, 640, 800, 960, 1200, 1440, 1920, 2400, 2800],
   fallbackWidth: 2400,
@@ -55,7 +57,3 @@ export const balconyHeroImage = {
   quality: 82,
   sizes: "100vw",
 };
-
-export function entryCoverPreview(src: string, cover?: { src: string; lqip: string }) {
-  return cover?.src === src.split("?")[0] ? cover.lqip : undefined;
-}

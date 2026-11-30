@@ -3,14 +3,16 @@ import type { PointerEvent as ReactPointerEvent } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { Photo } from "../data/photos";
 import type { PhotoMeta, PhotoStory } from "../data/stories";
-import { balconyHeroImage, entryCoverPreview, imageSrcSet, sizedImageUrl } from "../lib/imageUrl";
+import { balconyHeroImage, type CoverMirror, imageSrcSet, sizedImageUrl } from "../lib/imageUrl";
 import { chaptersFromLegacyBalcony, type BalconyGallery, type PhotobalconyLayout, type PhotobalconyPeriod } from "../lib/photobalconyLayout";
 import { photoPath } from "../lib/routes";
-import { GalleryThumbnail, GalleryThumbnailsPaused } from "./GalleryThumbnail";
+import { GalleryThumbnail, GalleryThumbnailLookAhead, GalleryThumbnailsPaused } from "./GalleryThumbnail";
 import { AdvancedPhotoLightbox } from "./AdvancedPhotoLightbox";
 
 type BalconyViewProps = {
   storyCoverIds?: string[];
+  coverMirror?: CoverMirror;
+  serverDocument?: boolean;
   photos: Photo[];
   layout?: PhotobalconyLayout;
   photoMeta?: Record<string, PhotoMeta>;
@@ -80,34 +82,20 @@ function PhotoButton({
   );
 }
 
-function BalconyHero({ photo }: { photo: Photo }) {
-  const [ready, setReady] = useState(false);
-  const smallSrc = sizedImageUrl(photo.src, 96, 55);
-  const preview = entryCoverPreview(photo.src, window.__galleryEntryCover) ?? (smallSrc === photo.src ? photo.mapSrc ?? photo.previewSrc : smallSrc);
-  const showPreview = !ready && !!preview && preview !== photo.src;
-
+function BalconyHero({ photo, mirror }: { photo: Photo; mirror?: CoverMirror }) {
+  const [mirrorFailed, setMirrorFailed] = useState(false);
+  const useMirror = !mirrorFailed && mirror?.src === photo.src;
   return (
     <div className="balcony-hero">
-      {showPreview && <img className="balcony-hero-preview" src={preview} alt="" fetchPriority="high" />}
-      <img
-        className="balcony-hero-detail"
-        style={{ opacity: showPreview ? 0 : 1 }}
-        src={sizedImageUrl(photo.src, balconyHeroImage.fallbackWidth, balconyHeroImage.quality)}
-        srcSet={imageSrcSet(photo.src, balconyHeroImage.widths, balconyHeroImage.quality)}
-        sizes={balconyHeroImage.sizes}
-        alt={photo.altText || `${photo.category} ${photo.title}`}
-        width={photo.width}
-        height={photo.height}
-        loading="eager"
-        fetchPriority="high"
-        decoding="async"
-        onLoad={(event) => {
-          const image = event.currentTarget;
-          void image.decode().then(() => setReady(true), () => {
-            if (image.complete && image.naturalWidth > 0) setReady(true);
-          });
-        }}
-      />
+      <picture>
+        {useMirror && <source type="image/webp" srcSet={mirror.srcset} sizes={balconyHeroImage.sizes} />}
+        <img className="balcony-hero-detail"
+          src={sizedImageUrl(photo.src, balconyHeroImage.fallbackWidth, balconyHeroImage.quality)}
+          srcSet={imageSrcSet(photo.src, balconyHeroImage.widths, balconyHeroImage.quality)}
+          sizes={balconyHeroImage.sizes} alt={photo.altText || photo.title}
+          width={photo.width} height={photo.height} loading="eager" fetchPriority="high"
+          onError={useMirror ? () => setMirrorFailed(true) : undefined} />
+      </picture>
     </div>
   );
 }
@@ -230,7 +218,7 @@ function BalconyCarousel({ title, photos, onOpen }: BalconyCarouselProps) {
   );
 }
 
-export function BalconyView({ photos, layout, photoMeta, photoStories, storyCoverIds }: BalconyViewProps) {
+export function BalconyView({ photos, layout, photoMeta, photoStories, storyCoverIds, coverMirror, serverDocument }: BalconyViewProps) {
   const [lightboxState, setLightboxState] = useState<{ photos: Photo[]; index: number } | null>(null);
   const pageRef = useRef<HTMLElement>(null);
   const openingPreview = useRef<{ photoId: string; src: string } | undefined>(undefined);
@@ -301,26 +289,28 @@ export function BalconyView({ photos, layout, photoMeta, photoStories, storyCove
 
   return (
     <article ref={pageRef} className="balcony-page" aria-labelledby="balcony-title">
-      {content.hero && <BalconyHero key={content.hero.src} photo={content.hero} />}
+      {content.hero && <BalconyHero key={content.hero.src} photo={content.hero} mirror={coverMirror} />}
 
       <header className="balcony-intro">
         <h1 id="balcony-title">{layout?.title?.trim() || DEFAULT_BALCONY_TITLE}</h1>
         {layout?.subtitle?.trim() ? <p>{layout.subtitle}</p> : null}
       </header>
 
-      <GalleryThumbnailsPaused value={Boolean(lightboxState)}>
-        {content.chapters.map((chapter) => (
-          <section className="balcony-chapter" key={chapter.id} aria-labelledby={`balcony-${chapter.id}`}>
-            <header className="balcony-month-title">
-              <h2 id={`balcony-${chapter.id}`}>{chapter.title}</h2>
-            </header>
-            {chapter.galleries.map((gallery) => (
-              <div className="balcony-gallery" key={gallery.id}>
-                <BalconyPhotoGroup title={chapter.title} photos={gallery.photos} presentation={gallery.presentation} onOpen={(photo, trigger) => openPhoto(photo, gallery.photos, trigger)} />
-              </div>
-            ))}
-          </section>
-        ))}
+      <GalleryThumbnailsPaused value={serverDocument ? undefined : Boolean(lightboxState)}>
+        <GalleryThumbnailLookAhead value={true}>
+          {content.chapters.map((chapter) => (
+            <section className="balcony-chapter" key={chapter.id} aria-labelledby={`balcony-${chapter.id}`}>
+              <header className="balcony-month-title">
+                <h2 id={`balcony-${chapter.id}`}>{chapter.title}</h2>
+              </header>
+              {chapter.galleries.map((gallery) => (
+                <div className="balcony-gallery" key={gallery.id}>
+                  <BalconyPhotoGroup title={chapter.title} photos={gallery.photos} presentation={gallery.presentation} onOpen={(photo, trigger) => openPhoto(photo, gallery.photos, trigger)} />
+                </div>
+              ))}
+            </section>
+          ))}
+        </GalleryThumbnailLookAhead>
       </GalleryThumbnailsPaused>
 
       <AdvancedPhotoLightbox
@@ -369,7 +359,9 @@ export function BalconyPhotoGroup({ photos, presentation, title, onOpen }: Pick<
     return (
       <div className="balcony-portrait-row" role="group" aria-label={`${title} portrait photos`}>
         {photos.map((photo) => (
-          <PhotoButton key={photo.id} photo={photo} className="balcony-portrait-photo" onOpen={onOpen} />
+          <PhotoButton key={photo.id} photo={photo} className="balcony-portrait-photo"
+            srcSet={imageSrcSet(photo.src, [320, 400, 480, 640, 800, 960, 1200])}
+            sizes="auto, (max-width: 640px) max(245px, 78vw), (max-width: 1000px) max(230px, calc(25vw - 9px)), max(260px, calc(25vw - 9px))" onOpen={onOpen} />
         ))}
       </div>
     );
