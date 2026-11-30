@@ -1,4 +1,4 @@
-import { cmsPublishedPagesQuery, sanityApiVersion, sanityReadQueryUrl, type CmsPageContent } from "./cmsQueries";
+import { cmsPublishedPagesQuery, sanityApiVersion, galleryReadQueryUrl, type CmsPageContent } from "./cmsQueries";
 
 const projectId = import.meta.env.VITE_SANITY_PROJECT_ID;
 const dataset = import.meta.env.VITE_SANITY_DATASET ?? "production";
@@ -12,7 +12,7 @@ export async function fetchCms<T>(query: string): Promise<T> {
 
   const url = import.meta.env.DEV
     ? new URL(`/sanity/v${sanityApiVersion}/data/query/${dataset}`, window.location.origin)
-    : new URL(sanityReadQueryUrl(projectId, dataset, query));
+    : new URL(galleryReadQueryUrl(projectId, dataset, query), window.location.origin);
   url.searchParams.set("perspective", "published");
   url.searchParams.set("query", query);
   const post = url.href.length > (import.meta.env.DEV ? 7500 : 11264);
@@ -46,7 +46,7 @@ export async function fetchPreloadedCms<T>(query: string): Promise<T> {
   }
 
   // Match the URL and request mode used by the homepage's fetch preloads.
-  const response = await window.fetch(sanityReadQueryUrl(projectId, dataset, query));
+  const response = await window.fetch(galleryReadQueryUrl(projectId, dataset, query));
   if (!response.ok) throw new Error(`Sanity request failed (${response.status})`);
   const { result } = (await response.json()) as { result: T };
   return result;

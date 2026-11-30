@@ -50,7 +50,7 @@ function LightboxPhoto({ photo, active, preview, frame, onReady }: {
     ? Math.min(frame.width, frame.height * photo.width / photo.height)
     : frame.width;
   const reusable = useMemo(
-    () => loadedLightboxImages(photo.src, preview ? [...frame.loaded, preview] : frame.loaded),
+    () => loadedLightboxImages(photo.src, preview ? [...frame.loaded, preview] : frame.loaded, window.location.origin),
     [photo.src, preview, frame.loaded],
   );
   const [reuseFailed, setReuseFailed] = useState(false);

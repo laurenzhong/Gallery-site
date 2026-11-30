@@ -6,9 +6,9 @@ import { build as bundleScript } from 'esbuild'
 import { buildBalconyImages } from './scripts/build-balcony-images.ts'
 import archiveSnapshot from "./src/data/yearArchive.json" with { type: "json" }
 import { Agent } from 'node:https'
-import { balconyHeroImage, homeHeroImage, sizedImageUrl } from './src/lib/imageUrl.ts'
+import { balconyHeroImage, homeHeroImage, galleryAssetBase, galleryMediaBase, sanityRenditionUrl } from './src/lib/imageUrl.ts'
 import { bundledAboutPortrait } from './src/lib/aboutPortrait.ts'
-import { aboutContentCacheKey, cmsAboutQuery, cmsHomeEntryQuery, cmsJournalQuery, cmsCatalogQuery, cmsPublishedPagesQuery, cmsPhotosQuery, cmsSiteSettingsQuery, sanityReadQueryUrl } from './src/lib/cmsQueries.ts'
+import { aboutContentCacheKey, cmsAboutQuery, cmsHomeEntryQuery, cmsJournalQuery, cmsCatalogQuery, cmsPublishedPagesQuery, cmsPhotosQuery, cmsSiteSettingsQuery, galleryReadQueryUrl, sanityReadQueryUrl } from './src/lib/cmsQueries.ts'
 
 // Match the public /privacy URL used by Vercel when running Vite locally.
 const privacyEntry: Connect.NextHandleFunction = (req, _res, next) => {
@@ -140,7 +140,7 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
         if (!hero?.src?.startsWith(assetBase) || !(hero.width > 0)) return
         const widths = [...new Set(spec.widths.map(width => Math.min(width, hero.width)))]
         const download = async (width: number, retry = false) => {
-          const url = new URL(sizedImageUrl(hero.src, width, spec.quality))
+          const url = new URL(sanityRenditionUrl(hero.src, width, spec.quality))
           // Sanity negotiates AVIF via Accept. Explicit fm=webp also works for older clients.
           if (format === 'webp') {
             url.searchParams.delete('auto')
@@ -194,9 +194,9 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
         + 'main:has(>.hero) .page-title-band h1{font-family:PhotographyTitle,"Playfair Display",Georgia,serif}'
         + 'body:has(main>.hero) .brand-word{font-family:GalleryWordmark,"Playfair Display",Georgia,serif}'
         + 'body:has(main>.hero) .brand-word em{font-family:GallerySuffix,Poppins,Arial,sans-serif}'
-      const suffix = (width: number) => new URL(sizedImageUrl('https://cdn.sanity.io/', width, homeHeroImage.quality)).search
+      const suffix = (width: number) => new URL(sanityRenditionUrl('https://cdn.sanity.io/', width, homeHeroImage.quality)).search
       this.emitFile({ type: 'asset', fileName: 'photography-entry.json', source: JSON.stringify({
-        queryUrl, assetBase, mirror,
+        queryUrl, assetBase, mediaBase: assetBase === galleryAssetBase ? galleryMediaBase : assetBase, mirror,
         fallback: suffix(homeHeroImage.fallbackWidth),
         candidates: homeHeroImage.widths.map(width => suffix(width) + ' ' + width + 'w'),
         fonts,
@@ -205,24 +205,23 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
     apply: 'build',
     transformIndexHtml(_html, context) {
       if (!projectId || context.path !== '/index.html') return
-      const aboutUrl = JSON.stringify(sanityReadQueryUrl(projectId, dataset, cmsAboutQuery))
-      const photoCatalogUrl = JSON.stringify(sanityReadQueryUrl(projectId, dataset, cmsPhotosQuery))
-      const settingsUrl = JSON.stringify(sanityReadQueryUrl(projectId, dataset, cmsSiteSettingsQuery))
-      const pageContentUrl = JSON.stringify(sanityReadQueryUrl(projectId, dataset, cmsPublishedPagesQuery))
+      const aboutUrl = JSON.stringify(galleryReadQueryUrl(projectId, dataset, cmsAboutQuery))
+      const photoCatalogUrl = JSON.stringify(galleryReadQueryUrl(projectId, dataset, cmsPhotosQuery))
+      const settingsUrl = JSON.stringify(galleryReadQueryUrl(projectId, dataset, cmsSiteSettingsQuery))
+      const pageContentUrl = JSON.stringify(galleryReadQueryUrl(projectId, dataset, cmsPublishedPagesQuery))
       const usePageContent = pageContentMode !== 'stable'
-      const homeUrl = JSON.stringify(sanityReadQueryUrl(projectId, dataset, cmsHomeEntryQuery(usePageContent)))
+      const homeUrl = JSON.stringify(galleryReadQueryUrl(projectId, dataset, cmsHomeEntryQuery(usePageContent)))
       // The CMS supplies a canonical asset URL. Generate its rendition suffixes
       // with the same encoder used by the React image.
       const renditions = (spec: typeof homeHeroImage) => {
-        const suffix = (width: number) => new URL(sizedImageUrl('https://cdn.sanity.io/', width, spec.quality)).search
+        const suffix = (width: number) => new URL(sanityRenditionUrl('https://cdn.sanity.io/', width, spec.quality)).search
         return JSON.stringify({ sizes: spec.sizes, fallback: suffix(spec.fallbackWidth),
           candidates: spec.widths.map(width => suffix(width) + ' ' + width + 'w') })
       }
-      const mapUrl = JSON.stringify(sanityReadQueryUrl(projectId, dataset, cmsCatalogQuery("map", usePageContent)))
-      const archiveUrl = JSON.stringify(sanityReadQueryUrl(projectId, dataset, cmsCatalogQuery("archive", usePageContent)))
-      const journalUrl = JSON.stringify(sanityReadQueryUrl(projectId, dataset, cmsJournalQuery(usePageContent)))
+      const mapUrl = JSON.stringify(galleryReadQueryUrl(projectId, dataset, cmsCatalogQuery("map", usePageContent)))
+      const archiveUrl = JSON.stringify(galleryReadQueryUrl(projectId, dataset, cmsCatalogQuery("archive", usePageContent)))
+      const journalUrl = JSON.stringify(galleryReadQueryUrl(projectId, dataset, cmsJournalQuery(usePageContent)))
       return [
-        { tag: 'link', attrs: { rel: 'preconnect', href: 'https://cdn.sanity.io' }, injectTo: 'head-prepend' },
         {
           tag: 'script',
           attrs: { id: 'gallery-cms-preload' },
@@ -275,13 +274,14 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
           if (isHome || isBalcony) document.documentElement.dataset.entryRoute = isHome ? 'home' : 'balcony';
           const showCover = (hero, images) => {
             if (!hero?.src?.startsWith('https://cdn.sanity.io/images/')) return;
+            const src = hero.src.replace(${JSON.stringify(galleryAssetBase)}, ${JSON.stringify(galleryMediaBase)});
             const link = document.createElement('link');
             link.rel = 'preload';
             link.as = 'image';
             link.fetchPriority = 'high';
             link.imageSizes = images.sizes;
-            link.imageSrcset = images.candidates.map(candidate => hero.src + candidate).join(', ');
-            link.href = hero.src + images.fallback;
+            link.imageSrcset = images.candidates.map(candidate => src + candidate).join(', ');
+            link.href = src + images.fallback;
             document.head.append(link);
           };
           if (isHome && readPages === ${usePageContent}) {
@@ -372,12 +372,26 @@ export default defineConfig(({ mode, isSsrBuild }) => {
       },
       dropWoffFallback(),
       fontPreloadPlugin(),
-      routeAssetPreloadPlugin(env.VITE_SANITY_PROJECT_ID && sanityReadQueryUrl(env.VITE_SANITY_PROJECT_ID,
+      routeAssetPreloadPlugin(env.VITE_SANITY_PROJECT_ID && galleryReadQueryUrl(env.VITE_SANITY_PROJECT_ID,
         env.VITE_SANITY_DATASET ?? 'production', cmsCatalogQuery('map', env.VITE_PAGE_CONTENT_MODE !== 'stable'))),
       cmsPreloadPlugin(env.VITE_SANITY_PROJECT_ID, env.VITE_SANITY_DATASET ?? 'production', env.VITE_PAGE_CONTENT_MODE),
     ],
     server: {
       proxy: {
+        "^/gallery-media/[a-fA-F0-9]+-[0-9]+x[0-9]+\\.[a-zA-Z0-9]+(?:\\?|$)": {
+          target: "https://cdn.sanity.io", changeOrigin: true,
+          configure: proxy => proxy.on("proxyReq", req => {
+            for (const key of ["authorization", "cookie", "origin"]) req.removeHeader(key)
+          }),
+          rewrite: path => path.replace("/gallery-media/", "/images/zj2ik922/production/"),
+        },
+        "^/gallery-data/v2025-02-19/data/query/production(?:\\?|$)": {
+          target: "https://zj2ik922.apicdn.sanity.io", changeOrigin: true,
+          configure: proxy => proxy.on("proxyReq", req => {
+            for (const key of ["authorization", "cookie", "origin"]) req.removeHeader(key)
+          }),
+          rewrite: path => path.replace("/gallery-data", ""),
+        },
         "/sanity": {
           target: `https://${sanityProjectId}.api.sanity.io`,
           agent: cmsProxy ? new Agent({ proxyEnv: { HTTPS_PROXY: cmsProxy }, keepAlive: true }) : undefined,

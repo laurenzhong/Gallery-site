@@ -14,8 +14,9 @@ function withCover(html, config, entry) {
   const initial = JSON.stringify({ ...entry, mirror }).replace(/</g, "\\u003c");
   let head = `<script>window.__photographyEntry=${initial}</script>`;
   if (hero?.src?.startsWith(config.assetBase) && hero.width > 0 && hero.height > 0) {
-    const src = escapeHtml(hero.src + config.fallback);
-    const srcset = escapeHtml(config.candidates.map(candidate => hero.src + candidate).join(", "));
+    const photoUrl = (config.mediaBase ?? config.assetBase) + hero.src.slice(config.assetBase.length);
+    const src = escapeHtml(photoUrl + config.fallback);
+    const srcset = escapeHtml(config.candidates.map(candidate => photoUrl + candidate).join(", "));
     const responsive = `srcset="${srcset}" sizes="100vw"`;
     const preload = mirror ? `type="image/webp" href="${mirror.fallback}" imagesrcset="${mirror.srcset}"` : `href="${src}" imagesrcset="${srcset}"`;
     head = `<link rel="preload" as="image" fetchpriority="high" ${preload} imagesizes="100vw">` + head;

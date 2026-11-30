@@ -1,3 +1,4 @@
+import { galleryImageUrl } from "../lib/imageUrl";
 import type { Photo } from "../data/photos";
 
 export type FeatureCard = {
@@ -24,7 +25,7 @@ export function FeatureCards({ cards, onOpen, onNavigate }: FeatureCardsProps) {
           aria-label={`Open ${title}`}
         >
           <img
-            src={photo.src}
+            src={galleryImageUrl(photo.src)}
             alt={`${title} ${photo.title}`}
             loading="eager"
             decoding="async"

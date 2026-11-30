@@ -8,6 +8,27 @@
   },
   "routes": [
     {
+      "src": "/gallery-media/([a-fA-F0-9]+-[0-9]+x[0-9]+\\.[a-zA-Z0-9]+)",
+      "methods": ["GET", "HEAD"],
+      "headers": { "Content-Security-Policy": "sandbox; default-src 'none'", "X-Content-Type-Options": "nosniff" },
+      "transforms": [
+        {"type":"request.headers","op":"delete","target":{"key":"cookie"}},
+        {"type":"request.headers","op":"delete","target":{"key":"authorization"}},
+        {"type":"request.headers","op":"delete","target":{"key":"origin"}}
+      ],
+      "dest": "https://cdn.sanity.io/images/zj2ik922/production/$1"
+    },
+    {
+      "src": "/gallery-data/v2025-02-19/data/query/production",
+      "methods": ["GET", "HEAD", "POST"],
+      "transforms": [
+        {"type":"request.headers","op":"delete","target":{"key":"cookie"}},
+        {"type":"request.headers","op":"delete","target":{"key":"authorization"}},
+        {"type":"request.headers","op":"delete","target":{"key":"origin"}}
+      ],
+      "dest": "https://zj2ik922.apicdn.sanity.io/v2025-02-19/data/query/production"
+    },
+    {
       "src": "/photobalcony/?",
       "methods": [
         "GET",
@@ -123,7 +144,7 @@
       "dest": "/index.html"
     },
     {
-      "src": "/((?!api/|assets/|hero/|footer/|photo-pages/|studio/|icons.svg|brand-mark.svg|favicon.svg|minimax-logo.png|archive-image.avif).*)",
+      "src": "/((?!gallery-media/|gallery-data/|api/|assets/|hero/|footer/|photo-pages/|studio/|icons.svg|brand-mark.svg|favicon.svg|minimax-logo.png|archive-image.avif).*)",
       "dest": "/index.html"
     }
   ]

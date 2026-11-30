@@ -445,6 +445,13 @@ export function sanityReadQueryUrl(projectId: string, dataset: string, query: st
   return url.href;
 }
 
+export function galleryReadQueryUrl(projectId: string, dataset: string, query: string) {
+  const upstream = new URL(sanityReadQueryUrl(projectId, dataset, query));
+  return projectId === "zj2ik922" && dataset === "production"
+    ? "/gallery-data" + upstream.pathname + upstream.search
+    : upstream.href;
+}
+
 export const cmsHomepageLayoutQuery = `*[_type == "homepageLayout"][0] {
   featureCards[]{
     title,

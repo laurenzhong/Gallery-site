@@ -1,4 +1,15 @@
+export const galleryAssetBase = "https://cdn.sanity.io/images/zj2ik922/production/";
+export const galleryMediaBase = "/gallery-media/";
+
+export function galleryImageUrl(src: string) {
+  return src.startsWith(galleryAssetBase) ? galleryMediaBase + src.slice(galleryAssetBase.length) : src;
+}
+
 export function sizedImageUrl(src: string, width: number, quality = 82) {
+  return galleryImageUrl(sanityRenditionUrl(src, width, quality));
+}
+
+export function sanityRenditionUrl(src: string, width: number, quality = 82) {
   if (!src.includes("cdn.sanity.io")) {
     return src;
   }
@@ -22,22 +33,23 @@ export function imageSrcSet(src: string, widths: number[], quality = 82) {
 
 // A lightbox may reuse only an already loaded rendition with the same image
 // transforms. Keep its original URL so the browser can reuse the resource.
-export function loadedLightboxImages(src: string, loaded: string[]) {
+export function loadedLightboxImages(src: string, loaded: string[], origin: string) {
   const asset = src.split("?")[0];
   if (!asset.startsWith("https://cdn.sanity.io/images/")) return [];
 
+  const publicAsset = new URL(galleryImageUrl(asset), origin).href;
   const candidates: { src: string; width: number; quality: number }[] = [];
   for (const candidate of new Set(loaded)) {
-    if (!candidate.startsWith(asset + "?")) continue;
+    if (!candidate.startsWith(publicAsset + "?") && !candidate.startsWith(asset + "?")) continue;
     const url = new URL(candidate);
     const width = Number(url.searchParams.get("w"));
     const quality = Number(url.searchParams.get("q"));
     if (!Number.isInteger(width) || width <= 0 || !Number.isInteger(quality) || quality < 82 || quality > 100) continue;
 
-    const expected = new URL(sizedImageUrl(src, width, quality));
+    const expected = new URL(sanityRenditionUrl(src, width, quality));
     url.searchParams.sort();
     expected.searchParams.sort();
-    if (url.href === expected.href) candidates.push({ src: candidate, width, quality });
+    if (url.search === expected.search && !url.hash) candidates.push({ src: candidate, width, quality });
   }
   return candidates.sort((a, b) => a.width - b.width || b.quality - a.quality);
 }

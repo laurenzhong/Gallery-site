@@ -1,3 +1,4 @@
+import { galleryImageUrl } from "../lib/imageUrl";
 import type { Photo } from "../data/photos";
 
 type SectionGridProps = {
@@ -24,7 +25,7 @@ export function SectionGrid({ photos, columns = 4, onOpen }: SectionGridProps) {
           aria-label={`Open ${photo.title}`}
         >
           <img
-            src={photo.src}
+            src={galleryImageUrl(photo.src)}
             alt={`${photo.category} ${photo.title}`}
             width={photo.width}
             height={photo.height}

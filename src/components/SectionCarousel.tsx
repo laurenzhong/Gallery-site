@@ -1,3 +1,4 @@
+import { galleryImageUrl } from "../lib/imageUrl";
 import { useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { Photo } from "../data/photos";
@@ -34,7 +35,7 @@ export function SectionCarousel({ photos, onOpen }: SectionCarouselProps) {
         aria-label={`Open ${active.title}`}
       >
         <img
-          src={active.src}
+          src={galleryImageUrl(active.src)}
           alt={`${active.category} ${active.title}`}
           width={active.width}
           height={active.height}
