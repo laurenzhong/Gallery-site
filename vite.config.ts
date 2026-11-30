@@ -91,7 +91,7 @@ function routeAssetPreloadPlugin(): Plugin {
         return files
       }
       const shell = assetsFor(chunks.find(chunk => chunk.isEntry && chunk.facadeModuleId?.endsWith('/index.html')))
-      const routes = Object.fromEntries([['/map', 'MapHubDemo'], ['/map/route', 'TrailRouteExperiment'], ['/archive', 'YearArchiveExperiment'], ['/photobalcony', 'BalconyView']].map(([path, name]) => {
+      const routes = Object.fromEntries([['/journal', 'Journal'], ['/map', 'MapHubDemo'], ['/map/route', 'TrailRouteExperiment'], ['/archive', 'YearArchiveExperiment'], ['/photobalcony', 'BalconyView']].map(([path, name]) => {
         const assets = assetsFor(chunks.find(chunk => chunk.facadeModuleId?.endsWith(`/${name}.tsx`)))
         return [path, [...assets].filter(file => !shell.has(file))]
       }))
@@ -238,6 +238,12 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
             }
           } catch { /* Private browsing can disable storage. */ }
         } else if (path === '/map' || path === '/map/route') {
+          if (path === '/map') {
+            const tiles = document.createElement('link');
+            tiles.rel = 'preconnect';
+            tiles.href = 'https://tile.openstreetmap.de';
+            document.head.append(tiles);
+          }
           if (readPages === ${usePageContent}) preload(${mapUrl});
         } else if (path === '/archive') {
           if (readPages === ${usePageContent}) preload(${archiveUrl}, 'high');

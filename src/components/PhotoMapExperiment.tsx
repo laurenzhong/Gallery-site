@@ -87,6 +87,7 @@ export function PhotoMapCanvas({ photos, onOpen, compact = false, atlas = false,
 }) {
   const mapElement = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<LeafletMap | null>(null);
+  const enableDetailTiles = useRef<(() => void) | null>(null);
   const markerLayerRef = useRef<L.MarkerClusterGroup | null>(null);
   const routeLayerRef = useRef<L.LayerGroup | null>(null);
   const userLocationLayerRef = useRef<L.LayerGroup | null>(null);
@@ -188,8 +189,6 @@ export function PhotoMapCanvas({ photos, onOpen, compact = false, atlas = false,
       zoomSnap: 0.5,
       maxBoundsViscosity: 0.75,
     });
-
-    addMapBasemap(map, { interactiveAtlas: atlas });
 
     mapRef.current = map;
     function clusterCover(cluster: L.MarkerCluster) {
@@ -294,6 +293,24 @@ export function PhotoMapCanvas({ photos, onOpen, compact = false, atlas = false,
     map.fitBounds(selectedRoute?.bounds ?? visibleBounds, { padding: [40, 40], maxZoom: selectedRoute ? 14 : 11, animate: false });
     if (atlas && showRoutesOnly) map.setMaxBounds(interactionBounds);
   }, [atlas, hasLocatedPhotos, interactionBounds, publishedDataStatus, routes.length, selectedRoute, showRoutesOnly, visibleBounds]);
+
+  // Prefetching street tiles at a provisional zoom competes with the published
+  // photo catalogue. The overview remains usable while that catalogue arrives.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const enable = addMapBasemap(map, { interactiveAtlas: atlas, deferDetail: atlas });
+    enableDetailTiles.current = enable;
+    map.on("dragend zoomend", enable);
+    return () => {
+      map.off("dragend zoomend", enable);
+      enableDetailTiles.current = null;
+    };
+  }, [atlas]);
+
+  useEffect(() => {
+    if (publishedDataStatus !== "loading" || (showRoutesOnly && routes.length)) enableDetailTiles.current?.();
+  }, [atlas, publishedDataStatus, showRoutesOnly, routes.length]);
 
   useEffect(() => {
     const map = mapRef.current;

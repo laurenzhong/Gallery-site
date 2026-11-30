@@ -294,10 +294,13 @@ main {
   margin-top: calc(var(--header-h) * -1);
 }
 
-main:has(> .journal-page) {
+main.journal-main,
+main.atlas-main {
   margin-top: 0;
 }
 
+.atlas-main > .map-hub-demo { margin-top: 0; }
+.journal-main:has(.journal-loading) + .site-footer,
 main:has(> .site-route-loading, > .balcony-hero[role="status"]) + .site-footer {
   display: none;
 }
@@ -3104,11 +3107,6 @@ html[data-entry-route="balcony"] #root:empty::before {
   width: 100%;
   height: 100%;
   object-fit: cover;
-}
-
-.story-entry-photo-detail {
-  position: absolute;
-  inset: 0;
 }
 
 .story-entry-body {

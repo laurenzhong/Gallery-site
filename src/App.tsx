@@ -428,14 +428,14 @@ function App({ initialArchive, initialBalcony }: { initialArchive?: InitialArchi
 
       {!isAboutPage && !isStudioPreview && <CmsSourceBadge content={content} />}
 
-      <main className={isPhotographyPage && isPhotographyGalleryLoading ? "photography-loading" : undefined}>
+      <main className={isJournalPage ? "journal-main" : isMapPage ? "atlas-main" : isPhotographyPage && isPhotographyGalleryLoading ? "photography-loading" : undefined}>
         {draftPageKey && draftPage === undefined && <p className="page-draft-status" role="status">正在连接 Studio 草稿预览…</p>}
         {draftPageKey && draftPage === null && <p className="page-draft-status" role="status">尚未保存页面草稿。下方显示当前页面。</p>}
         {draftPageKey && !!adaptedDraft?.warnings.length && (
           <ul className="page-draft-status" aria-label="草稿内容提示">{adaptedDraft.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul>
         )}
         {activePageContent?.modulesPosition === "before" && supplementalModules}
-        <Suspense fallback={isBalconyPage ? balconyEntry : isArchivePage ? archiveEntry : isJournalPage ? <div className="journal-loading" role="status"><span className="sr-only">Loading stories…</span></div> : <p className="site-route-loading" role="status">Loading…</p>}>
+        <Suspense fallback={isBalconyPage ? balconyEntry : isArchivePage ? archiveEntry : isJournalPage ? <article className="story-page journal-page"><div className="journal-loading" role="status"><span className="sr-only">Loading stories…</span></div></article> : <p className="site-route-loading" role="status">Loading…</p>}>
           {studioPreview && !studioPreview.documents ? (
             <p className="site-route-loading" role={studioPreview.error ? "alert" : "status"}>
               {studioPreview.error ?? "正在读取 CMS 预览…"}

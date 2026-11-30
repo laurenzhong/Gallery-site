@@ -3,10 +3,11 @@ import { atlasTileSources, mapTileSources } from "./mapTileSources";
 
 // Shared by the public maps and Studio. A stalled tile request may never emit
 // tileerror, so also bound the wait before switching the entire basemap.
-export function addMapBasemap(map: L.Map, { interactiveAtlas = false } = {}) {
+export function addMapBasemap(map: L.Map, { interactiveAtlas = false, deferDetail = false } = {}) {
   const sources = interactiveAtlas ? atlasTileSources : mapTileSources;
   const tileTimeout = interactiveAtlas ? 5500 : 10000;
   const pendingTiles = new Map<HTMLElement, number>();
+  let detailEnabled = !interactiveAtlas || !deferDetail;
   let sourceIndex = 0;
   let layer: L.TileLayer;
   let overview: L.TileLayer | undefined;
@@ -39,6 +40,12 @@ export function addMapBasemap(map: L.Map, { interactiveAtlas = false } = {}) {
     }, 0);
   }
 
+  function enableDetail() {
+    if (detailEnabled) return;
+    detailEnabled = true;
+    layer.addTo(map);
+  }
+
   function addSource() {
     const source = sources[sourceIndex];
     layer = L.tileLayer(source.url, {
@@ -62,12 +69,12 @@ export function addMapBasemap(map: L.Map, { interactiveAtlas = false } = {}) {
       layer.on("tileunload", (event: L.TileEvent) => clearTile(event.tile));
       layer.on("tileerror", scheduleFallback);
     }
-    layer.addTo(map);
     if (interactiveAtlas) {
       // One overview tile covers 4 × 4 detail tiles. Its already-drawn geography
       // stays under newly exposed streets while their full-resolution tiles arrive.
       overview = L.tileLayer(source.url, {
         className: "atlas-context-layer",
+        attribution: source.attribution,
         tileSize: 1024,
         zoomOffset: -2,
         minZoom: 2,
@@ -79,9 +86,13 @@ export function addMapBasemap(map: L.Map, { interactiveAtlas = false } = {}) {
         updateWhenZooming: false,
         referrerPolicy: "strict-origin-when-cross-origin",
       }).addTo(map);
+      if (!detailEnabled) overview.once("tileerror", enableDetail);
     }
+    if (detailEnabled) layer.addTo(map);
   }
 
   map.once("unload", clearPending);
   addSource();
+
+  return enableDetail;
 }

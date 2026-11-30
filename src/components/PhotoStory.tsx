@@ -1,4 +1,3 @@
-import { useState } from "react";
 import type { Photo } from "../data/photos";
 import {
   aboutData as staticAboutData,
@@ -61,44 +60,6 @@ function MetaCard({ photo, meta }: { photo: Photo; meta: PhotoMeta }) {
   );
 }
 
-function LeadStoryPhoto({ preview, src, alt }: { preview: string; src: string; alt: string }) {
-  const [stage, setStage] = useState<"preview" | "preview-ready" | "preview-failed" | "detail-ready">("preview");
-  const detailReady = stage === "detail-ready";
-
-  return (
-    <>
-      {(stage === "preview" || stage === "preview-ready") && (
-        <img
-          src={preview}
-          alt={alt}
-          fetchPriority="high"
-          decoding="async"
-          onLoad={() => setStage("preview-ready")}
-          onError={() => setStage("preview-failed")}
-        />
-      )}
-      {stage !== "preview" && (
-        <img
-          className="story-entry-photo-detail"
-          src={src}
-          alt={alt}
-          style={{ visibility: detailReady || stage === "preview-failed" ? "visible" : "hidden" }}
-          fetchPriority="high"
-          decoding="async"
-          onLoad={async ({ currentTarget: image }) => {
-            try {
-              await image.decode();
-            } catch {
-              if (!image.naturalWidth) return;
-            }
-            setStage("detail-ready");
-          }}
-        />
-      )}
-    </>
-  );
-}
-
 function StoryEntry({
   photo,
   story,
@@ -111,16 +72,16 @@ function StoryEntry({
   priority: boolean;
 }) {
   const alt = photo.altText || `${photo.category} ${photo.title}`;
-  const preview = priority && photo.width > 360 ? sizedImageUrl(photo.src, 360, 75) : photo.src;
   return (
     <article className={`story-entry story-entry--${align}`}>
       <div className="story-entry-photo">
-        {preview !== photo.src ? (
-          <LeadStoryPhoto key={photo.src} preview={preview} src={photo.src} alt={alt} />
-        ) : (
-          <img src={photo.src} alt={alt} loading={priority ? "eager" : "lazy"}
-            fetchPriority={priority ? "high" : undefined} decoding="async" />
-        )}
+        <img
+          src={priority ? sizedImageUrl(photo.src, 960, 85) : photo.src}
+          srcSet={priority ? imageSrcSet(photo.src, [360, 600, 800, 960, 1280, 1600, 2000], 85) : undefined}
+          sizes={priority ? "(max-width: 640px) calc(100vw - 32px), (max-width: 1000px) 92vw, (max-width: 1320px) 46vw, 610px" : undefined}
+          width={photo.width} height={photo.height} alt={alt} loading={priority ? "eager" : "lazy"}
+          fetchPriority={priority ? "high" : undefined} decoding="async"
+        />
       </div>
       <div className="story-entry-body">
         <p className="story-entry-kicker">{photo.category} · {photo.filename}</p>
