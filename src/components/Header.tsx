@@ -7,7 +7,11 @@ export function Header({
   pageTitle,
   pageTitleClassName = "site-header-title",
   scrollWithPage,
+  nativeMenu = false,
+  initialMenuOpen = false,
 }: {
+  nativeMenu?: boolean;
+  initialMenuOpen?: boolean;
   currentSection?: ContentPageKey;
   pageTitle?: ReactNode;
   pageTitleClassName?: string;
@@ -15,7 +19,7 @@ export function Header({
 }) {
   const headerRef = useRef<HTMLElement>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(initialMenuOpen);
   const [scrolled, setScrolled] = useState(false);
   const scrollClass = scrollWithPage === "always" ? " site-header--scroll-with-page"
     : scrollWithPage === "mobile" ? " site-header--scroll-with-page-mobile" : "";
@@ -56,6 +60,12 @@ export function Header({
     return () => window.removeEventListener("scroll", updateScrolled);
   }, []);
 
+  const links = siteNavLinks.map((item) => (
+    <a key={item.label} href={item.href} aria-current={contentPageKey(item.href) === currentSection ? "page" : undefined} onClick={() => setMenuOpen(false)}>
+      {item.label}
+    </a>
+  ));
+
   return (
     <>
       <header
@@ -94,33 +104,34 @@ export function Header({
         </a>
         )}
 
-        <button
-          type="button"
-          ref={toggleRef}
-          className="menu-toggle"
-          aria-label={menuOpen ? "Close menu" : "Open menu"}
-          aria-expanded={menuOpen}
-          aria-controls="site-menu"
-          onClick={() => setMenuOpen((open) => !open)}
-        >
-          <span></span>
-          <span></span>
-          <span></span>
-        </button>
+        {nativeMenu ? <details className="atlas-document-menu" id="atlas-document-menu">
+          <summary className="menu-toggle" aria-label="Menu"><span></span><span></span><span></span></summary>
+          <nav className="menu-panel" aria-label="Menu navigation" data-open="true">{links}</nav>
+        </details> : <>
+          <button
+            type="button"
+            ref={toggleRef}
+            className="menu-toggle"
+            aria-label={menuOpen ? "Close menu" : "Open menu"}
+            aria-expanded={menuOpen}
+            aria-controls="site-menu"
+            onClick={() => setMenuOpen((open) => !open)}
+          >
+            <span></span>
+            <span></span>
+            <span></span>
+          </button>
 
-        <nav
-          className="menu-panel"
-          id="site-menu"
-          aria-label="Menu navigation"
-          data-open={menuOpen}
-          inert={!menuOpen}
-        >
-          {siteNavLinks.map((item) => (
-            <a key={item.label} href={item.href} aria-current={contentPageKey(item.href) === currentSection ? "page" : undefined} onClick={() => setMenuOpen(false)}>
-              {item.label}
-            </a>
-          ))}
-        </nav>
+          <nav
+            className="menu-panel"
+            id="site-menu"
+            aria-label="Menu navigation"
+            data-open={menuOpen}
+            inert={!menuOpen}
+          >
+            {links}
+          </nav>
+        </>}
       </header>
 
       <div

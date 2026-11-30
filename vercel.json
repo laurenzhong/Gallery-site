@@ -82,7 +82,23 @@
       "dest": "/api/photography"
     },
     {
-      "src": "/(?:assets|(?:studio/)?static)/(.+-[A-Za-z0-9_-]{8}\\.(?:js|css|woff2|webp))",
+      "src": "/map/?",
+      "methods": ["GET", "HEAD"],
+      "missing": [
+        { "type": "query", "key": "mode" },
+        { "type": "query", "key": "map-route" },
+        { "type": "query", "key": "map-stop" },
+        { "type": "query", "key": "place" },
+        { "type": "query", "key": "page-content-preview" },
+        { "type": "query", "key": "studio-preview" },
+        { "type": "query", "key": "page-draft" },
+        { "type": "query", "key": "preview" },
+        { "type": "header", "key": "sec-fetch-dest", "value": "iframe" }
+      ],
+      "dest": "/atlas-entry.html"
+    },
+    {
+      "src": "/(?:assets|(?:studio/)?static)/(.+-[A-Za-z0-9_-]{8}\\.(?:js|css|woff2|webp|svg))",
       "headers": { "Cache-Control": "public, max-age=31536000, immutable" },
       "continue": true
     },

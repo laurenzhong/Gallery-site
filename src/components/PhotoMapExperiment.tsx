@@ -11,6 +11,8 @@ import { imageSrcSet, sizedImageUrl } from "../lib/imageUrl";
 import { routeStoryHref, useMapRoutes } from "../lib/mapRoutes";
 import { buildPhotoStops, getPhotoMapBounds, getPhotoMapInteractionBoundsFromBounds, getPhotoMapRouteBounds, mergePhotoMapBounds } from "../lib/photoMapData";
 import { photoMapMarkerMarkup } from "../lib/photoMapMarker";
+import { atlasStart } from "../lib/atlasCharts";
+import { addAtlasGeography } from "../lib/atlasGeography";
 import { addMapBasemap } from "../lib/mapBasemap";
 
 import { AtlasPhotoCard, AtlasRouteCard, AtlasOverview } from "./AtlasCards";
@@ -179,11 +181,12 @@ export function PhotoMapCanvas({ photos, onOpen, compact = false, atlas = false,
     const mapNode = mapElement.current;
     if (!mapNode || mapRef.current) return undefined;
 
+    const regionalStart = atlas && document.getElementById("root")?.hasAttribute("data-atlas-entry");
     const map = L.map(mapNode, {
       zoomControl: false,
       attributionControl: true,
-      center: [28.282375, 121.62319],
-      zoom: 9,
+      center: regionalStart ? atlasStart.center : [28.282375, 121.62319],
+      zoom: regionalStart ? atlasStart.zoom : 9,
       minZoom: 3,
       maxZoom: 16,
       zoomSnap: 0.5,
@@ -299,6 +302,7 @@ export function PhotoMapCanvas({ photos, onOpen, compact = false, atlas = false,
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
+    if (atlas) addAtlasGeography(map);
     const enable = addMapBasemap(map, { interactiveAtlas: atlas, deferDetail: atlas });
     enableDetailTiles.current = enable;
     map.on("dragend zoomend", enable);

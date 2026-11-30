@@ -88,7 +88,12 @@ type InitialArchive = { content: import("./lib/galleryContent").GalleryContent; 
 
 type InitialBalcony = NonNullable<Window["__balconyDocument"]> & { View: typeof import("./components/BalconyView").BalconyView; firstFrame?: { src: string; image: string } };
 
-function App({ initialArchive, initialBalcony }: { initialArchive?: InitialArchive; initialBalcony?: InitialBalcony }) {
+function App({ initialArchive, initialBalcony, initialMap }: {
+  initialArchive?: InitialArchive;
+  initialBalcony?: InitialBalcony;
+  initialMap?: { View: typeof import("./components/MapHubDemo").MapHubDemo; menuOpen: boolean };
+}) {
+  const MapPage = initialMap?.View ?? MapHubDemo;
   const BalconyPage = initialBalcony?.View ?? BalconyView;
   const [lightboxState, setLightboxState] = useState<{ photos: Photo[]; index: number } | null>(null);
   const [journalContentReady, setJournalContentReady] = useState(false);
@@ -420,6 +425,7 @@ function App({ initialArchive, initialBalcony }: { initialArchive?: InitialArchi
         </Suspense>
       )}
       <Header
+        initialMenuOpen={initialMap?.menuOpen}
         currentSection={pageKey ?? (isMapRoutePage ? "map" : storyRouteSlug ? "journal" : photoRouteSlug ? "home" : undefined)}
         pageTitle={isAboutPage ? "About" : isJournalPage ? "Stories" : isYearArchivePage ? <>Photo <em>archive</em></> : undefined}
         pageTitleClassName={isAboutPage || isJournalPage ? "site-header-page-title" : undefined}
@@ -483,7 +489,7 @@ function App({ initialArchive, initialBalcony }: { initialArchive?: InitialArchi
               failed={Boolean(content.error) && content.source !== "cms"}
               onContentReady={setJournalContentReady} />
           ) : isMapPage ? (
-            <MapHubDemo photos={mapPhotos} onOpen={openPhoto}
+            <MapPage photos={mapPhotos} onOpen={openPhoto}
               publishedDataStatus={content.source === "static" && (content.isLoading || content.error)
                 ? (content.isLoading ? "loading" : "error") : undefined}
             />

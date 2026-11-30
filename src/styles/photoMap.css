@@ -680,7 +680,7 @@
   background: #f2eee4;
 }
 
-.map-hub-demo__tabs button {
+.map-hub-demo__tabs :is(button, a) {
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -696,9 +696,9 @@
 }
 
 .map-hub-demo__tabs svg { flex: none; }
-.map-hub-demo__tabs button:hover { background: #d7dfd4; }
-.map-hub-demo__tabs button[aria-pressed="true"] { background: #31453a; color: white; }
-.map-hub-demo__tabs button:focus-visible { outline: 2px solid var(--map-demo-route); outline-offset: 2px; }
+.map-hub-demo__tabs :is(button, a):hover { background: #d7dfd4; }
+.map-hub-demo__tabs :is([aria-pressed="true"], [aria-current="page"]) { background: #31453a; color: white; }
+.map-hub-demo__tabs :is(button, a):focus-visible { outline: 2px solid var(--map-demo-route); outline-offset: 2px; }
 
 .map-hub-demo__workspace {
   display: grid;

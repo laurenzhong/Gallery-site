@@ -46,6 +46,20 @@ export function addMapBasemap(map: L.Map, { interactiveAtlas = false, deferDetai
     layer.addTo(map);
   }
 
+  function watchTiles(tiles: L.TileLayer, overviewOnly = false) {
+    if (sourceIndex >= sources.length - 1) return;
+    const fallback = () => { if (!overviewOnly || !detailEnabled) scheduleFallback(); };
+    tiles.on("tileloadstart", (event: L.TileEvent) => {
+      if (overviewOnly && detailEnabled) return;
+      clearTile(event.tile);
+      pendingTiles.set(event.tile, window.setTimeout(fallback, tileTimeout));
+    });
+    // Leaflet can cancel requests on zoom without a tileunload event.
+    const clear = (event: L.TileEvent) => clearTile(event.tile);
+    tiles.on("tileload", clear).on("tileabort", clear).on("tileunload", clear);
+    tiles.on("tileerror", fallback);
+  }
+
   function addSource() {
     const source = sources[sourceIndex];
     layer = L.tileLayer(source.url, {
@@ -58,17 +72,7 @@ export function addMapBasemap(map: L.Map, { interactiveAtlas = false, deferDetai
       updateInterval: interactiveAtlas ? 80 : 200,
       keepBuffer: interactiveAtlas ? 4 : 0,
     });
-    if (sourceIndex < sources.length - 1) {
-      layer.on("tileloadstart", (event: L.TileEvent) => {
-        clearTile(event.tile);
-        pendingTiles.set(event.tile, window.setTimeout(scheduleFallback, tileTimeout));
-      });
-      layer.on("tileload", (event: L.TileEvent) => clearTile(event.tile));
-      // Zooming cancels requests for the old zoom level without a tileunload event.
-      layer.on("tileabort", (event: L.TileEvent) => clearTile(event.tile));
-      layer.on("tileunload", (event: L.TileEvent) => clearTile(event.tile));
-      layer.on("tileerror", scheduleFallback);
-    }
+    watchTiles(layer);
     if (interactiveAtlas) {
       // One overview tile covers 4 × 4 detail tiles. Its already-drawn geography
       // stays under newly exposed streets while their full-resolution tiles arrive.
@@ -85,8 +89,10 @@ export function addMapBasemap(map: L.Map, { interactiveAtlas = false, deferDetai
         updateWhenIdle: false,
         updateWhenZooming: false,
         referrerPolicy: "strict-origin-when-cross-origin",
-      }).addTo(map);
-      if (!detailEnabled) overview.once("tileerror", enableDetail);
+      });
+      watchTiles(overview, true);
+      if (!detailEnabled && sourceIndex === sources.length - 1) overview.once("tileerror", enableDetail);
+      overview.addTo(map);
     }
     if (detailEnabled) layer.addTo(map);
   }

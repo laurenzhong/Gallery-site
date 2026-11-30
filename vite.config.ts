@@ -67,7 +67,7 @@ function fontPreloadPlugin(): Plugin {
 }
 
 // Start route-specific JS and CSS alongside the shell on direct navigation.
-function routeAssetPreloadPlugin(): Plugin {
+function routeAssetPreloadPlugin(mapCatalogUrl: string | undefined): Plugin {
   return {
     name: 'route-asset-preload',
     apply: 'build',
@@ -76,25 +76,45 @@ function routeAssetPreloadPlugin(): Plugin {
       const html = bundle['index.html']
       if (html?.type !== 'asset' || typeof html.source !== 'string') return
       const chunks = Object.values(bundle).filter(file => file.type === 'chunk')
-      function assetsFor(entry: Rollup.OutputChunk | undefined) {
+      function assetsFor(entry: Rollup.OutputChunk | undefined, dependencyStylesFirst = false) {
         const files = new Set<string>()
         function visit(chunk: Rollup.OutputChunk) {
           if (files.has(chunk.fileName)) return
           files.add(chunk.fileName)
-          chunk.viteMetadata?.importedCss.forEach(css => files.add(css))
+          const styles = chunk.viteMetadata?.importedCss
+          if (!dependencyStylesFirst) styles?.forEach(css => files.add(css))
           for (const name of chunk.imports) {
             const dependency = bundle[name]
             if (dependency?.type === 'chunk') visit(dependency)
           }
+          if (dependencyStylesFirst) styles?.forEach(css => files.add(css))
         }
         if (entry) visit(entry)
         return files
       }
       const shell = assetsFor(chunks.find(chunk => chunk.isEntry && chunk.facadeModuleId?.endsWith('/index.html')))
       const routes = Object.fromEntries([['/journal', 'Journal'], ['/map', 'MapHubDemo'], ['/map/route', 'TrailRouteExperiment'], ['/archive', 'YearArchiveExperiment'], ['/photobalcony', 'BalconyView']].map(([path, name]) => {
-        const assets = assetsFor(chunks.find(chunk => chunk.facadeModuleId?.endsWith(`/${name}.tsx`)))
+        const assets = assetsFor(chunks.find(chunk => chunk.facadeModuleId?.endsWith(`/${name}.tsx`)), path === '/map')
         return [path, [...assets].filter(file => !shell.has(file))]
       }))
+      // The public atlas has a static document. Let the HTML preload scanner
+      // discover its files without running the bootstrap for every gallery page.
+      const atlasLinks = routes['/map'].map(file => file.endsWith('.css')
+        ? '<link rel="stylesheet" crossorigin href="/' + file + '">'
+        : '<link rel="modulepreload" crossorigin href="/' + file + '">')
+      const geography = Object.values(bundle).find(file => file.type === 'asset' && file.names.includes('east-asia.svg'))
+      if (geography) atlasLinks.push('<link id="atlas-geography-preload" rel="preload" as="image" fetchpriority="high" href="/' + geography.fileName + '">')
+      if (mapCatalogUrl) {
+        atlasLinks.push('<link rel="preload" as="fetch" crossorigin href="' + mapCatalogUrl.replaceAll('&', '&amp;') + '">')
+      }
+      const atlasHtml = String(html.source)
+        .replace(/<script id="gallery-cms-preload"[^>]*>[\s\S]*?<\/script>/, '')
+        .replace('<head>', '<head><link rel="preconnect" href="https://tile.openstreetmap.de">')
+        .replace('</head>', () => atlasLinks.join('') + '</head>')
+        .replace(/<title>[^<]*<\/title>/, '<title>Map | Queenstown.top</title><link rel="canonical" href="/map">')
+        .replace('<meta property="og:title" content="Queenstown.top | Photography"', '<meta property="og:title" content="Map | Queenstown.top"')
+        .replace('<div id="root"', '<div data-atlas-entry id="root"')
+      this.emitFile({ type: 'asset', fileName: 'atlas-entry.html', source: atlasHtml })
       html.source = html.source.replace('<head>', `<head><script>
         for (const asset of (${JSON.stringify(routes)}[location.pathname.replace(/\\/$/, '')] || [])) {
           const link = document.createElement('link');
@@ -352,7 +372,8 @@ export default defineConfig(({ mode, isSsrBuild }) => {
       },
       dropWoffFallback(),
       fontPreloadPlugin(),
-      routeAssetPreloadPlugin(),
+      routeAssetPreloadPlugin(env.VITE_SANITY_PROJECT_ID && sanityReadQueryUrl(env.VITE_SANITY_PROJECT_ID,
+        env.VITE_SANITY_DATASET ?? 'production', cmsCatalogQuery('map', env.VITE_PAGE_CONTENT_MODE !== 'stable'))),
       cmsPreloadPlugin(env.VITE_SANITY_PROJECT_ID, env.VITE_SANITY_DATASET ?? 'production', env.VITE_PAGE_CONTENT_MODE),
     ],
     server: {

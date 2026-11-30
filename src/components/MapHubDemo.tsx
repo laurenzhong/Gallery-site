@@ -1,11 +1,9 @@
-import { MapPin, Route } from "lucide-react";
+import { AtlasHeading, type MapMode } from "./AtlasHeading";
 import { useCallback, useState } from "react";
 import type { Photo } from "../data/photos";
 import { useMapRoutes } from "../lib/mapRoutes";
 import { PhotoMapCanvas } from "./PhotoMapExperiment";
 import "./fieldAtlas.css";
-
-type MapMode = "photos" | "routes";
 
 export function MapHubDemo({ photos, onOpen, publishedDataStatus }: {
   photos: Photo[];
@@ -29,19 +27,7 @@ export function MapHubDemo({ photos, onOpen, publishedDataStatus }: {
 
   return (
     <article className="map-hub-demo">
-      <header className="map-hub-demo__hero">
-        <h1>Field atlas</h1>
-        <nav id="map-views" className="map-hub-demo__tabs" aria-label="Map views">
-          <button type="button" aria-pressed={mode === "photos"} onClick={() => changeMode("photos")}>
-            <MapPin size={16} aria-hidden="true" />
-            Photo map
-          </button>
-          <button type="button" aria-pressed={mode === "routes"} onClick={() => changeMode("routes")}>
-            <Route size={16} aria-hidden="true" />
-            Route stories
-          </button>
-        </nav>
-      </header>
+      <AtlasHeading mode={mode} onChange={changeMode} />
 
       <PhotoMapCanvas routes={routes} onRouteFocus={focusRoutes} photos={photos} onOpen={onOpen}
         publishedDataStatus={publishedDataStatus} compact atlas showRoutesOnly={mode === "routes"} />

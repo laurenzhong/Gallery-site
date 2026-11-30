@@ -19,6 +19,17 @@ if (archiveDocument && location.pathname.replace(/\/$/, "") === "/archive") {
     const firstFrame = src && image ? { src, image } : undefined;
     renderPage(<App initialBalcony={{ ...balconyDocument, firstFrame, View: BalconyView }} />);
   }).catch(() => renderPage(<App />));
+} else if (document.getElementById("root")?.hasAttribute("data-atlas-entry") && location.pathname.replace(/\/$/, "") === "/map") {
+  import("./components/MapHubDemo").then(({ MapHubDemo }) => {
+    const menuOpen = document.querySelector<HTMLDetailsElement>("#atlas-document-menu")?.open ?? false;
+    renderPage(<App initialMap={{ View: MapHubDemo, menuOpen }} />);
+  }).catch(() => {
+    const status = document.querySelector(".atlas-main [role='status']");
+    const retry = document.createElement("a");
+    retry.href = location.href;
+    retry.textContent = "Reload map";
+    status?.replaceChildren("The interactive map could not be loaded. ", retry);
+  });
 } else {
   renderPage(<App />);
 }

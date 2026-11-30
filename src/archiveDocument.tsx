@@ -29,3 +29,5 @@ export function archiveMarkup(documents: CatalogDocuments, year: string | null, 
 }
 
 export { balconyQueryUrl, balconyDocument } from "./balconyDocument";
+
+export { atlasDocumentMarkup } from "./atlasDocument";
