@@ -8,6 +8,7 @@ import {
   type PhotoStory,
 } from "../data/stories";
 import { imageSrcSet, loadedLightboxImages, sizedImageUrl } from "../lib/imageUrl";
+import { pilotLightboxUrl } from "../lib/lightboxPilot";
 import { LightboxFilmstrip } from "./LightboxFilmstrip";
 import { LivePhotoPlayer } from "./LivePhotoPlayer";
 
@@ -21,6 +22,7 @@ type AdvancedPhotoLightboxProps = {
   storyCoverIds?: string[];
   retryDetails?: () => void;
   prioritizeCurrentPhoto?: boolean;
+  usePilotImages?: boolean;
   shareUrl?: string;
   openingPreview?: { photoId: string; src: string };
 };
@@ -38,8 +40,9 @@ function MetaRow({ label, value }: { label: string; value?: string | number }) {
 
 type PhotoFrame = { width: number; height: number; pixelRatio: number; loaded: string[] };
 
-function LightboxPhoto({ photo, active, preview, frame, onReady }: {
+function LightboxPhoto({ photo, active, preview, frame, onReady, usePilotImages }: {
   photo: Photo; active: boolean; preview?: string; frame: PhotoFrame; onReady?: (photo: Photo) => void;
+  usePilotImages: boolean;
 }) {
   const [status, setStatus] = useState<"loading" | "loaded" | "error">("loading");
   const isCdnImage = photo.src.includes("cdn.sanity.io");
@@ -54,10 +57,14 @@ function LightboxPhoto({ photo, active, preview, frame, onReady }: {
     [photo.src, preview, frame.loaded],
   );
   const [reuseFailed, setReuseFailed] = useState(false);
+  const [pilotFailed, setPilotFailed] = useState(false);
   const requiredWidth = Math.ceil(displayWidth * frame.pixelRatio);
   const quality = requiredWidth > 1200 ? 90 : 82;
-  const source = reuseFailed ? undefined
+  const cached = reuseFailed ? undefined
     : reusable.find((image) => image.width >= requiredWidth && image.quality >= quality)?.src;
+  const pilot = usePilotImages && !cached && !pilotFailed
+    ? pilotLightboxUrl(photo.src, requiredWidth, photo.width) : undefined;
+  const source = cached ?? pilot;
 
   useEffect(() => {
     if (active && status === "loaded") onReady?.(photo);
@@ -78,7 +85,10 @@ function LightboxPhoto({ photo, active, preview, frame, onReady }: {
         hidden={status !== "loaded"}
         onLoad={() => setStatus("loaded")}
         onError={(event) => {
-          if (source && event.currentTarget.currentSrc === source) {
+          if (pilot && event.currentTarget.currentSrc === pilot) {
+            setPilotFailed(true);
+            setStatus("loading");
+          } else if (cached && event.currentTarget.currentSrc === cached) {
             setReuseFailed(true);
             setStatus("loading");
           } else {
@@ -109,6 +119,7 @@ export function AdvancedPhotoLightbox({
   shareUrl: shareUrlOverride,
   retryDetails,
   prioritizeCurrentPhoto = false,
+  usePilotImages = false,
   openingPreview,
 }: AdvancedPhotoLightboxProps) {
   const [copyState, setCopyState] = useState<"idle" | "copied">("idle");
@@ -290,7 +301,7 @@ export function AdvancedPhotoLightbox({
                 if (!candidate || (!active && !candidate.src.includes("cdn.sanity.io"))) return null;
                 return (
                   <LightboxPhoto key={`${photoIndex}:${candidate.id}:${candidate.src}`} photo={candidate} active={active}
-                    frame={frame} onReady={prioritizeCurrentPhoto ? setReadyPhoto : undefined}
+                    frame={frame} usePilotImages={usePilotImages} onReady={prioritizeCurrentPhoto ? setReadyPhoto : undefined}
                     preview={openingPreview?.photoId === candidate.id ? openingPreview.src : undefined} />
                 );
               })}

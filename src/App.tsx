@@ -617,6 +617,7 @@ function App({ initialArchive, initialBalcony, initialMap }: {
 
       {activeLightbox && (
         <AdvancedPhotoLightbox
+          usePilotImages={(isPhotographyPage || Boolean(photoRouteSlug)) && !draftPageKey && !studioPreview}
           photos={activeLightbox.photos}
           index={activeLightbox.index}
           onClose={closePhoto}
