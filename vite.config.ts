@@ -183,6 +183,7 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
         { tag: 'link', attrs: { rel: 'preconnect', href: 'https://cdn.sanity.io' }, injectTo: 'head-prepend' },
         {
           tag: 'script',
+          attrs: { id: 'gallery-cms-preload' },
           injectTo: 'head-prepend',
           children: `
     {
@@ -217,7 +218,7 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
         } else if (path === '/map' || path === '/map/route') {
           if (readPages === ${usePageContent}) preload(${mapUrl});
         } else if (path === '/archive') {
-          if (!document.getElementById("archive-server-document") && readPages === ${usePageContent}) preload(${archiveUrl}, 'high');
+          if (readPages === ${usePageContent}) preload(${archiveUrl}, 'high');
         } else if (path === '/journal') {
           if (readPages === ${usePageContent}) preload(${journalUrl});
         } else {
@@ -276,6 +277,20 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
   }
 }
 
+// Reuse the compiled styles, including CMS page modules, so the public archive
+// can paint from its HTML without waiting for a second network round trip.
+function archiveShell() {
+  const early: string[] = []
+  const shell = readFileSync('dist/index.html', 'utf8')
+    .replace(/<script id="gallery-cms-preload"[^>]*>[\s\S]*?<\/script>/, '')
+    .replace(/<meta (?:charset=|name="viewport")[^>]*>/gi, tag => { early.push(tag); return '' })
+    .replace(/<link rel="stylesheet"[^>]*href="(\/assets\/[^"]+)"[^>]*>/g, (_tag, href: string) => {
+      early.push('<style>' + readFileSync('dist' + href, 'utf8') + '</style>')
+      return ''
+    })
+  return shell.replace('<head>', () => '<head>' + early.join(''))
+}
+
 // https://vite.dev/config/
 export default defineConfig(({ mode, isSsrBuild }) => {
   const env = loadEnv(mode, process.cwd(), '')
@@ -296,8 +311,9 @@ export default defineConfig(({ mode, isSsrBuild }) => {
     },
     ssr: { noExternal: true },
     plugins: isSsrBuild ? [react(), {
-      name: "archive-first-rows",
+      name: "archive-document-assets",
       async generateBundle() {
+        this.emitFile({ type: 'asset', fileName: 'entry.html', source: archiveShell() });
         const result = await bundleScript({ entryPoints: ["src/archiveFirstRows.ts"], bundle: true, minify: true, format: "iife", write: false });
         this.emitFile({ type: "asset", fileName: "rows.js", source: result.outputFiles[0].text });
       },

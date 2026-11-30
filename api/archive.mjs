@@ -6,16 +6,11 @@ let template;
 
 async function loadTemplate() {
   const [shell, rows, renderer] = await Promise.all([
-    readFile(resolve("dist/index.html"), "utf8"),
+    readFile(resolve("dist-ssr/entry.html"), "utf8"),
     readFile(resolve("dist-ssr/rows.js"), "utf8"),
     import(pathToFileURL(resolve("dist-ssr/archive.mjs")).href),
   ]);
-  const early = [];
-  const ordered = shell.replace(/<meta (?:charset=|name="viewport")[^>]*>|<link rel="stylesheet"[^>]*>/gi, tag => {
-    early.push(tag);
-    return "";
-  }).replace("<head>", () => "<head>" + early.join("") + '<meta id="archive-server-document" name="application-name" content="Photo archive">');
-  const [before, after] = ordered.split('<div id="root"></div>');
+  const [before, after] = shell.split('<div id="root"></div>');
   return { before: before + '<div id="root">' + renderer.archiveHeader, after, rows, renderer };
 }
 
