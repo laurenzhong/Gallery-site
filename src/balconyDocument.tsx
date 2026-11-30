@@ -3,7 +3,7 @@ import { BalconyView } from "./components/BalconyView";
 import { PageSections } from "./components/GallerySections";
 import { Header } from "./components/Header";
 import { cmsPublishedPagesQuery, sanityReadQueryUrl } from "./lib/cmsQueries";
-import { balconyHeroImage, imageSrcSet, sizedImageUrl, type CoverMirror } from "./lib/imageUrl";
+import { balconyHeroImage, imageSrcSet, sizedImageUrl, type BalconyImages } from "./lib/imageUrl";
 import { adaptPublishedPages } from "./lib/pageContentAdapter";
 import type { PublishedPages } from "./lib/sanity";
 
@@ -11,15 +11,29 @@ const project = import.meta.env.VITE_SANITY_PROJECT_ID;
 export const balconyQueryUrl = project && import.meta.env.VITE_PAGE_CONTENT_MODE !== "stable" &&
   sanityReadQueryUrl(project, import.meta.env.VITE_SANITY_DATASET ?? "production", cmsPublishedPagesQuery);
 
-export function balconyDocument(pages: PublishedPages, assets: { hero?: CoverMirror; rails: CoverMirror[] } | null) {
+export function balconyDocument(pages: PublishedPages, assets: BalconyImages | null) {
   const page = adaptPublishedPages(pages.pages, []).photobalcony;
   const layout = page?.photobalconyLayout;
   const hero = layout?.heroPhoto;
   if (!hero || !page) return;
   const mirror = assets?.hero?.src === hero.src ? assets.hero : undefined;
-  const rows = layout.chapters?.flatMap(chapter => chapter.galleries.filter(g => g.presentation === "portraitRail"));
-  const published = new Set(rows?.flatMap(gallery => gallery.photos.map(photo => photo.src)));
-  const railMirrors = assets?.rails.filter(thumb => published.has(thumb.src));
+  const firstFrame = assets?.firstFrame?.src === hero.src ? assets.firstFrame : undefined;
+  const sources = new Set(layout.chapters?.flatMap(chapter => chapter.galleries.flatMap(g => g.photos.map(p => p.src))));
+  const photos = new Map(assets?.photos.map(photo => [photo.src, photo]));
+  const galleryMirrors = [];
+  const rules = [];
+  let inlineBudget = 320 * 1024;
+  for (const src of sources) {
+    const asset = photos.get(src);
+    if (!asset) continue;
+    const { firstFrame: image, firstFrameUrl, ...renditions } = asset;
+    galleryMirrors.push(renditions);
+    // Keep an expanded gallery from making the initial document arbitrarily large.
+    const inline = image.length <= inlineBudget;
+    if (inline) inlineBudget -= image.length;
+    rules.push(".balcony-page button[data-balcony-photo=" + JSON.stringify(src) + "]{background-image:url(" +
+      JSON.stringify(inline ? image : firstFrameUrl) + ")}");
+  }
   const preload = renderToStaticMarkup(<link rel="preload" as="image" fetchPriority="high"
     type={mirror?.type}
     href={mirror?.fallback ?? sizedImageUrl(hero.src, balconyHeroImage.fallbackWidth, balconyHeroImage.quality)}
@@ -30,9 +44,9 @@ export function balconyDocument(pages: PublishedPages, assets: { hero?: CoverMir
     <Header currentSection="photobalcony" scrollWithPage="mobile" />
     <main>
       {page.modulesPosition === "before" && modules}
-      <BalconyView layout={layout} photos={[]} coverMirror={mirror} railMirrors={railMirrors} serverDocument />
+      <BalconyView layout={layout} photos={[]} coverMirror={mirror} firstFrame={firstFrame} galleryMirrors={galleryMirrors} serverDocument />
       {page.modulesPosition !== "before" && modules}
     </main>
   </>);
-  return { preload, markup, mirror, railMirrors };
+  return { preload, markup, mirror, galleryMirrors, baseStyles: rules.join("") };
 }

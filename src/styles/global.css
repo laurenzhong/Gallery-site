@@ -1221,6 +1221,12 @@ html[data-entry-route="balcony"] #root:empty::before {
   overflow: hidden;
 }
 
+.balcony-page button[data-balcony-photo] {
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: cover;
+}
+
 .balcony-carousel-main {
   width: min(100%, 1305px);
   aspect-ratio: 16 / 9;

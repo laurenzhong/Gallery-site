@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createContext, useContext, type ImgHTMLAttributes, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { Photo } from "../data/photos";
@@ -12,7 +12,8 @@ import { AdvancedPhotoLightbox } from "./AdvancedPhotoLightbox";
 type BalconyViewProps = {
   storyCoverIds?: string[];
   coverMirror?: CoverMirror;
-  railMirrors?: CoverMirror[];
+  firstFrame?: { src: string; image: string };
+  galleryMirrors?: CoverMirror[];
   serverDocument?: boolean;
   photos: Photo[];
   layout?: PhotobalconyLayout;
@@ -35,7 +36,6 @@ type PhotoButtonProps = {
   src?: string;
   srcSet?: string;
   loading?: "eager" | "lazy";
-  mirror?: CoverMirror;
   onOpen: (photo: Photo, trigger: HTMLButtonElement) => void;
 };
 
@@ -59,6 +59,16 @@ const byFilenames = (photos: Photo[], filenames: string[]) =>
 const configuredPhotos = (layout: PhotobalconyLayout | undefined, configured: Photo[] | undefined, fallback: Photo[]) =>
   layout ? (configured ?? []) : fallback;
 
+const galleryImages = createContext<ReadonlyMap<string, CoverMirror> | undefined>(undefined);
+
+function BalconyThumbnail({ photo, src, srcSet, ...props }: ImgHTMLAttributes<HTMLImageElement> & { photo: Photo }) {
+  const mirror = useContext(galleryImages)?.get(photo.src);
+  const [failed, setFailed] = useState(false);
+  const local = !failed && mirror;
+  return <GalleryThumbnail {...props} src={local ? local.fallback : src} srcSet={local ? local.srcset : srcSet}
+    onError={local ? () => setFailed(true) : undefined} />;
+}
+
 function PhotoButton({
   photo,
   className,
@@ -66,17 +76,14 @@ function PhotoButton({
   src = sizedImageUrl(photo.src, 900),
   srcSet = imageSrcSet(photo.src, [700, 1100]),
   loading = "lazy",
-  mirror,
   onOpen,
 }: PhotoButtonProps) {
-  const [failed, setFailed] = useState(false);
-  const local = !failed && mirror?.src === photo.src ? mirror : undefined;
   return (
-    <button type="button" className={className} onClick={(event) => onOpen(photo, event.currentTarget)} aria-label={`Open ${photo.title}`}>
-      <GalleryThumbnail
-        src={local?.fallback ?? src}
-        srcSet={local?.srcset ?? srcSet}
-        onError={local ? () => setFailed(true) : undefined}
+    <button type="button" className={className} data-balcony-photo={photo.src} onClick={(event) => onOpen(photo, event.currentTarget)} aria-label={`Open ${photo.title}`}>
+      <BalconyThumbnail
+        photo={photo}
+        src={src}
+        srcSet={srcSet}
         sizes={sizes}
         alt={`${photo.category} ${photo.title}`}
         width={photo.width}
@@ -88,11 +95,16 @@ function PhotoButton({
   );
 }
 
-function BalconyHero({ photo, mirror }: { photo: Photo; mirror?: CoverMirror }) {
+function BalconyHero({ photo, mirror, firstFrame }: { photo: Photo; mirror?: CoverMirror; firstFrame?: string }) {
   const [mirrorFailed, setMirrorFailed] = useState(false);
   const useMirror = !mirrorFailed && mirror?.src === photo.src;
   return (
-    <div className="balcony-hero">
+    <div className="balcony-hero" data-balcony-photo={photo.src}>
+      <picture>
+        {firstFrame && <source type="image/avif" srcSet={firstFrame} />}
+        <img className="balcony-first-frame" src={sizedImageUrl(photo.src, 768, 52)}
+          alt="" width={photo.width} height={photo.height} />
+      </picture>
       <picture>
         {useMirror && <source type={mirror.type} srcSet={mirror.srcset} sizes={balconyHeroImage.sizes} />}
         <img className="balcony-hero-detail"
@@ -176,6 +188,7 @@ function BalconyCarousel({ title, photos, onOpen }: BalconyCarouselProps) {
       <button
         type="button"
         className="balcony-carousel-main"
+        data-balcony-photo={active.src}
         onClick={handleOpen}
         onPointerDown={handlePointerDown}
         onPointerUp={handlePointerUp}
@@ -185,7 +198,7 @@ function BalconyCarousel({ title, photos, onOpen }: BalconyCarouselProps) {
         aria-label={`Open ${active.title}`}
       >
         {transition ? (
-          <img
+          <BalconyThumbnail photo={transition.previous} loading="eager"
             key={`previous-${transition.previous.id}`}
             className={`balcony-carousel-image balcony-carousel-image--previous balcony-carousel-image--${transition.direction}`}
             src={sizedImageUrl(transition.previous.src, 1500, 82)}
@@ -195,7 +208,7 @@ function BalconyCarousel({ title, photos, onOpen }: BalconyCarouselProps) {
             decoding="async"
           />
         ) : null}
-        <GalleryThumbnail
+        <BalconyThumbnail photo={active}
           key={`active-${active.id}`}
           className={`balcony-carousel-image${transition ? ` balcony-carousel-image--active balcony-carousel-image--${transition.direction}` : ""}`}
           src={sizedImageUrl(active.src, 1500, 82)}
@@ -224,8 +237,9 @@ function BalconyCarousel({ title, photos, onOpen }: BalconyCarouselProps) {
   );
 }
 
-export function BalconyView({ photos, layout, photoMeta, photoStories, storyCoverIds, coverMirror, railMirrors, serverDocument }: BalconyViewProps) {
+export function BalconyView({ photos, layout, photoMeta, photoStories, storyCoverIds, coverMirror, firstFrame, galleryMirrors, serverDocument }: BalconyViewProps) {
   const [lightboxState, setLightboxState] = useState<{ photos: Photo[]; index: number } | null>(null);
+  const mirrors = useMemo(() => new Map(galleryMirrors?.map(photo => [photo.src, photo])), [galleryMirrors]);
   const pageRef = useRef<HTMLElement>(null);
   const openingPreview = useRef<{ photoId: string; src: string } | undefined>(undefined);
 
@@ -295,29 +309,32 @@ export function BalconyView({ photos, layout, photoMeta, photoStories, storyCove
 
   return (
     <article ref={pageRef} className="balcony-page" aria-labelledby="balcony-title">
-      {content.hero && <BalconyHero key={content.hero.src} photo={content.hero} mirror={coverMirror} />}
+      {content.hero && <BalconyHero key={content.hero.src} photo={content.hero} mirror={coverMirror}
+        firstFrame={firstFrame?.src === content.hero.src ? firstFrame.image : undefined} />}
 
       <header className="balcony-intro">
         <h1 id="balcony-title">{layout?.title?.trim() || DEFAULT_BALCONY_TITLE}</h1>
         {layout?.subtitle?.trim() ? <p>{layout.subtitle}</p> : null}
       </header>
 
-      <GalleryThumbnailsPaused value={serverDocument ? undefined : Boolean(lightboxState)}>
-        <GalleryThumbnailLookAhead value={true}>
-          {content.chapters.map((chapter) => (
-            <section className="balcony-chapter" key={chapter.id} aria-labelledby={`balcony-${chapter.id}`}>
-              <header className="balcony-month-title">
-                <h2 id={`balcony-${chapter.id}`}>{chapter.title}</h2>
-              </header>
-              {chapter.galleries.map((gallery) => (
-                <div className="balcony-gallery" key={gallery.id}>
-                  <BalconyPhotoGroup railMirrors={railMirrors} title={chapter.title} photos={gallery.photos} presentation={gallery.presentation} onOpen={(photo, trigger) => openPhoto(photo, gallery.photos, trigger)} />
-                </div>
-              ))}
-            </section>
-          ))}
-        </GalleryThumbnailLookAhead>
-      </GalleryThumbnailsPaused>
+      <galleryImages.Provider value={mirrors}>
+        <GalleryThumbnailsPaused value={serverDocument ? undefined : Boolean(lightboxState)}>
+          <GalleryThumbnailLookAhead value={true}>
+            {content.chapters.map((chapter) => (
+              <section className="balcony-chapter" key={chapter.id} aria-labelledby={`balcony-${chapter.id}`}>
+                <header className="balcony-month-title">
+                  <h2 id={`balcony-${chapter.id}`}>{chapter.title}</h2>
+                </header>
+                {chapter.galleries.map((gallery) => (
+                  <div className="balcony-gallery" key={gallery.id}>
+                    <BalconyPhotoGroup title={chapter.title} photos={gallery.photos} presentation={gallery.presentation} onOpen={(photo, trigger) => openPhoto(photo, gallery.photos, trigger)} />
+                  </div>
+                ))}
+              </section>
+            ))}
+          </GalleryThumbnailLookAhead>
+        </GalleryThumbnailsPaused>
+      </galleryImages.Provider>
 
       <AdvancedPhotoLightbox
         storyCoverIds={storyCoverIds}
@@ -338,8 +355,7 @@ export function BalconyView({ photos, layout, photoMeta, photoStories, storyCove
   );
 }
 
-export function BalconyPhotoGroup({ photos, presentation, title, onOpen, railMirrors }: Pick<BalconyGallery<Photo>, "photos" | "presentation"> & {
-  railMirrors?: CoverMirror[];
+export function BalconyPhotoGroup({ photos, presentation, title, onOpen }: Pick<BalconyGallery<Photo>, "photos" | "presentation"> & {
   title: string;
   onOpen: (photo: Photo, trigger: HTMLButtonElement) => void;
 }) {
@@ -367,7 +383,6 @@ export function BalconyPhotoGroup({ photos, presentation, title, onOpen, railMir
       <div className="balcony-portrait-row" role="group" aria-label={`${title} portrait photos`}>
         {photos.map((photo) => (
           <PhotoButton key={photo.id} photo={photo} className="balcony-portrait-photo"
-            mirror={railMirrors?.find(mirror => mirror.src === photo.src)}
             srcSet={imageSrcSet(photo.src, [320, 400, 480, 640, 800, 960, 1200])}
             sizes="auto, (max-width: 640px) max(245px, 78vw), (max-width: 1000px) max(230px, calc(25vw - 9px)), max(260px, calc(25vw - 9px))" onOpen={onOpen} />
         ))}

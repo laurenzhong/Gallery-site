@@ -13,7 +13,11 @@ if (archiveDocument && location.pathname.replace(/\/$/, "") === "/archive") {
 } else if (balconyDocument && location.pathname.replace(/\/$/, "") === "/photobalcony") {
   window.__galleryBalconyPages = Promise.resolve(balconyDocument.pages);
   import("./components/BalconyView").then(({ BalconyView }) => {
-    renderPage(<App initialBalcony={{ ...balconyDocument, View: BalconyView }} />);
+    const frame = document.querySelector<HTMLImageElement>(".balcony-first-frame");
+    const src = frame?.closest<HTMLElement>(".balcony-hero")?.dataset.balconyPhoto;
+    const image = frame?.parentElement?.querySelector("source")?.getAttribute("srcset");
+    const firstFrame = src && image ? { src, image } : undefined;
+    renderPage(<App initialBalcony={{ ...balconyDocument, firstFrame, View: BalconyView }} />);
   }).catch(() => renderPage(<App />));
 } else {
   renderPage(<App />);

@@ -4,7 +4,7 @@ declare const __ARCHIVE_CAPTURE_DATES__: Readonly<Record<string, string | undefi
 declare const __LAST_UPDATE__: string;
 
 interface Window {
-  __balconyDocument?: { pages: import("./lib/sanity").PublishedPages; mirror?: import("./lib/imageUrl").CoverMirror; railMirrors?: import("./lib/imageUrl").CoverMirror[] };
+  __balconyDocument?: { pages: import("./lib/sanity").PublishedPages; mirror?: import("./lib/imageUrl").CoverMirror; galleryMirrors?: import("./lib/imageUrl").CoverMirror[] };
   __archiveDocument?: import("./lib/galleryContent").CatalogDocuments;
   __photographyEntry?: import("./lib/cmsQueries").HomeEntry & { mirror?: { src: string; srcset: string } };
   __galleryBalconyPages?: Promise<import("./lib/sanity").PublishedPages | undefined>;

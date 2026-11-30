@@ -44,6 +44,12 @@ export function loadedLightboxImages(src: string, loaded: string[]) {
 
 export type CoverMirror = { type: "image/webp" | "image/avif"; src: string; srcset: string; fallback: string };
 
+export type BalconyImages = {
+  hero?: CoverMirror;
+  firstFrame?: { src: string; image: string };
+  photos: (CoverMirror & { firstFrame: string; firstFrameUrl: string })[];
+};
+
 export const homeHeroImage = {
   widths: [480, 640, 800, 960, 1200, 1440, 1920, 2400, 2800],
   fallbackWidth: 2400,

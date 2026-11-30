@@ -45,6 +45,7 @@ export function GalleryThumbnail({ src, srcSet, loading, style, ...props }: ImgH
 
   // Once admitted, keep the original img mounted through opening and closing the dialog.
   const load = paused === undefined || started;
+  // Balcony already gates requests by distance. Fetch as soon as its observer admits a photo.
   return <img {...props} ref={ref} src={load ? src : undefined} srcSet={load ? srcSet : undefined}
-    loading={loading} style={load ? style : { ...style, visibility: "hidden" }} />;
+    loading={lookAhead && started ? "eager" : loading} style={load ? style : { ...style, visibility: "hidden" }} />;
 }

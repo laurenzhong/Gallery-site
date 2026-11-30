@@ -7,7 +7,7 @@ async function loadTemplate() {
   const [shell, fallback, cover, renderer] = await Promise.all([
     readFile(resolve("dist-ssr/entry.html"), "utf8"),
     readFile(resolve("dist/index.html"), "utf8"),
-    readFile(resolve("dist/balcony-cover.json"), "utf8").catch(error => {
+    readFile(resolve("dist-ssr/balcony-images.json"), "utf8").catch(error => {
       if (error.code === "ENOENT") return "null";
       throw error;
     }),
@@ -28,11 +28,11 @@ export default async function handler(_request, response) {
         const { result: pages } = await result.json();
         const entry = renderer.balconyDocument(pages, mirror);
         if (entry) {
-          const state = JSON.stringify({ pages, mirror: entry.mirror, railMirrors: entry.railMirrors }).replace(/</g, "\\u003c");
+          const state = JSON.stringify({ pages, mirror: entry.mirror, galleryMirrors: entry.galleryMirrors }).replace(/</g, "\\u003c");
           const html = shell.replace("<style>", () => entry.preload + "<style>")
-            .replace('<div id="root"></div>', () => '<div id="root">' + entry.markup + '</div><script>window.__balconyDocument=' + state + '</script>');
+            .replace('<div id="root"></div>', () => '<div id="root">' + entry.markup + '</div><style id="balcony-photo-frames">' + entry.baseStyles + '</style><script>window.__balconyDocument=' + state + '</script>');
           response.setHeader("Cache-Control", "public, max-age=0, must-revalidate");
-          response.setHeader("Vercel-CDN-Cache-Control", "public, s-maxage=60");
+          response.setHeader("Vercel-CDN-Cache-Control", "public, s-maxage=30, stale-while-revalidate=30");
           return response.end(html);
         }
       }

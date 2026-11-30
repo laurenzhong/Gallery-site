@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto"
-import { readFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { defineConfig, loadEnv, type Connect, type Plugin, type Rollup } from 'vite'
 import react from '@vitejs/plugin-react'
 import { build as bundleScript } from 'esbuild'
+import { buildBalconyImages } from './scripts/build-balcony-images.ts'
 import archiveSnapshot from "./src/data/yearArchive.json" with { type: "json" }
 import { Agent } from 'node:https'
 import { balconyHeroImage, homeHeroImage, sizedImageUrl } from './src/lib/imageUrl.ts'
@@ -148,8 +149,7 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
       } catch (error) {
         this.warn('Using the responsive Sanity CDN cover directly for this build: ' + String(error))
       }
-      const railMirrors = []
-      let balconyMirror
+      let balconyImages: import("./src/lib/imageUrl.ts").BalconyImages = { photos: [] }
       if (pageContentMode !== 'stable') {
         try {
           const url = sanityReadQueryUrl(projectId, dataset, cmsPublishedPagesQuery)
@@ -157,27 +157,15 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
           if (!response.ok) throw new Error('Could not read the published Balcony page')
           const { result } = await response.json() as { result: { pages: import("./src/lib/cmsQueries.ts").CmsPageContent[] } }
           const page = result.pages.find(p => p.pageKey === 'photobalcony')
-          const hero = [page?.heroPhoto, ...(page?.sections ?? []).flatMap(s => s.type === 'heroSlot' && s.isVisible !== false ? [s.photo] : [])]
-            .find(p => p?.id && p.title && p.src && !p.isHidden && p.categoryIsVisible !== false)
-          if (hero?.src && hero.width) {
-            const cover = { src: hero.src, width: hero.width }
-            balconyMirror = await mirrorCover(cover, balconyHeroImage, "avif").catch(() => mirrorCover(cover, balconyHeroImage))
-          }
-          const rail = page?.balconyChapters
-            ? page.balconyChapters.filter(c => c.isVisible !== false).flatMap(c => c.galleries ?? [])
-                .find(g => g.isVisible !== false && g.presentation === 'portraitRail')?.photos
-            : page?.sections?.flatMap(s => s.type === 'balconyPeriodSlot' && s.isVisible !== false && s.periodKey === 'marchPortraits' ? s.photos ?? [] : [])
-          for (const photo of (rail ?? []).filter(p => p?.src && p.title && !p.isHidden && p.categoryIsVisible !== false).slice(0, 4)) {
-            if (!photo.src || !photo.width) continue
-            const thumb = await mirrorCover({ src: photo.src, width: photo.width }, { widths: [400, 640, 800, 1200], quality: 82 })
-              .catch(() => undefined)
-            if (thumb) railMirrors.push(thumb)
-          }
+          if (page) balconyImages = await buildBalconyImages(page, assetBase,
+            (fileName, source) => { this.emitFile({ type: 'asset', fileName, source }) },
+            message => this.warn(message))
         } catch (error) {
           this.warn('Using the responsive Sanity CDN for the Balcony cover: ' + String(error))
         }
       }
-      this.emitFile({ type: 'asset', fileName: 'balcony-cover.json', source: JSON.stringify({ hero: balconyMirror, rails: railMirrors }) })
+      mkdirSync("node_modules/.tmp", { recursive: true })
+      writeFileSync("node_modules/.tmp/balcony-images.json", JSON.stringify(balconyImages))
       const fontFace = (name: string, style: string) => {
         const bytes = readFileSync(new URL('./src/assets/photography-fonts/' + name + '.woff2', import.meta.url))
         return "@font-face{font-family:" + name + ";font-style:" + style + ";font-weight:600;font-display:block;src:url(data:font/woff2;base64," + bytes.toString('base64') + ") format('woff2')}"
@@ -342,6 +330,10 @@ export default defineConfig(({ mode, isSsrBuild }) => {
       name: "archive-document-assets",
       async generateBundle() {
         this.emitFile({ type: 'asset', fileName: 'entry.html', source: archiveShell() });
+        const images = "node_modules/.tmp/balcony-images.json";
+        if (env.VITE_SANITY_PROJECT_ID && existsSync(images)) {
+          this.emitFile({ type: 'asset', fileName: 'balcony-images.json', source: readFileSync(images) });
+        }
         const result = await bundleScript({ entryPoints: ["src/archiveFirstRows.ts"], bundle: true, minify: true, format: "iife", write: false });
         this.emitFile({ type: "asset", fileName: "rows.js", source: result.outputFiles[0].text });
       },

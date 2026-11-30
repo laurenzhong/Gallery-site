@@ -86,7 +86,7 @@ const noMapPhotos: Photo[] = [];
 
 type InitialArchive = { content: import("./lib/galleryContent").GalleryContent; View: typeof import("./components/YearArchiveExperiment").default };
 
-type InitialBalcony = NonNullable<Window["__balconyDocument"]> & { View: typeof import("./components/BalconyView").BalconyView };
+type InitialBalcony = NonNullable<Window["__balconyDocument"]> & { View: typeof import("./components/BalconyView").BalconyView; firstFrame?: { src: string; image: string } };
 
 function App({ initialArchive, initialBalcony }: { initialArchive?: InitialArchive; initialBalcony?: InitialBalcony }) {
   const BalconyPage = initialBalcony?.View ?? BalconyView;
@@ -464,8 +464,9 @@ function App({ initialArchive, initialBalcony }: { initialArchive?: InitialArchi
             !draftPageKey && !controlledBalcony?.heroPhoto && (content.isLoading || pageContentPreview.isLoading) ? (
               balconyEntry
             ) : <BalconyPage
+              firstFrame={initialBalcony?.firstFrame}
               coverMirror={initialBalcony?.mirror}
-              railMirrors={initialBalcony?.railMirrors}
+              galleryMirrors={initialBalcony?.galleryMirrors}
               storyCoverIds={storyCoverIds}
               photos={photos}
               layout={balconyLayout}
