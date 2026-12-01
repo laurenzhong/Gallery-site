@@ -7,7 +7,7 @@ async function readingCoverStyle(markup) {
   if (!asset) return "";
   const frame = await readFile(resolve("dist/assets/prints-v1", asset, "160.webp")).catch(() => undefined);
   if (!frame) return "";
-  return '<style>img[data-reading-cover="' + asset + '"]{background:center/contain no-repeat url(data:image/webp;base64,' +
+  return '<style>img[data-reading-cover="' + asset + '"]{background:center/cover no-repeat url(data:image/webp;base64,' +
     frame.toString("base64") + ')}</style>';
 }
 

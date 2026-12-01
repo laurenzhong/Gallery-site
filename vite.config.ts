@@ -140,6 +140,7 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
       const queryUrl = sanityReadQueryUrl(projectId, dataset, pageContentMode === 'stable' ? entryQuery
         : `{...(${entryQuery}), "printSections": ${cmsHomePrintSections}}`)
       const assetBase = 'https://cdn.sanity.io/images/' + projectId + '/' + dataset + '/'
+      let coverFrame: { src: string; image: string } | undefined
       const mirrorCover = async (hero: { src: string; width: number } | null | undefined, spec: Pick<typeof homeHeroImage, "widths" | "quality">, format: "webp" | "pjpg" = "webp") => {
         if (!hero?.src?.startsWith(assetBase) || !(hero.width > 0)) return
         const widths = [...new Set(spec.widths.map(width => Math.min(width, hero.width)))]
@@ -159,6 +160,10 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
           images.push(...await Promise.all(widths.slice(start, start + 3).map(width => download(width).catch(() => download(width)))))
         }
         for (const { source, fileName } of images) this.emitFile({ type: 'asset', fileName, source })
+        if (format === "webp") {
+          const frame = images.findLast(i => i.width >= Math.min(640, hero.width) && i.width <= 960 && i.source.length <= 64 * 1024)
+          if (frame) coverFrame = { src: hero.src, image: frame.source.toString("base64") }
+        }
         return { src: hero.src, type, srcset: images.map(i => '/' + i.fileName + ' ' + i.width + 'w').join(', '), fallback: '/' + images.at(-1)!.fileName }
       }
       let mirror
@@ -205,7 +210,7 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
         + 'body:has(main>.hero) .brand-word em{font-family:GallerySuffix,Poppins,Arial,sans-serif}'
       const suffix = (width: number) => new URL(sanityRenditionUrl('https://cdn.sanity.io/', width, homeHeroImage.quality)).search
       this.emitFile({ type: 'asset', fileName: 'photography-entry.json', source: JSON.stringify({
-        queryUrl, homePublication: pageContentMode !== 'stable' ? { query: cmsHomePublicationQuery, url: sanityReadQueryUrl(projectId, dataset, '') } : undefined, assetBase, mediaBase: assetBase === galleryAssetBase ? galleryMediaBase : assetBase, mirror, desktopMirror, printPreviews, homeFormats,
+        queryUrl, homePublication: pageContentMode !== 'stable' ? { query: cmsHomePublicationQuery, url: sanityReadQueryUrl(projectId, dataset, '') } : undefined, assetBase, mediaBase: assetBase === galleryAssetBase ? galleryMediaBase : assetBase, mirror, desktopMirror, coverFrame, printPreviews, homeFormats,
         fallback: suffix(homeHeroImage.fallbackWidth),
         candidates: homeHeroImage.widths.map(width => suffix(width) + ' ' + width + 'w'),
         fonts,

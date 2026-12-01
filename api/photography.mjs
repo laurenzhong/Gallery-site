@@ -37,11 +37,13 @@ function withCover(html, config, entry) {
     head = `<link rel="preload" as="image" fetchpriority="high" ${narrow} ${preload} imagesizes="100vw">` + head;
     if (desktopMirror) head = `<link rel="preload" as="image" fetchpriority="high" media="(min-width: 960px)" type="image/jpeg" href="${desktopMirror.fallback}" imagesrcset="${desktopMirror.srcset}" imagesizes="100vw">` + head;
     const title = escapeHtml(entry.pageTitle?.trim() || "Photography");
-    const photo = `<img class="hero-image" ${responsive} src="${src}" width="${Number(hero.width)}" height="${Number(hero.height)}" alt="" fetchpriority="high">`;
+    const photo = `<img class="hero-image" data-entry-cover ${responsive} src="${src}" width="${Number(hero.width)}" height="${Number(hero.height)}" alt="" fetchpriority="high">`;
     const desktop = desktopMirror ? `<source media="(min-width: 960px)" type="image/jpeg" srcset="${desktopMirror.srcset}" sizes="100vw">` : '';
     const picture = mirror ? `<picture>${desktop}<source type="image/webp" srcset="${mirror.srcset}" sizes="100vw">${photo}</picture>` : photo;
     const firstScreen = `<div class="site-header" aria-hidden="true"></div><main><section class="page-title-band"><h1>${title}</h1></section><section class="hero">${picture}</section></main>`;
-    html = html.replace('<div id="root"></div>', () => `<div id="root">${firstScreen}</div>`);
+    const coverStyle = config.coverFrame?.src === hero.src
+      ? '<style>.hero-image[data-entry-cover]{background-image:url(data:image/webp;base64,' + config.coverFrame.image + ')}</style>' : '';
+    html = html.replace('<div id="root"></div>', () => `<div id="root">${firstScreen}</div>${coverStyle}`);
   }
   // The preload scanner needs the mobile viewport before choosing a cover.
   const metadata = [];

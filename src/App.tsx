@@ -564,6 +564,7 @@ function App({ initialArchive, initialBalcony, initialMap, readingViews }: {
                     )}
                     <img
                       className="hero-image"
+                      data-entry-cover={coverAsset && documentEntry?.hero?.src === coverAsset ? "" : undefined}
                       onError={useCoverMirror ? () => setFailedCover(coverAsset) : undefined}
                       src={sizedImageUrl(photographyHero.src, homeHeroImage.fallbackWidth, homeHeroImage.quality)}
                       srcSet={imageSrcSet(photographyHero.src, homeHeroImage.widths, homeHeroImage.quality)}
