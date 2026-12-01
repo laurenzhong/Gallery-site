@@ -2,6 +2,18 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { Header } from "./components/Header";
 import { AtlasHeading } from "./components/AtlasHeading";
 import { atlasStart, regionalChart } from "./lib/atlasCharts";
+import { adaptCatalog, type CatalogDocuments } from "./lib/galleryContent";
+import { buildPhotoStops, getPhotoMapBounds } from "./lib/photoMapData";
+import { atlasPinImage } from "./lib/photoMapMarker";
+
+export function atlasPinPreloads(documents: CatalogDocuments) {
+  const stops = buildPhotoStops(adaptCatalog("map", documents).photos)
+    .filter(stop => stop.coordinateSource !== "fallback");
+  return {
+    bounds: getPhotoMapBounds(stops),
+    pins: stops.map(({ lat, lng, photo }) => ({ lat, lng, image: atlasPinImage(photo) })),
+  };
+}
 
 function worldPixel([latitude, longitude]: [number, number]) {
   const world = 256 * 2 ** atlasStart.zoom;

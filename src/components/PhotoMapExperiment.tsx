@@ -10,7 +10,7 @@ import type { StoryRoute } from "../data/storyRoutes";
 import { imageSrcSet, sizedImageUrl } from "../lib/imageUrl";
 import { routeStoryHref, useMapRoutes, type PhotoLocationRoute } from "../lib/mapRoutes";
 import { buildPhotoStops, getPhotoMapBounds, getPhotoMapInteractionBoundsFromBounds, getPhotoMapRouteBounds, mergePhotoMapBounds } from "../lib/photoMapData";
-import { photoMapMarkerMarkup } from "../lib/photoMapMarker";
+import { atlasFitOptions, atlasPinImage, atlasZoomOptions, maxClusterRadius, photoMapMarkerMarkup } from "../lib/photoMapMarker";
 import { atlasStart } from "../lib/atlasCharts";
 import { addAtlasGeography } from "../lib/atlasGeography";
 import { addMapBasemap } from "../lib/mapBasemap";
@@ -38,7 +38,7 @@ function printIcon(photo: Photo, count?: number) {
   const img = document.createElement("img");
   img.loading = "lazy";
   img.decoding = "async";
-  img.src = photo.mapSrc ?? sizedImageUrl(photo.src, 160);
+  img.src = atlasPinImage(photo);
   img.alt = "";
   const scale = Math.min(50 / Math.max(1, photo.width), 40 / Math.max(1, photo.height));
   img.style.width = `${Math.max(1, Math.round(photo.width * scale))}px`;
@@ -203,9 +203,7 @@ export function PhotoMapCanvas({ photos, onOpen, compact = false, atlas = false,
       attributionControl: true,
       center: regionalStart ? atlasStart.center : [28.282375, 121.62319],
       zoom: regionalStart ? atlasStart.zoom : 9,
-      minZoom: 3,
-      maxZoom: 16,
-      zoomSnap: 0.5,
+      ...atlasZoomOptions,
       maxBoundsViscosity: 0.75,
     });
 
@@ -217,7 +215,7 @@ export function PhotoMapCanvas({ photos, onOpen, compact = false, atlas = false,
       return markerPhotos.current.get(cover);
     }
     markerLayerRef.current = L.markerClusterGroup({
-      maxClusterRadius: (zoom) => (zoom < 11 ? 72 : 48),
+      maxClusterRadius,
       // Let Leaflet animate the map without the cluster plugin's synchronous
       // layout pass for moving every thumbnail between its old and new parent.
       animate: !atlas,
@@ -257,7 +255,7 @@ export function PhotoMapCanvas({ photos, onOpen, compact = false, atlas = false,
         for (const photo of rest.slice(0, 4)) {
           const image = new Image();
           image.fetchPriority = "low";
-          image.src = photo.mapSrc ?? sizedImageUrl(photo.src, 160);
+          image.src = atlasPinImage(photo);
         }
       });
     }
@@ -316,7 +314,7 @@ export function PhotoMapCanvas({ photos, onOpen, compact = false, atlas = false,
         map.setView(previous.center, previous.zoom, { animate: false });
       } else if (hasLocatedPhotos || (!publishedDataStatus && routes.length)) {
         map.setMaxBounds(interactionBounds);
-        map.fitBounds(visibleBounds, { padding: [40, 40], maxZoom: 11, animate: false });
+        map.fitBounds(visibleBounds, atlasFitOptions);
       }
       const remember = () => { lastAtlasView.current = { center: map.getCenter(), zoom: map.getZoom() }; };
       if (!publishedDataStatus && hasLocatedPhotos) remember();
