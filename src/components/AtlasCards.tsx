@@ -1,6 +1,7 @@
 import type { Photo } from "../data/photos";
+import { useLayoutEffect, useRef } from "react";
 import type { StoryRoute } from "../data/storyRoutes";
-import { sizedImageUrl } from "../lib/imageUrl";
+import { imageSrcSet, sizedImageUrl } from "../lib/imageUrl";
 import { routeStoryHref } from "../lib/mapRoutes";
 import type { PhotoStop } from "../lib/photoMapData";
 
@@ -11,8 +12,22 @@ function coordinateLabel(stop: PhotoStop) {
 }
 
 export function AtlasPrint({ photo, onOpen }: { photo: Photo; onOpen: () => void }) {
+  const full = useRef<HTMLImageElement>(null);
+  useLayoutEffect(() => {
+    const image = full.current;
+    if (!image || (image.complete && image.naturalWidth)) return;
+    const url = new URL(photo.mapSrc ?? sizedImageUrl(photo.src, 160), location.origin).href;
+    const marker = Array.from(document.querySelectorAll<HTMLImageElement>(".atlas-pin img"))
+      .find(i => i.complete && i.naturalWidth && i.currentSrc === url);
+    if (!marker) return;
+    image.style.backgroundImage = `url(${JSON.stringify(marker.currentSrc)})`;
+    return () => { image.style.backgroundImage = ""; };
+  }, [photo.mapSrc, photo.src]);
   return <button type="button" className="atlas-print" onClick={onOpen} aria-label={`Open photograph: ${photo.title}`}>
-    <img src={photo.previewSrc ?? sizedImageUrl(photo.src, 800)} alt={photo.altText ?? photo.title} />
+    <img ref={full} src={photo.previewSrc ?? sizedImageUrl(photo.src, 800)}
+      srcSet={photo.previewSrc ? undefined : imageSrcSet(photo.src, [160, 320, 480, 640, 960, 1400])}
+      loading="lazy" sizes="auto, (max-width: 760px) 34vw, 25vw" fetchPriority="high"
+      onLoad={event => { event.currentTarget.style.backgroundImage = ""; }} alt={photo.altText ?? photo.title} />
     <span aria-hidden="true">↗</span>
   </button>;
 }

@@ -6,7 +6,7 @@ import { useCatalogPhotoDetail, type GalleryContent } from "../lib/galleryConten
 import { imageSrcSet, sizedImageUrl } from "../lib/imageUrl";
 import { collectArchive, gridSizes, gridWidths, justifiedWidths, layoutRows, photoRatio, singleSizes, type ArchivePhoto, type GridSize } from "../lib/yearArchive";
 import { AdvancedPhotoLightbox } from "./AdvancedPhotoLightbox";
-import { GalleryThumbnail, GalleryThumbnailsPaused } from "./GalleryThumbnail";
+import { GalleryThumbnail, GalleryThumbnailsPaused, ScheduleVisiblePhotos } from "./GalleryThumbnail";
 import { BackToTop } from "./BackToTop";
 
 export type ArchiveProps = {
@@ -64,9 +64,9 @@ function ArchiveImage({ photo, eager, first, sizes, justified }: {
 }) {
   const sources = useMemo(() => photo.previewSrc ? undefined : imageSrcSet(photo.src, justified ? justifiedWidths : gridWidths),
     [photo.src, photo.previewSrc, justified]);
-  return <GalleryThumbnail src={photo.previewSrc ?? sizedImageUrl(photo.src, 640)} srcSet={sources}
+  return <ScheduleVisiblePhotos value={!eager}><GalleryThumbnail src={photo.previewSrc ?? sizedImageUrl(photo.src, 640)} srcSet={sources}
     sizes={(eager ? "" : "auto, ") + sizes} width={photo.width} height={photo.height}
-    loading={eager ? "eager" : "lazy"} fetchPriority={first ? "high" : undefined} decoding="async" alt="" />;
+    loading={eager ? "eager" : "lazy"} fetchPriority={first ? "high" : undefined} decoding="async" alt="" /></ScheduleVisiblePhotos>;
 }
 
 function readSelection() {

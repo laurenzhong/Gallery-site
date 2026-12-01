@@ -2,6 +2,15 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
+async function readingCoverStyle(markup) {
+  const asset = / data-reading-cover="([a-f0-9]+-\d+x\d+\.(?:jpe?g|png|webp))"/i.exec(markup)?.[1];
+  if (!asset) return "";
+  const frame = await readFile(resolve("dist/assets/prints-v1", asset, "160.webp")).catch(() => undefined);
+  if (!frame) return "";
+  return '<style>img[data-reading-cover="' + asset + '"]{background:center/contain no-repeat url(data:image/webp;base64,' +
+    frame.toString("base64") + ')}</style>';
+}
+
 let template;
 export default async function handler(request, response) {
   template ??= Promise.all([
@@ -23,7 +32,8 @@ export default async function handler(request, response) {
         const markup = renderer.readingMarkup(result, slug);
         if (markup) {
           const state = JSON.stringify(result).replace(/</g, "\\u003c");
-          const html = shell.replace('<div id="root"></div>', () =>
+          const cover = await readingCoverStyle(markup);
+          const html = shell.replace('</head>', () => cover + '</head>').replace('<div id="root"></div>', () =>
             '<div id="root">' + markup + '</div><script>window.__readingDocument=' + state + '</script>');
           response.setHeader("Cache-Control", "public, max-age=0, must-revalidate");
           response.setHeader("Vercel-CDN-Cache-Control", "public, s-maxage=30, stale-while-revalidate=30");

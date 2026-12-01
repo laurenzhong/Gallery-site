@@ -26,6 +26,7 @@ function withCover(html, config, entry) {
   if (frames.length) html = html.replace("</body>", () => "<style>" + frames.join("") + "</style></body>");
   const initial = JSON.stringify({ ...publicEntry, mirror, desktopMirror, formats }).replace(/</g, "\\u003c");
   let head = `<script>window.__photographyEntry=${initial}</script>`;
+  if (config.homePublication) head += '<link rel="preload" as="fetch" href="/api/home-publication" crossorigin="anonymous" fetchpriority="low">';
   if (hero?.src?.startsWith(config.assetBase) && hero.width > 0 && hero.height > 0) {
     const photoUrl = (config.mediaBase ?? config.assetBase) + hero.src.slice(config.assetBase.length);
     const src = escapeHtml(photoUrl + config.fallback);

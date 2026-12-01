@@ -682,6 +682,19 @@ export function cmsPlacementReferences(readPages: boolean) {
     "pageContent": ${readPages ? `${publishedPageSelector} ${pageReferences}` : "[]"}`;
 }
 
+// Use the same public projections as the individual homepage reads.
+export const cmsHomePublicationQuery = `{
+  "photos": ${cmsPhotosQuery}, "notes": ${cmsHomeStoriesQuery},
+  "homepageLayout": ${cmsHomepageLayoutQuery}, "publication": ${cmsPublishedPagesQuery}
+}`;
+
+export type HomePublication = {
+  photos: CmsPhoto[];
+  notes: { stories: CmsStory[]; balconyPlacements: CmsPhotobalconyLayout | null };
+  homepageLayout: CmsHomepageLayout | null;
+  publication: { pages: CmsPageContent[]; storyCoverIds: string[] };
+};
+
 export function cmsJournalQuery(readPages: boolean) {
   return `{
     "photos": ${cmsPhotosQuery},

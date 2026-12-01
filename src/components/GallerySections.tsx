@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import type { Photo } from "../data/photos";
 import type { HomepageContentSection, HomepageLayout } from "../lib/homepageLayout";
 import { printDirectory } from "../lib/publishedPrints";
-import { galleryAssetBase, imageSrcSet, sizedImageUrl } from "../lib/imageUrl";
+import { publishedAssetName, imageSrcSet, sizedImageUrl } from "../lib/imageUrl";
 import { enablePinnedGalleryScroll } from "../lib/pinnedGalleryScroll";
 import { LandscapeSection } from "./LandscapeSection";
 import { GalleryThumbnail } from "./GalleryThumbnail";
@@ -212,8 +212,7 @@ function ReferencePhoto({
 }) {
   const { width, widths, sizes } = referenceImageLayout(className);
   const previewFrame = className.startsWith("plants-reference-full") || className === "plants-reference-square";
-  const [assetName, query] = photo.src.slice(galleryAssetBase.length).split("?");
-  const asset = previewFrame && photo.src.startsWith(galleryAssetBase) && (!query || query === "w=2560&q=90&auto=format&fit=max") ? assetName : undefined;
+  const asset = previewFrame ? publishedAssetName(photo.src) : undefined;
   const formats = typeof window !== "undefined" && asset ? window.__photographyEntry?.formats?.[asset] : undefined;
   const modernSrcSet = formats?.map(w => `/${printDirectory}/${asset}/${w}.avif ${w}w`).join(", ");
   const image = (

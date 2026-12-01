@@ -15,11 +15,17 @@ export function sizedImageUrl(src: string, width: number, quality = 82) {
   return galleryImageUrl(sanityRenditionUrl(src, width, quality));
 }
 
-function publishedSize(src: string, width: number, quality: number) {
-  if (!src.startsWith(galleryAssetBase) || quality > 90) return;
+export function publishedAssetName(src: string) {
+  if (!src.startsWith(galleryAssetBase)) return;
   const [asset, query] = src.slice(galleryAssetBase.length).split("?");
+  if (published[asset] && (!query || query === "w=2560&q=90&auto=format&fit=max")) return asset;
+}
+
+function publishedSize(src: string, width: number, quality: number) {
+  if (quality > 90) return;
+  const asset = publishedAssetName(src);
+  if (!asset) return;
   const widths = published[asset];
-  if (!widths || (query && query !== "w=2560&q=90&auto=format&fit=max")) return;
   const originalWidth = Number(/-(\d+)x\d+\./.exec(asset)?.[1]);
   const chosen = widths.find(w => w >= Math.min(width, originalWidth));
   if (chosen && (chosen >= 960 || quality <= 84)) return { width: chosen, url: "/" + printPath(asset, chosen) };

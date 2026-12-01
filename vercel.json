@@ -4,7 +4,8 @@
   "functions": {
     "api/photography.mjs": { "includeFiles": "{dist-ssr/photography.html,dist/photography-entry.json}" },
     "api/balcony.mjs": { "includeFiles": "{dist/index.html,dist-ssr/balcony-images.json,dist-ssr/entry.html,dist-ssr/archive.mjs}" },
-    "api/reading.mjs": { "includeFiles": "{dist/index.html,dist-ssr/entry.html,dist-ssr/archive.mjs}" },
+    "api/home-publication.mjs": { "includeFiles": "dist/photography-entry.json" },
+    "api/reading.mjs": { "includeFiles": "{dist/index.html,dist/assets/prints-v1/*/160.webp,dist-ssr/entry.html,dist-ssr/archive.mjs}" },
     "api/archive.mjs": { "includeFiles": "dist-ssr/{entry.html,archive.mjs,rows.js}" }
   },
   "routes": [

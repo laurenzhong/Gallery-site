@@ -104,7 +104,7 @@
 .atlas-card__bar, .atlas-card__meta { color: #536157; font: 11px/1.5 ui-monospace, Consolas, monospace; }
 .atlas-card__bar { letter-spacing: .08em; text-transform: uppercase; }
 .atlas-print { display: grid; position: relative; place-items: center; width: 100%; min-height: 100px; flex: 1; padding: 10px; border: 0; border-radius: 4px; background: #e6e7dd; }
-.atlas-print img { position: absolute; inset: 10px; width: calc(100% - 20px); height: calc(100% - 20px); object-fit: contain; }
+.atlas-print img { position: absolute; inset: 10px; width: calc(100% - 20px); height: calc(100% - 20px); object-fit: contain; background: center / contain no-repeat; }
 .atlas-print > span { position: absolute; bottom: 7px; right: 7px; display: grid; place-items: center; width: 28px; height: 28px; background: #fffdf5ed; color: #273e31; border-radius: 50%; }
 .atlas-card h2 { margin: 8px 0 4px; font: 400 clamp(25px, 2.5vw, 42px)/1.14 "Playfair Display", Georgia, serif; letter-spacing: -.045em; overflow-wrap: anywhere; }
 .atlas-card p { margin: 4px 0 0; font: 14px/1.55 system-ui, sans-serif; color: #566256; }

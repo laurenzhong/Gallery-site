@@ -9,7 +9,7 @@ import {
 } from "../data/stories";
 import { aboutPortraitSources } from "../lib/aboutPortrait";
 import { photoPath, storyPath } from "../lib/routes";
-import { imageSrcSet, sizedImageUrl } from "../lib/imageUrl";
+import { imageSrcSet, publishedAssetName, sizedImageUrl } from "../lib/imageUrl";
 
 type PhotoStoryProps = {
   photos: Photo[];
@@ -76,6 +76,7 @@ function StoryEntry({
     <article className={`story-entry story-entry--${align}`}>
       <div className="story-entry-photo">
         <img
+          data-reading-cover={priority ? publishedAssetName(photo.src) : undefined}
           src={sizedImageUrl(photo.src, 960, 85)}
           srcSet={imageSrcSet(photo.src, [360, 600, 800, 960, 1280, 1600, 2000], w => w < 960 ? 84 : 85)}
           sizes="(max-width: 640px) calc(100vw - 32px), (max-width: 1000px) 92vw, (max-width: 1320px) 46vw, 610px"

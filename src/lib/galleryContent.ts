@@ -629,6 +629,16 @@ async function loadCmsContent({ onPublishedHero, onHomePhotoMeta, onJournalPages
   onJournalPages?: (pages: CmsPageContent[]) => void;
 }): Promise<GalleryContent> {
   const readPages = usesPublishedPageContent(import.meta.env.VITE_PAGE_CONTENT_MODE, window.location.search);
+  if (onPublishedHero && readPages && window.__photographyEntry && window.__galleryHomePublication) {
+    const entry = window.__photographyEntry;
+    onPublishedHero({ photo: toReferencedPhoto(entry.settings?.heroPhoto), entryHero: entry.hero });
+    const data = await window.__galleryHomePublication;
+    if (data?.photos?.length && data.notes && data.publication) {
+      return validateGalleryContent({ photos: data.photos, stories: data.notes.stories, siteSettings: entry.settings,
+        homepageLayout: data.homepageLayout, pageContent: data.publication.pages, photobalconyLayout: null },
+        data.notes.balconyPlacements);
+    }
+  }
   if (onJournalPages) {
     try {
       const documents = await fetchPreloadedCms<CmsGalleryDocuments>(cmsJournalQuery(readPages));

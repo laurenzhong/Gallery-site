@@ -5,7 +5,7 @@ import react from '@vitejs/plugin-react'
 import { build as bundleScript } from 'esbuild'
 import { buildBalconyImages } from './scripts/build-balcony-images.ts'
 import { copyPrints, homePrintPreviews, preparePrints } from './scripts/build-published-prints.ts'
-import { cmsHomePrintSections, type HomePrintSection } from './src/lib/cmsQueries.ts'
+import { cmsHomePublicationQuery, cmsHomePrintSections, type HomePrintSection } from './src/lib/cmsQueries.ts'
 import archiveSnapshot from "./src/data/yearArchive.json" with { type: "json" }
 import { Agent } from 'node:https'
 import { balconyHeroImage, homeHeroImage, galleryAssetBase, galleryMediaBase, sanityRenditionUrl } from './src/lib/imageUrl.ts'
@@ -205,7 +205,7 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
         + 'body:has(main>.hero) .brand-word em{font-family:GallerySuffix,Poppins,Arial,sans-serif}'
       const suffix = (width: number) => new URL(sanityRenditionUrl('https://cdn.sanity.io/', width, homeHeroImage.quality)).search
       this.emitFile({ type: 'asset', fileName: 'photography-entry.json', source: JSON.stringify({
-        queryUrl, assetBase, mediaBase: assetBase === galleryAssetBase ? galleryMediaBase : assetBase, mirror, desktopMirror, printPreviews, homeFormats,
+        queryUrl, homePublication: pageContentMode !== 'stable' ? { query: cmsHomePublicationQuery, url: sanityReadQueryUrl(projectId, dataset, '') } : undefined, assetBase, mediaBase: assetBase === galleryAssetBase ? galleryMediaBase : assetBase, mirror, desktopMirror, printPreviews, homeFormats,
         fallback: suffix(homeHeroImage.fallbackWidth),
         candidates: homeHeroImage.widths.map(width => suffix(width) + ' ' + width + 'w'),
         fonts,
@@ -302,7 +302,14 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
             }).catch(() => undefined);
             window.__galleryHomeEntry = { readPages, request };
           }
-          if (readPages) {
+          const combined = isHome && readPages && window.__photographyEntry && ${usePageContent};
+          if (combined) {
+            const request = fetch('/api/home-publication', { priority: 'low' }).then(async response => {
+              if (response.ok) return (await response.json()).result;
+            }).catch(() => undefined);
+            window.__galleryHomePublication = request;
+            window.__galleryBalconyPages = request.then(data => data?.publication);
+          } else if (readPages) {
             const pagesUrl = ${pageContentUrl};
             if (isBalcony) {
               window.__galleryBalconyPages = fetch(pagesUrl, { priority: 'high' }).then(async response => {
@@ -317,7 +324,7 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
               }).catch(() => undefined);
             } else preload(pagesUrl);
           }
-          preload(${photoCatalogUrl});
+          if (!combined) preload(${photoCatalogUrl});
         }
       }
     }
