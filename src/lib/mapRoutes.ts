@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { storyRoutes } from "../data/routes";
 import type { RouteCoordinate, StoryRoute, StoryRouteStop } from "../data/storyRoutes";
-import { cmsMapRoutesQuery, type CmsMapRoute } from "./cmsQueries";
+import { cmsMapPhotoStopsQuery, cmsMapRoutesQuery, type CmsMapRoute } from "./cmsQueries";
 import { calculateMapRouteStats, formatRouteAscent, formatRouteDistance, formatRouteDuration, parseGpxTrack, resolveRouteStopPosition, trackPointsFromCoordinates, type MapRouteTrackPoint } from "./mapRouteStats";
 import { fetchCms, isSanityConfigured } from "./sanity";
 
@@ -111,6 +111,39 @@ async function toStoryRoute(route: CmsMapRoute): Promise<StoryRoute | null> {
 }
 
 type MapRoutesState = { routes: StoryRoute[]; status: "loading" | "ready" | "error" };
+
+export type PhotoLocationRoute = Pick<StoryRoute, "title" | "titleEmphasis" | "photoSelection"> & {
+  stops: Pick<StoryRouteStop, "coordinate" | "photoIds" | "title">[];
+};
+
+export function useMapPhotoLocations(enabled: boolean) {
+  const [locations, setLocations] = useState<PhotoLocationRoute[]>();
+  useEffect(() => {
+    if (!enabled || locations || !isSanityConfigured()) return;
+    let active = true;
+    async function load() {
+      const records = await fetchCms<CmsMapRoute[]>(cmsMapPhotoStopsQuery);
+      const result = await Promise.all(records.map(async route => {
+        const stops = route.stops ?? [];
+        let track: RouteCoordinate[] = [];
+        // Older stops can refer to a GPX point by index without storing its coordinates.
+        if (stops.some(stop => Number.isInteger(stop.trackIndex) && !resolveRouteStopPosition([], stop.coordinate))) {
+          const id = route.sourceRouteId ?? `cms-${route.id}`;
+          const [full] = await fetchCms<CmsMapRoute[]>(cmsMapRoutesQuery(id)).catch(() => []);
+          if (full) track = (await routeTrack(full)).coordinates;
+        }
+        return { title: route.title, stops: stops.flatMap(stop => {
+          const position = resolveRouteStopPosition(track, stop.coordinate, stop.trackIndex);
+          return position && stop.title?.trim() ? [{ title: stop.title.trim(), coordinate: position.coordinate, photoIds: stop.photoIds }] : [];
+        }) };
+      }));
+      if (active) setLocations(result);
+    }
+    void load().catch(() => { /* GPS photographs remain available if the stop index is offline. */ });
+    return () => { active = false; };
+  }, [enabled, locations]);
+  return isSanityConfigured() ? locations : storyRoutes;
+}
 
 export function useCmsMapRoutes(onlyId?: string, priorityId?: string, enabled = true) {
   const [state, setState] = useState<MapRoutesState>(() => ({

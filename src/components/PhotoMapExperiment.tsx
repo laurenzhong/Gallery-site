@@ -8,7 +8,7 @@ import "leaflet.markercluster/dist/MarkerCluster.css";
 import type { Photo } from "../data/photos";
 import type { StoryRoute } from "../data/storyRoutes";
 import { imageSrcSet, sizedImageUrl } from "../lib/imageUrl";
-import { routeStoryHref, useMapRoutes } from "../lib/mapRoutes";
+import { routeStoryHref, useMapRoutes, type PhotoLocationRoute } from "../lib/mapRoutes";
 import { buildPhotoStops, getPhotoMapBounds, getPhotoMapInteractionBoundsFromBounds, getPhotoMapRouteBounds, mergePhotoMapBounds } from "../lib/photoMapData";
 import { photoMapMarkerMarkup } from "../lib/photoMapMarker";
 import { atlasStart } from "../lib/atlasCharts";
@@ -64,7 +64,7 @@ type PhotoMapExperimentProps = {
   publishedDataStatus?: "loading" | "error";
 };
 
-function routeLabel(route: StoryRoute) {
+function routeLabel(route: Pick<StoryRoute, "title" | "titleEmphasis">) {
   return `${route.title}${route.titleEmphasis ? ` ${route.titleEmphasis}` : ""}`;
 }
 
@@ -83,8 +83,12 @@ export function PhotoMapExperiment(props: PhotoMapExperimentProps) {
   return <PhotoMapCanvas {...props} routes={routes} />;
 }
 
-export function PhotoMapCanvas({ photos, onOpen, compact = false, atlas = false, showRoutesOnly = false, publishedDataStatus, routes, onRouteFocus }: PhotoMapExperimentProps & {
+export function PhotoMapCanvas({ photos, onOpen, compact = false, atlas = false, showRoutesOnly = false, publishedDataStatus, routes, photoLocations = routes, viewedPhotoId, routeStatus, onRetryRoutes, onRouteFocus }: PhotoMapExperimentProps & {
   routes: StoryRoute[];
+  photoLocations?: PhotoLocationRoute[];
+  viewedPhotoId?: string;
+  routeStatus?: "loading" | "ready" | "error";
+  onRetryRoutes?: () => void;
   onRouteFocus?: () => void;
 }) {
   const mapElement = useRef<HTMLDivElement | null>(null);
@@ -96,6 +100,7 @@ export function PhotoMapCanvas({ photos, onOpen, compact = false, atlas = false,
   const markersRef = useRef<Map<string, Marker>>(new Map());
   const [activeIndex, setActiveIndex] = useState(0);
   const [atlasPhotoId, setAtlasPhotoId] = useState<string | null>(null);
+  const [groupIds, setGroupIds] = useState<string[]>([]);
   const [visiblePhotoCount, setVisiblePhotoCount] = useState(0);
   const markerPhotos = useRef(new WeakMap<Marker, Photo>());
   const selectedAtlasMarker = useRef<Marker | null>(null);
@@ -120,7 +125,7 @@ export function PhotoMapCanvas({ photos, onOpen, compact = false, atlas = false,
       if (photo.legacyId) photoById.set(photo.legacyId, photo);
     });
     const attached = new Map<string, { lat: number; lng: number; note: string }>();
-    routes.forEach((route) => route.stops.forEach((stop) => {
+    photoLocations.forEach((route) => route.stops.forEach((stop) => {
       if (route.photoSelection === "gps") return;
       stop.photoIds?.forEach((photoId) => {
         if (attached.has(photoId)) return;
@@ -136,14 +141,14 @@ export function PhotoMapCanvas({ photos, onOpen, compact = false, atlas = false,
       const photo = photoById.get(photoId);
       return photo ? [[photo.id, { photo, ...position, area: photo.category, coordinateSource: "route" as const }]] : [];
     }));
-  }, [baseStops, photos, routes]);
+  }, [baseStops, photos, photoLocations]);
   const stops = useMemo(() => baseStops.map((stop) => routePhotoStops.get(stop.photo.id) ?? stop), [baseStops, routePhotoStops]);
   const photoBounds = useMemo(() => getPhotoMapBounds(stops), [stops]);
   const routeBounds = useMemo(() => getPhotoMapRouteBounds(routes), [routes]);
   const hasLocatedPhotos = stops.some(stop => stop.coordinateSource !== "fallback");
   const allBounds = useMemo(() => !routes.length ? photoBounds : !hasLocatedPhotos ? routeBounds
     : mergePhotoMapBounds(photoBounds, routeBounds), [hasLocatedPhotos, photoBounds, routeBounds, routes.length]);
-  const visibleBounds = showRoutesOnly ? routeBounds : allBounds;
+  const visibleBounds = showRoutesOnly ? routeBounds : atlas ? photoBounds : allBounds;
   const interactionBounds = useMemo(() => getPhotoMapInteractionBoundsFromBounds(visibleBounds), [visibleBounds]);
   const areas = useMemo(() => ["All places", ...Array.from(new Set(stops.map((stop) => stop.area)))], [stops]);
   const selectedArea = requestedArea && areas.includes(requestedArea) ? requestedArea : "All places";
@@ -152,9 +157,20 @@ export function PhotoMapCanvas({ photos, onOpen, compact = false, atlas = false,
     [selectedArea, stops],
   );
   const atlasStops = useMemo(() => filteredStops.filter(stop => stop.coordinateSource !== "fallback"), [filteredStops]);
-  const atlasStop = atlasStops.find(stop => stop.photo.id === atlasPhotoId)
-    ?? atlasStops.find(stop => atlasPhotoId !== null && stop.photo.legacyId === atlasPhotoId);
-  const printIndex = atlasStop ? atlasStops.indexOf(atlasStop) : -1;
+  const groupStops = useMemo(() => {
+    if (!groupIds.length) return [];
+    const byId = new Map(atlasStops.map(stop => [stop.photo.id, stop]));
+    for (const stop of atlasStops) {
+      if (stop.photo.legacyId) byId.set(stop.photo.legacyId, stop);
+    }
+    return groupIds.flatMap(id => byId.get(id) ?? []);
+  }, [atlasStops, groupIds]);
+  const groupPhotos = useMemo(() => groupStops.map(stop => stop.photo), [groupStops]);
+  const printIndex = groupStops.findIndex(({ photo }) => photo.id === atlasPhotoId || (atlasPhotoId !== null && photo.legacyId === atlasPhotoId));
+  const atlasStop = groupStops[printIndex];
+  useEffect(() => {
+    if (viewedPhotoId && groupPhotos.some(photo => photo.id === viewedPhotoId)) setAtlasPhotoId(viewedPhotoId);
+  }, [viewedPhotoId, groupPhotos]);
   const routePhotos = useMemo(() => atlas && showRoutesOnly && selectedRoute
     ? resolveRouteStopPhotos(selectedRoute, photos) : [], [atlas, showRoutesOnly, selectedRoute, photos]);
   const activeStop = stops[activeIndex] ?? stops[0];
@@ -202,6 +218,9 @@ export function PhotoMapCanvas({ photos, onOpen, compact = false, atlas = false,
     }
     markerLayerRef.current = L.markerClusterGroup({
       maxClusterRadius: (zoom) => (zoom < 11 ? 72 : 48),
+      // Let Leaflet animate the map without the cluster plugin's synchronous
+      // layout pass for moving every thumbnail between its old and new parent.
+      animate: !atlas,
       spiderfyOnMaxZoom: true,
       spiderfyShapePositions: atlas ? expandedPhotoPositions : undefined,
       spiderfyDistanceMultiplier: 1.35,
@@ -224,8 +243,22 @@ export function PhotoMapCanvas({ photos, onOpen, compact = false, atlas = false,
     if (atlas) {
       markerLayerRef.current.on("clusterclick clusterkeypress", event => {
         if (event.type === "clusterkeypress" && (event as L.LeafletKeyboardEvent).originalEvent.key !== "Enter") return;
-        const cover = clusterCover(event.layer);
-        if (cover) setAtlasPhotoId(cover.id);
+        const cluster: L.MarkerCluster = event.layer;
+        const cover = clusterCover(cluster);
+        if (!cover) return;
+        const members = cluster.getAllChildMarkers().flatMap(marker => {
+          const photo = markerPhotos.current.get(marker);
+          return photo ? [photo] : [];
+        });
+        const rest = members.filter(photo => photo.id !== cover.id);
+        setGroupIds([cover.id, ...rest.map(photo => photo.id)]);
+        setAtlasPhotoId(cover.id);
+        // Warm only a few small pins while the cluster is opening.
+        for (const photo of rest.slice(0, 4)) {
+          const image = new Image();
+          image.fetchPriority = "low";
+          image.src = photo.mapSrc ?? sizedImageUrl(photo.src, 160);
+        }
       });
     }
     if (atlas) map.attributionControl.setPrefix(false);
@@ -333,6 +366,7 @@ export function PhotoMapCanvas({ photos, onOpen, compact = false, atlas = false,
     if (!routeLayer) return;
 
     routeLayer.clearLayers();
+    if (atlas && !showRoutesOnly) return;
     routes.forEach((route, routeIndex) => {
       const color = route.color ?? ["#a1493e", "#315d5a", "#78613d", "#5d4e78", "#3f6880", "#8b5e54"][routeIndex % 6];
       const line = L.polyline(route.track, {
@@ -383,7 +417,6 @@ export function PhotoMapCanvas({ photos, onOpen, compact = false, atlas = false,
     markersRef.current.clear();
     const nextMarkers: Marker[] = [];
     filteredStops.filter((stop) => !showRoutesOnly && stop.coordinateSource !== "fallback").forEach((stop) => {
-      const index = stops.findIndex((item) => item.photo.id === stop.photo.id);
       const isLandscape = stop.photo.width > stop.photo.height * 1.15;
       const iconWidth = isLandscape ? 78 : 52;
       const marker = L.marker([stop.lat, stop.lng], {
@@ -396,7 +429,14 @@ export function PhotoMapCanvas({ photos, onOpen, compact = false, atlas = false,
         keyboard: true,
         title: [stop.photo.spot || stop.photo.place, stop.photo.title].filter(Boolean).join(" / "),
       });
-      const pick = () => atlas ? setAtlasPhotoId(stop.photo.id) : setActiveIndex(index);
+      const pick = () => {
+        if (atlas) {
+          setGroupIds(ids => ids.includes(stop.photo.id) ? ids : [stop.photo.id]);
+          setAtlasPhotoId(stop.photo.id);
+        } else {
+          setActiveIndex(stops.indexOf(stop));
+        }
+      };
       markerPhotos.current.set(marker, stop.photo);
       marker.on("click", pick);
       marker.on("keydown", (event) => {
@@ -502,8 +542,14 @@ export function PhotoMapCanvas({ photos, onOpen, compact = false, atlas = false,
         <button type="button" onClick={() => mapRef.current?.zoomOut(1, { animate: !atlas })} aria-label="Zoom out">−</button>
         <button type="button" onClick={() => {
           if (atlas && showRoutesOnly && selectedRoute) selectRoute(null);
-          else mapRef.current?.fitBounds(visibleBounds, { padding: [40, 40], maxZoom: 11 });
-        }} aria-label={showRoutesOnly ? "Show all routes" : "Show all photos and routes"}>◎</button>
+          else {
+            if (atlas && !showRoutesOnly) {
+              setGroupIds([]);
+              setAtlasPhotoId(null);
+            }
+            mapRef.current?.fitBounds(visibleBounds, { padding: [40, 40], maxZoom: 11 });
+          }
+        }} aria-label={showRoutesOnly ? "Show all routes" : atlas ? "Show all photos" : "Show all photos and routes"}>◎</button>
         <button type="button" onClick={locateUser} aria-label="定位到我的位置" aria-busy={locationStatus === "locating"}>⌖</button>
       </div>
       {(!atlas || locationStatus !== "idle") && <p className="photo-map-experiment__status" role="status" aria-live="polite">{locationLabel}</p>}
@@ -550,7 +596,10 @@ export function PhotoMapCanvas({ photos, onOpen, compact = false, atlas = false,
           <div className="map-hub-demo__map-frame"><div className="photo-map-experiment__stage">{mapCanvas}</div></div>
         </div> : mapCanvas}
 
-        {atlas && (showRoutesOnly ? <AtlasRouteCard routes={routes} route={selectedRoute} stopIndex={routeStopIndex}
+        {atlas && (showRoutesOnly && !routes.length && routeStatus !== undefined ? <aside className="map-hub-demo__sidebar" aria-live="polite">
+          <p>{routeStatus === "loading" ? "Loading walking routes…" : routeStatus === "error" ? "Walking routes could not be loaded." : "No published walking routes."}</p>
+          {routeStatus === "error" && <button type="button" onClick={onRetryRoutes}>Retry routes</button>}
+        </aside> : showRoutesOnly ? <AtlasRouteCard routes={routes} route={selectedRoute} stopIndex={routeStopIndex}
           stopPhotos={routePhotos[routeStopIndex] ?? []} onRoute={selectRoute}
           onStop={(i) => {
             const stop = selectedRoute?.stops[i];
@@ -559,13 +608,13 @@ export function PhotoMapCanvas({ photos, onOpen, compact = false, atlas = false,
             mapRef.current?.panInside(stop.coordinate, { padding: [48, 48], animate: false });
           }}
           onOpen={photo => onOpen(photos.findIndex(p => p.id === photo.id), routePhotos[routeStopIndex])}
-        /> : atlasStop ? <AtlasPhotoCard onClose={() => setAtlasPhotoId(null)} stop={atlasStop} index={printIndex} count={atlasStops.length}
-          onMove={delta => {
-            const next = atlasStops[(printIndex + delta + atlasStops.length) % atlasStops.length];
+        /> : atlasStop ? <AtlasPhotoCard onClose={() => { setGroupIds([]); setAtlasPhotoId(null); }} stop={atlasStop} index={printIndex} photos={groupPhotos}
+          onSelect={index => {
+            const next = groupStops[index];
             setAtlasPhotoId(next.photo.id);
-            mapRef.current?.setView([next.lat, next.lng], Math.max(mapRef.current.getZoom(), 13), { animate: false });
+            mapRef.current?.panInside([next.lat, next.lng], { padding: [48, 48] });
           }}
-          onOpen={() => atlasStop && onOpen(photos.findIndex(p => p.id === atlasStop.photo.id), atlasStops.map(s => s.photo))}
+          onOpen={() => onOpen(photos.findIndex(p => p.id === atlasStop.photo.id), groupPhotos)}
         /> : publishedDataStatus ? <aside className="map-hub-demo__sidebar" aria-live="polite">
           <p>{publishedDataStatus === "loading" ? "Loading the photo archive…" : "The photo archive could not be loaded."}</p>
           {publishedDataStatus === "error" && <a href={window.location.href}>Reload photographs</a>}

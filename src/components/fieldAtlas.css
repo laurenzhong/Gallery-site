@@ -112,6 +112,9 @@
 .atlas-card__actions button, .atlas-route button { min-height: 44px; border: 0; background: transparent; }
 .atlas-card__actions > button { padding: 0; color: var(--atlas-accent); font-size: 13px; }
 .atlas-card__actions > div { gap: 4px; }
+.atlas-card .advanced-lightbox-filmstrip { grid-column: 1 / -1; border-color: var(--atlas-line); }
+.atlas-card .advanced-lightbox-filmstrip__thumbnail { background: transparent; border-color: var(--atlas-line); }
+.atlas-card .advanced-lightbox-filmstrip__thumbnail[aria-current="true"] { outline: 2px solid var(--atlas-accent); outline-offset: 1px; }
 .atlas-card__actions > div button { width: 44px; border: 1px solid var(--atlas-line); border-radius: 50%; font-size: 18px; }
 .atlas-route__stops { display: grid; }
 .atlas-route__stops button { padding: 10px 0; border-bottom: 1px solid var(--atlas-line); text-align: left; }

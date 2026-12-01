@@ -323,6 +323,15 @@ const cmsPhotoProjection = `{
 
 export const cmsPhotosQuery = `${cmsVisiblePhotos} ${cmsPhotoProjection}`;
 
+export const cmsMapPhotoStopsQuery = `*[_type == "mapRoute" && isVisible != false &&
+  coalesce(photoSelection, select(sourceRouteId == "gpx-trail-demo" => "gps", "manual")) != "gps" &&
+  count(stops[count(photos) > 0]) > 0] | order(_updatedAt desc) {
+  "id": _id, title, sourceRouteId,
+  "stops": stops[defined(title) && title != "新标注点" && count(photos) > 0]{
+    title, "coordinate": [coordinate.latitude, coordinate.longitude], trackIndex, "photoIds": photos[]._ref
+  }
+}`;
+
 export function cmsMapRoutesQuery(onlyId?: string) {
   const selection = onlyId === undefined ? "" : ` && coalesce(sourceRouteId, "cms-" + _id) == ${JSON.stringify(onlyId)}`;
   return `*[_type == "mapRoute" && isVisible != false${selection}] | order(_updatedAt desc) {

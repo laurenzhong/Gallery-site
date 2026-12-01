@@ -484,7 +484,7 @@ function App({ initialArchive, initialBalcony, initialMap, readingViews }: {
               failed={Boolean(content.error) && content.source !== "cms"}
               onContentReady={setJournalContentReady} />
           ) : isMapPage ? (
-            <MapPage photos={mapPhotos} onOpen={openPhoto}
+            <MapPage photos={mapPhotos} onOpen={openPhoto} viewedPhotoId={activeLightbox?.photos[activeLightbox.index]?.id}
               publishedDataStatus={content.source === "static" && (content.isLoading || content.error)
                 ? (content.isLoading ? "loading" : "error") : undefined}
             />
@@ -613,7 +613,7 @@ function App({ initialArchive, initialBalcony, initialMap, readingViews }: {
         deferPhoto
         photoPreloadDistance={isPhotographyPage ? (isPhotographyGalleryLoading ? null : 1500)
           : isJournalPage ? (journalContentReady ? 1000 : null)
-          : (photoRouteSlug && activePhoto) ? null : isYearArchivePage ? 0 : content.isLoading ? null : 450}
+          : (photoRouteSlug && activePhoto) ? null : isYearArchivePage || isMapPage ? 0 : content.isLoading ? null : 450}
         backToTop={isJournalPage ? "floating" : isArchivePage ? "hidden" : "footer"}
       />
 

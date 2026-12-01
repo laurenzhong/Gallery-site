@@ -4,6 +4,7 @@ import type { StoryRoute } from "../data/storyRoutes";
 import { imageSrcSet, sizedImageUrl } from "../lib/imageUrl";
 import { routeStoryHref } from "../lib/mapRoutes";
 import type { PhotoStop } from "../lib/photoMapData";
+import { LightboxFilmstrip } from "./LightboxFilmstrip";
 
 function coordinateLabel(stop: PhotoStop) {
   if (stop.photo.coordinateVisibility === "approximate") return "Approximate location";
@@ -48,10 +49,11 @@ export function AtlasOverview({ photos, locatedCount }: { photos: Photo[]; locat
   </aside>;
 }
 
-export function AtlasPhotoCard({ stop, index, count, onMove, onOpen, onClose }: {
-  onClose: () => void; stop: PhotoStop; index: number; count: number; onMove: (delta: number) => void; onOpen: () => void;
+export function AtlasPhotoCard({ stop, index, photos, onSelect, onOpen, onClose }: {
+  onClose: () => void; stop: PhotoStop; index: number; photos: Photo[]; onSelect: (index: number) => void; onOpen: () => void;
 }) {
   const photo = stop.photo;
+  const count = photos.length;
   // Shitang is a named location in the original local folder archive.
   const place = photo.place || (photo.category === "石塘度假区" ? photo.category : undefined);
   const heading = photo.spot || place || photo.title;
@@ -69,8 +71,9 @@ export function AtlasPhotoCard({ stop, index, count, onMove, onOpen, onClose }: 
     </div>
     <div className="atlas-card__actions">
       <button type="button" onClick={onOpen}>View photograph <span aria-hidden="true">↗</span></button>
-      {count > 1 && <div><button type="button" aria-label="Previous mapped photograph" onClick={() => onMove(-1)}>←</button><button type="button" aria-label="Next mapped photograph" onClick={() => onMove(1)}>→</button></div>}
+      {count > 1 && <div><button type="button" aria-label="Previous mapped photograph" onClick={() => onSelect((index + count - 1) % count)}>←</button><button type="button" aria-label="Next mapped photograph" onClick={() => onSelect((index + 1) % count)}>→</button></div>}
     </div>
+    <LightboxFilmstrip photos={photos} index={index} onNavigate={onSelect} railOnly />
   </aside>;
 }
 

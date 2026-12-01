@@ -9,9 +9,10 @@ type Props = {
   photos: Photo[];
   index: number;
   onNavigate: (index: number) => void;
+  railOnly?: boolean;
 };
 
-export function LightboxFilmstrip({ photos, index, onNavigate }: Props) {
+export function LightboxFilmstrip({ photos, index, onNavigate, railOnly = false }: Props) {
   const [expanded, setExpanded] = useState(true);
   const railId = useId();
   const railRef = useRef<HTMLDivElement>(null);
@@ -50,7 +51,7 @@ export function LightboxFilmstrip({ photos, index, onNavigate }: Props) {
 
   return (
     <div className="advanced-lightbox-filmstrip">
-      <div className="advanced-lightbox-filmstrip__toolbar">
+      {!railOnly && <div className="advanced-lightbox-filmstrip__toolbar">
         <button type="button" className="advanced-lightbox-filmstrip__toggle"
           aria-expanded={expanded} aria-controls={railId} onClick={() => setExpanded((open) => !open)}>
           <Images size={16} aria-hidden="true" />
@@ -58,7 +59,7 @@ export function LightboxFilmstrip({ photos, index, onNavigate }: Props) {
           <ChevronDown size={15} aria-hidden="true" />
         </button>
         <span className="advanced-lightbox-filmstrip__count" role="status">{index + 1} / {photos.length}</span>
-      </div>
+      </div>}
       <div className="advanced-lightbox-filmstrip__rail" id={railId} ref={railRef}
         role="group" aria-label="Photo thumbnails" hidden={!expanded} onKeyDown={handleKeyDown}>
         <ScheduleVisiblePhotos value><GalleryThumbnailsPaused value={false}>
