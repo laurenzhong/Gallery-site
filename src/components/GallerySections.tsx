@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { Photo } from "../data/photos";
 import type { HomepageContentSection, HomepageLayout } from "../lib/homepageLayout";
+import { printDirectory } from "../lib/publishedPrints";
 import { galleryAssetBase, imageSrcSet, sizedImageUrl } from "../lib/imageUrl";
 import { enablePinnedGalleryScroll } from "../lib/pinnedGalleryScroll";
 import { LandscapeSection } from "./LandscapeSection";
@@ -73,7 +74,6 @@ function GalleryRail({
   const railRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<HTMLDivElement>(null);
-  const [preloadPhotos, setPreloadPhotos] = useState(false);
 
   useEffect(() => {
     const rail = railRef.current;
@@ -86,7 +86,7 @@ function GalleryRail({
     const attachScroll = () => {
       disableScroll?.();
       disableScroll = motion.matches
-        ? enablePinnedGalleryScroll(stage, frame, rail, () => setPreloadPhotos(true))
+        ? enablePinnedGalleryScroll(stage, frame, rail)
         : undefined;
     };
 
@@ -129,8 +129,7 @@ function GalleryRail({
               srcSet={imageSrcSet(photo.src, group.variant === "square" ? [420, 720, 960] : [640, 980, 1320])}
               sizes={group.variant === "square" ? "(max-width: 640px) 48vw, 25vw" : "(max-width: 640px) 82vw, 34vw"}
               alt={`${photo.category} ${photo.title}`}
-              loading={preloadPhotos ? "eager" : "lazy"}
-              fetchPriority={preloadPhotos ? "low" : undefined}
+              loading="lazy"
               decoding="async"
             />
           </button>
@@ -212,10 +211,15 @@ function ReferencePhoto({
   label?: string;
 }) {
   const { width, widths, sizes } = referenceImageLayout(className);
+  const previewFrame = className.startsWith("plants-reference-full") || className === "plants-reference-square";
+  const [assetName, query] = photo.src.slice(galleryAssetBase.length).split("?");
+  const asset = previewFrame && photo.src.startsWith(galleryAssetBase) && (!query || query === "w=2560&q=90&auto=format&fit=max") ? assetName : undefined;
+  const formats = typeof window !== "undefined" && asset ? window.__photographyEntry?.formats?.[asset] : undefined;
+  const modernSrcSet = formats?.map(w => `/${printDirectory}/${asset}/${w}.avif ${w}w`).join(", ");
   const image = (
       <GalleryThumbnail
         src={sizedImageUrl(photo.src, width)}
-        srcSet={imageSrcSet(photo.src, widths)}
+        srcSet={modernSrcSet || imageSrcSet(photo.src, widths)}
         sizes={sizes}
         alt={photo.altText || `${photo.category} ${photo.title}`}
         width={photo.width}
@@ -225,8 +229,6 @@ function ReferencePhoto({
       />
   );
   const classes = `plants-reference-photo ${className}`;
-  const previewFrame = className.startsWith("plants-reference-full") || className === "plants-reference-square";
-  const asset = previewFrame && photo.src.startsWith(galleryAssetBase) ? photo.src.slice(galleryAssetBase.length).split("?")[0] : undefined;
   return href ? (
     <a className={classes} href={href} aria-label={label || photo.title}>{image}{label && <span className="page-module-link-label">{label}</span>}</a>
   ) : (

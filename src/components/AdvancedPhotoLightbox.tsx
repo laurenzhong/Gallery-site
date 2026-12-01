@@ -83,7 +83,7 @@ function LightboxPhoto({ photo, active, preview, frame, onReady, usePilotImages 
         height={photo.height}
         decoding="async"
         fetchPriority={active ? "high" : "low"}
-        hidden={status !== "loaded"}
+        hidden={status === "error" || (Boolean(openingImage) && status !== "loaded")}
         onLoad={() => setStatus("loaded")}
         onError={(event) => {
           if (pilot && event.currentTarget.currentSrc === pilot) {
@@ -101,7 +101,7 @@ function LightboxPhoto({ photo, active, preview, frame, onReady, usePilotImages 
         <LivePhotoPlayer key={photo.liveVideoUrl} src={photo.liveVideoUrl} />
       )}
       {active && !openingImage && status !== "loaded" && (
-        <p className="advanced-lightbox-photo-status" role="status">
+        <p className={status === "loading" ? "sr-only" : "advanced-lightbox-photo-status"} role="status">
           {status === "error" ? "Photo unavailable" : "Loading photo…"}
         </p>
       )}

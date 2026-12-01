@@ -2,6 +2,7 @@ import { ChevronDown, Images } from "lucide-react";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import type { Photo } from "../data/photos";
 import { imageSrcSet, sizedImageUrl } from "../lib/imageUrl";
+import { GalleryThumbnail, GalleryThumbnailsPaused, ScheduleVisiblePhotos } from "./GalleryThumbnail";
 import "./lightboxFilmstrip.css";
 
 type Props = {
@@ -60,6 +61,7 @@ export function LightboxFilmstrip({ photos, index, onNavigate }: Props) {
       </div>
       <div className="advanced-lightbox-filmstrip__rail" id={railId} ref={railRef}
         role="group" aria-label="Photo thumbnails" hidden={!expanded} onKeyDown={handleKeyDown}>
+        <ScheduleVisiblePhotos value><GalleryThumbnailsPaused value={false}>
         {expanded && photos.map((photo, photoIndex) => {
           const active = photoIndex === index;
           const preview = photo.mapSrc ?? photo.previewSrc;
@@ -67,12 +69,13 @@ export function LightboxFilmstrip({ photos, index, onNavigate }: Props) {
             <button className="advanced-lightbox-filmstrip__thumbnail" type="button" key={`${photoIndex}:${photo.id}`}
               aria-label={`${photoIndex + 1}. ${photo.title}`} aria-current={active ? "true" : undefined}
               tabIndex={active ? 0 : -1} onClick={() => { if (!active) onNavigate(photoIndex); }}>
-              <img src={preview ?? sizedImageUrl(photo.src, 160, 75)}
+              <GalleryThumbnail src={preview ?? sizedImageUrl(photo.src, 160, 75)}
                 srcSet={preview ? undefined : imageSrcSet(photo.src, [96, 192], 75)} sizes="72px"
                 alt="" loading={active ? "eager" : "lazy"} decoding="async" fetchPriority="low" />
             </button>
           );
         })}
+        </GalleryThumbnailsPaused></ScheduleVisiblePhotos>
       </div>
     </div>
   );

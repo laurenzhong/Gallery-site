@@ -64,6 +64,13 @@ export function loadedLightboxImages(src: string, loaded: string[], origin: stri
   for (const candidate of new Set(loaded)) {
     if (candidate.startsWith(origin + "/" + printDirectory + "/")) {
       const width = Number(candidate.split("/").pop()?.split(".")[0]);
+      const filename = asset.slice(galleryAssetBase.length);
+      if (Number.isInteger(width) && width > 0 && asset.startsWith(galleryAssetBase) &&
+          (!src.includes("?") || src === asset + "?w=2560&q=90&auto=format&fit=max") &&
+          candidate === origin + "/" + printDirectory + "/" + filename + "/" + width + ".avif") {
+        candidates.push({ src: candidate, width, quality: 0 });
+        continue;
+      }
       const print = publishedSize(src, width, 82);
       if (print && candidate === origin + print.url) candidates.push({ src: candidate, width, quality: width >= 960 ? 90 : 84 });
       continue;

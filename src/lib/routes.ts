@@ -70,3 +70,12 @@ export function matchesStorySlug(
 
   return candidates.some((candidate) => comparableSlug(candidate) === normalizedRoute);
 }
+
+export function findPublishedStory(photos: Photo[], stories: Record<string, PhotoStory[]>, slug: string) {
+  for (const [filename, entries] of Object.entries(stories)) {
+    const photo = photos.find(item => item.filename === filename);
+    if (!photo) continue;
+    const story = entries.find(item => matchesStorySlug(item, slug, photo));
+    if (story) return { photo, story };
+  }
+}

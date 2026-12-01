@@ -91,8 +91,10 @@ export async function copyPrints(prints: Prepared, destination: string) {
   }
 }
 
-export async function homePrintPreviews(sections: HomePrintSection[], base: string) {
+export async function homePrintPreviews(sections: HomePrintSection[], base: string,
+  emit: (fileName: string, bytes: Buffer) => void) {
   const previews: Record<string, string> = {};
+  const formats: Prepared = {};
   for (const section of sections) {
     for (const src of section.assets ?? []) {
       if (!src?.startsWith(base)) continue;
@@ -102,10 +104,19 @@ export async function homePrintPreviews(sections: HomePrintSection[], base: stri
         const widths: number[] = JSON.parse(await readFile(join(cache, printDirectory, asset, "widths.json"), "utf8"));
         const inputWidth = widths.find(w => w >= 480) ?? widths.at(-1)!;
         const image = sharp(join(cache, printPath(asset, inputWidth)));
-        const frame = image.resize({ width: section.square ? 320 : 480, withoutEnlargement: true });
-        previews[asset] = (await frame.avif({ quality: 43, effort: 4 }).toBuffer()).toString("base64");
+        const frame = image.resize({ width: 180, withoutEnlargement: true });
+        previews[asset] = (await frame.avif({ quality: 32, effort: 4 }).toBuffer()).toString("base64");
+        const full = join(cache, printPath(asset, widths.at(-1)!));
+        const sizes = [...new Set([240, 480, 640, 960, 1400, 1920, 2340].map(w => Math.min(w, widths.at(-1)!)))];
+        formats[asset] = [];
+        for (const width of sizes) {
+          const path = `${printDirectory}/${asset}/${width}.avif`;
+          const bytes = await sharp(full).resize({ width }).avif({ quality: 63, effort: 2 }).toBuffer();
+          emit(path, bytes);
+          formats[asset].push(width);
+        }
       } catch { /* A missing build copy continues through the public image proxy. */ }
     }
   }
-  return previews;
+  return { previews, formats };
 }

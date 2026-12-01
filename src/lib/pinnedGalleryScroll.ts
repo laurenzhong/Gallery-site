@@ -1,6 +1,6 @@
 const clampProgress = (progress: number) => Math.max(0, Math.min(1, progress));
 
-export function enablePinnedGalleryScroll(stage: HTMLElement, frame: HTMLElement, rail: HTMLElement, preloadPhotos: () => void) {
+export function enablePinnedGalleryScroll(stage: HTMLElement, frame: HTMLElement, rail: HTMLElement) {
   let rangeStart = 0;
   let rangeEnd = 1;
   let horizontalDistance = 0;
@@ -99,14 +99,6 @@ export function enablePinnedGalleryScroll(stage: HTMLElement, frame: HTMLElement
   observer.observe(frame);
   observer.observe(rail);
 
-  const preloadScreens = matchMedia("(max-width: 960px) and (pointer: coarse)").matches ? 1.25 : 0.75;
-  const preloadObserver = new IntersectionObserver(([entry]) => {
-    if (!entry.isIntersecting) return;
-    preloadObserver.disconnect();
-    preloadPhotos();
-  }, { rootMargin: `${Math.round(window.innerHeight * preloadScreens)}px 0px` });
-  preloadObserver.observe(rail);
-
   window.addEventListener("resize", measure);
   window.addEventListener("scroll", onPageScroll, { passive: true });
   rail.addEventListener("scroll", onRailScroll, { passive: true });
@@ -114,7 +106,6 @@ export function enablePinnedGalleryScroll(stage: HTMLElement, frame: HTMLElement
 
   return () => {
     observer.disconnect();
-    preloadObserver.disconnect();
     window.removeEventListener("resize", measure);
     window.removeEventListener("scroll", onPageScroll);
     rail.removeEventListener("scroll", onRailScroll);

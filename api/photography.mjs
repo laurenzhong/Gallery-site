@@ -14,15 +14,17 @@ function withCover(html, config, entry) {
   const { hero } = publicEntry;
   const mirror = config.mirror?.src === hero?.src ? config.mirror : undefined;
   const desktopMirror = mirror && config.desktopMirror?.src === hero.src ? config.desktopMirror : undefined;
-  const initial = JSON.stringify({ ...publicEntry, mirror, desktopMirror }).replace(/</g, "\\u003c");
+  const formats = {};
   const frames = [];
   const visible = new Set(printSections?.flatMap(section => section.assets));
   for (const [asset, bytes] of Object.entries(config.printPreviews ?? {})) {
     if (visible.has(config.assetBase + asset)) {
+      if (config.homeFormats?.[asset]?.length) formats[asset] = config.homeFormats[asset];
       frames.push(`.plants-reference-photo[data-print="${asset}"]{background:center/cover no-repeat url(data:image/avif;base64,${bytes})}`);
     }
   }
   if (frames.length) html = html.replace("</body>", () => "<style>" + frames.join("") + "</style></body>");
+  const initial = JSON.stringify({ ...publicEntry, mirror, desktopMirror, formats }).replace(/</g, "\\u003c");
   let head = `<script>window.__photographyEntry=${initial}</script>`;
   if (hero?.src?.startsWith(config.assetBase) && hero.width > 0 && hero.height > 0) {
     const photoUrl = (config.mediaBase ?? config.assetBase) + hero.src.slice(config.assetBase.length);

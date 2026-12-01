@@ -112,7 +112,7 @@ async function toStoryRoute(route: CmsMapRoute): Promise<StoryRoute | null> {
 
 type MapRoutesState = { routes: StoryRoute[]; status: "loading" | "ready" | "error" };
 
-export function useCmsMapRoutes(onlyId?: string, priorityId?: string) {
+export function useCmsMapRoutes(onlyId?: string, priorityId?: string, enabled = true) {
   const [state, setState] = useState<MapRoutesState>(() => ({
     routes: [], status: isSanityConfigured() ? "loading" : "ready",
   }));
@@ -122,7 +122,7 @@ export function useCmsMapRoutes(onlyId?: string, priorityId?: string) {
     setAttempt((current) => current + 1);
   };
   useEffect(() => {
-    if (!isSanityConfigured()) return undefined;
+    if (!enabled || !isSanityConfigured()) return undefined;
     let active = true;
     void fetchCms<CmsMapRoute[]>(cmsMapRoutesQuery(onlyId))
       .then(async (records) => {
@@ -139,12 +139,12 @@ export function useCmsMapRoutes(onlyId?: string, priorityId?: string) {
     return () => {
       active = false;
     };
-  }, [attempt, onlyId, priorityId]);
+  }, [attempt, onlyId, priorityId, enabled]);
   return { ...state, retry };
 }
 
-export function useMapRoutes(atlas = false, priorityId?: string) {
-  const { routes: cmsRoutes } = useCmsMapRoutes(undefined, priorityId);
+export function useMapRoutes(atlas = false, priorityId?: string, enabled = true) {
+  const { routes: cmsRoutes } = useCmsMapRoutes(undefined, priorityId, enabled);
   return useMemo(() => {
     if (atlas && isSanityConfigured()) return cmsRoutes;
     const cmsRouteIds = new Set(cmsRoutes.map((route) => route.id));

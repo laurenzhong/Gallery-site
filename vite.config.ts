@@ -164,11 +164,15 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
       let mirror
       let desktopMirror
       let printPreviews: Record<string, string> = {}
+      let homeFormats: Record<string, number[]> = {}
       try {
         const response = await fetch(queryUrl, { signal: AbortSignal.timeout(8000) })
         if (!response.ok) throw new Error('Could not read the published cover')
         const { result } = await response.json() as { result: import("./src/lib/cmsQueries.ts").HomeEntry & { printSections?: HomePrintSection[] } }
-        printPreviews = await homePrintPreviews(result?.printSections ?? [], assetBase)
+        const home = await homePrintPreviews(result?.printSections ?? [], assetBase,
+          (fileName, source) => { this.emitFile({ type: 'asset', fileName, source }) })
+        printPreviews = home.previews
+        homeFormats = home.formats
         mirror = await mirrorCover(result?.hero, homeHeroImage)
         desktopMirror = await mirrorCover(result?.hero, { widths: homeHeroImage.widths.filter(w => w >= 960), quality: 79 }, 'pjpg')
       } catch (error) {
@@ -201,7 +205,7 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
         + 'body:has(main>.hero) .brand-word em{font-family:GallerySuffix,Poppins,Arial,sans-serif}'
       const suffix = (width: number) => new URL(sanityRenditionUrl('https://cdn.sanity.io/', width, homeHeroImage.quality)).search
       this.emitFile({ type: 'asset', fileName: 'photography-entry.json', source: JSON.stringify({
-        queryUrl, assetBase, mediaBase: assetBase === galleryAssetBase ? galleryMediaBase : assetBase, mirror, desktopMirror, printPreviews,
+        queryUrl, assetBase, mediaBase: assetBase === galleryAssetBase ? galleryMediaBase : assetBase, mirror, desktopMirror, printPreviews, homeFormats,
         fallback: suffix(homeHeroImage.fallbackWidth),
         candidates: homeHeroImage.widths.map(width => suffix(width) + ' ' + width + 'w'),
         fonts,
@@ -271,7 +275,7 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
           if (readPages === ${usePageContent}) preload(${mapUrl});
         } else if (path === '/archive') {
           if (readPages === ${usePageContent}) preload(${archiveUrl}, 'high');
-        } else if (path === '/journal') {
+        } else if (path === '/journal' || path === '/photostory' || path.startsWith('/photos/') || path.startsWith('/stories/')) {
           if (readPages === ${usePageContent}) preload(${journalUrl});
         } else {
           const isHome = path === '/' || path === '/photography';

@@ -22,6 +22,11 @@ if (archiveDocument && location.pathname.replace(/\/$/, "") === "/archive") {
     const firstFrame = src && image ? { src, image } : undefined;
     renderPage(<App initialBalcony={{ ...balconyDocument, firstFrame, View: BalconyView }} />);
   }).catch(() => renderPage(<App />));
+} else if (window.__readingDocument) {
+  const views = location.pathname.replace(/\/$/, "") === "/journal"
+    ? import("./components/Journal").then(({ Journal }) => ({ Journal }))
+    : import("./components/StoryDetail").then(({ StoryDetail }) => ({ StoryDetail }));
+  views.then(readingViews => renderPage(<App readingViews={readingViews} />)).catch(() => renderPage(<App />));
 } else if (document.getElementById("root")?.hasAttribute("data-atlas-entry") && location.pathname.replace(/\/$/, "") === "/map") {
   import("./components/MapHubDemo").then(({ MapHubDemo }) => {
     const menuOpen = document.querySelector<HTMLDetailsElement>("#atlas-document-menu")?.open ?? false;

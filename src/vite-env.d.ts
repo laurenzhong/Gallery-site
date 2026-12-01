@@ -4,9 +4,11 @@ declare const __ARCHIVE_CAPTURE_DATES__: Readonly<Record<string, string | undefi
 declare const __LAST_UPDATE__: string;
 
 interface Window {
+  __readingDocument?: import("./lib/galleryContent").CmsGalleryDocuments;
   __balconyDocument?: { pages: import("./lib/sanity").PublishedPages; mirror?: import("./lib/imageUrl").CoverMirror; galleryMirrors?: import("./lib/imageUrl").CoverMirror[] };
   __archiveDocument?: import("./lib/galleryContent").CatalogDocuments;
   __photographyEntry?: import("./lib/cmsQueries").HomeEntry & {
+    formats?: Record<string, number[]>;
     mirror?: { src: string; srcset: string };
     desktopMirror?: { src: string; srcset: string };
   };

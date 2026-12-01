@@ -16,7 +16,7 @@ export function MapHubDemo({ photos, onOpen, publishedDataStatus }: {
   });
 
   const [priorityRoute] = useState(() => mode === "routes" ? new URLSearchParams(window.location.search).get("map-route") ?? undefined : undefined);
-  const routes = useMapRoutes(true, priorityRoute);
+  const routes = useMapRoutes(true, priorityRoute, mode === "routes" || publishedDataStatus !== "loading");
   const changeMode = useCallback((next: MapMode) => {
     setMode(next);
     const url = new URL(window.location.href);

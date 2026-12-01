@@ -1,5 +1,10 @@
 import { createContext, useContext, useEffect, useRef, useState, type ImgHTMLAttributes } from "react";
 
+import { watchVisiblePhoto } from "../lib/visiblePhotos";
+
+const scheduledContext = createContext(false);
+export const ScheduleVisiblePhotos = scheduledContext.Provider;
+
 const pauseContext = createContext<boolean | undefined>(undefined);
 export const GalleryThumbnailsPaused = pauseContext.Provider;
 
@@ -31,21 +36,28 @@ function watchThumbnail(image: HTMLImageElement, reveal: () => void, lookAhead: 
 export function GalleryThumbnail({ src, srcSet, loading, style, ...props }: ImgHTMLAttributes<HTMLImageElement>) {
   const paused = useContext(pauseContext);
   const lookAhead = useContext(lookAheadContext);
+  const scheduled = useContext(scheduledContext);
   const ref = useRef<HTMLImageElement>(null);
-  const [started, setStarted] = useState(!paused && loading === "eager");
+  const [started, setStarted] = useState(!scheduled && !paused && loading === "eager");
 
   useEffect(() => {
-    if (started || paused !== false || !ref.current) return;
+    if (scheduled || started || paused !== false || !ref.current) return;
     if (loading === "eager" || typeof IntersectionObserver === "undefined") {
       setStarted(true);
       return;
     }
     return watchThumbnail(ref.current, () => setStarted(true), lookAhead);
-  }, [loading, paused, started, lookAhead]);
+  }, [loading, paused, started, lookAhead, scheduled]);
+
+  useEffect(() => {
+    if (!scheduled || paused || !ref.current || ref.current.complete && ref.current.naturalWidth) return;
+    if (typeof IntersectionObserver === "undefined") { setStarted(true); return; }
+    return watchVisiblePhoto(ref.current, () => setStarted(true));
+  }, [scheduled, paused, src, srcSet]);
 
   // Once admitted, keep the original img mounted through opening and closing the dialog.
   const load = paused === undefined || started;
   // Balcony already gates requests by distance. Fetch as soon as its observer admits a photo.
   return <img {...props} ref={ref} src={load ? src : undefined} srcSet={load ? srcSet : undefined}
-    loading={lookAhead && started ? "eager" : loading} style={load ? style : { ...style, visibility: "hidden" }} />;
+    loading={(scheduled || lookAhead) && started ? "eager" : loading} style={load ? style : { ...style, visibility: "hidden" }} />;
 }

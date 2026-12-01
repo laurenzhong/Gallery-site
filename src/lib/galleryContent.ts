@@ -492,7 +492,7 @@ export type CmsGalleryDocuments = {
   pageContent?: CmsPageContent[] | null;
 };
 
-function validateGalleryContent(documents: CmsGalleryDocuments, balconyPlacements = documents.photobalconyLayout) {
+export function validateGalleryContent(documents: CmsGalleryDocuments, balconyPlacements = documents.photobalconyLayout) {
   const content = toGalleryContent(documents, balconyPlacements);
   if (!content.photos.length) throw new Error("Sanity returned no publishable photos");
   return content;
@@ -800,7 +800,8 @@ export function useGalleryContent({
   const cacheKey = loadAbout ? aboutContentCacheKey : loadJournal ? CMS_JOURNAL_CACHE_KEY
     : loadHome ? CMS_HOME_CACHE_KEY : CMS_CONTENT_CACHE_KEY;
   const [catalogResult, setCatalogResult] = useState<{ page: CatalogPage; content: GalleryContent }>();
-  const [content, setContent] = useState<GalleryContent>(() => ({
+  const initialReading = loadJournal ? window.__readingDocument : undefined;
+  const [content, setContent] = useState<GalleryContent>(() => initialReading ? validateGalleryContent(initialReading) : ({
     ...(!catalogPage && !useStudioDocuments && isSanityConfigured()
       ? readCachedCmsContent(useCacheInDevelopment, cacheKey) ??
         (loadJournal || loadHome ? readCachedCmsContent(useCacheInDevelopment, CMS_CONTENT_CACHE_KEY) : undefined) ?? staticContent
@@ -808,10 +809,10 @@ export function useGalleryContent({
     isLoading: isSanityConfigured(),
   }));
   const [publishedHero, setPublishedHero] = useState<HomeHeroResult>();
-  const [journalPages, setJournalPages] = useState<CmsPageContent[]>();
+  const [journalPages, setJournalPages] = useState<CmsPageContent[] | undefined>(() => initialReading?.pageContent ?? undefined);
 
   useEffect(() => {
-    if (useStudioDocuments || !isSanityConfigured()) {
+    if (initialReading || useStudioDocuments || !isSanityConfigured()) {
       return;
     }
 
@@ -859,7 +860,7 @@ export function useGalleryContent({
     return () => {
       isMounted = false;
     };
-  }, [cacheKey, loadAbout, catalogPage, loadHome, loadJournal, initialArchive, useStudioDocuments]);
+  }, [cacheKey, loadAbout, catalogPage, loadHome, loadJournal, initialArchive, initialReading, useStudioDocuments]);
 
   const previewContent = useMemo(() => {
     if (!studioPreview) return undefined;

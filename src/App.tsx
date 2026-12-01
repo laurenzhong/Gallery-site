@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { AdvancedPhotoLightbox } from "./components/AdvancedPhotoLightbox";
-import { GalleryThumbnailsPaused } from "./components/GalleryThumbnail";
+import { GalleryThumbnailsPaused, ScheduleVisiblePhotos } from "./components/GalleryThumbnail";
 import { CmsSourceBadge } from "./components/CmsSourceBadge";
 import { Footer } from "./components/Footer";
 import { GallerySections, PageSections } from "./components/GallerySections";
@@ -14,7 +14,7 @@ import { adaptPageContent, photosForPlacement } from "./lib/pageContentAdapter";
 import { contentPageKey, usesPublishedPageContent } from "./lib/pageContentPages";
 import { pageDraftParameter, usePageDraftPreview } from "./lib/pageDraftPreview";
 import { usePageContentPreview } from "./lib/pageContentPreview";
-import { matchesPhotoSlug, matchesStorySlug, photoPath } from "./lib/routes";
+import { findPublishedStory, matchesPhotoSlug, photoPath } from "./lib/routes";
 import { isStudioPreview, useStudioPreview } from "./lib/studioPreview";
 
 const About = lazy(() => import("./components/About").then((module) => ({ default: module.About })));
@@ -89,11 +89,14 @@ type InitialArchive = { content: import("./lib/galleryContent").GalleryContent; 
 
 type InitialBalcony = NonNullable<Window["__balconyDocument"]> & { View: typeof import("./components/BalconyView").BalconyView; firstFrame?: { src: string; image: string } };
 
-function App({ initialArchive, initialBalcony, initialMap }: {
+function App({ initialArchive, initialBalcony, initialMap, readingViews }: {
   initialArchive?: InitialArchive;
   initialBalcony?: InitialBalcony;
+  readingViews?: { Journal?: typeof import("./components/Journal").Journal; StoryDetail?: typeof import("./components/StoryDetail").StoryDetail };
   initialMap?: { View: typeof import("./components/MapHubDemo").MapHubDemo; menuOpen: boolean };
 }) {
+  const JournalView = readingViews?.Journal ?? Journal;
+  const StoryView = readingViews?.StoryDetail ?? StoryDetail;
   const MapPage = initialMap?.View ?? MapHubDemo;
   const BalconyPage = initialBalcony?.View ?? BalconyView;
   const [lightboxState, setLightboxState] = useState<{ photos: Photo[]; index: number } | null>(null);
@@ -120,7 +123,7 @@ function App({ initialArchive, initialBalcony, initialMap }: {
   const catalogPage = draftPageKey || studioPreview ? undefined
     : isArchivePage ? "archive" : isMapPage || isMapRoutePage ? "map" : undefined;
   const loadAbout = isAboutPage && !draftPageKey && !studioPreview;
-  const loadJournal = isJournalPage && !draftPageKey && !studioPreview;
+  const loadJournal = (isJournalPage || pathname === "/photostory" || /^\/(photos|stories)\/[^/]+$/.test(pathname)) && !draftPageKey && !studioPreview;
   const { content, entryHero, publishedHeroPhoto, isPublishedHeroLoading, journalPages } = useGalleryContent({
     initialArchive: initialArchive?.content,
     useCacheInDevelopment: pathname === "/about",
@@ -212,21 +215,8 @@ function App({ initialArchive, initialBalcony, initialMap }: {
 
   const activePhoto = photos[activePhotoIndex];
 
-  const activeStory = useMemo(() => {
-    if (!storyRouteSlug) return undefined;
-
-    for (const [filename, stories] of Object.entries(photoStories)) {
-      const photo = photos.find((item) => item.filename === filename);
-      if (!photo) continue;
-
-      const story = stories.find((item) => matchesStorySlug(item, storyRouteSlug, photo));
-      if (story) {
-        return { photo, story };
-      }
-    }
-
-    return undefined;
-  }, [photoStories, photos, storyRouteSlug]);
+  const activeStory = useMemo(() => storyRouteSlug ? findPublishedStory(photos, photoStories, storyRouteSlug) : undefined,
+    [photoStories, photos, storyRouteSlug]);
 
   const activeLightbox =
     lightboxState ??
@@ -452,7 +442,7 @@ function App({ initialArchive, initialBalcony, initialMap }: {
               {studioPreview.error ?? "正在读取 CMS 预览…"}
             </p>
           ) : activeStory ? (
-            <StoryDetail photo={activeStory.photo} story={activeStory.story} onOpen={openModulePhoto} />
+            <StoryView photo={activeStory.photo} story={activeStory.story} onOpen={openModulePhoto} />
           ) : photoRouteSlug && activePhoto ? (
             <section className="page-title-band" id="top" aria-labelledby="page-title">
               <h1 id="page-title">{activePhoto.title}</h1>
@@ -489,7 +479,7 @@ function App({ initialArchive, initialBalcony, initialMap }: {
           ) : isAboutPage ? (
             <About aboutData={aboutData} />
           ) : isJournalPage ? (
-            <Journal photos={photos} photoStories={photoStories}
+            <JournalView photos={photos} photoStories={photoStories}
               loading={content.isLoading && content.source !== "cms"}
               failed={Boolean(content.error) && content.source !== "cms"}
               onContentReady={setJournalContentReady} />
@@ -600,7 +590,7 @@ function App({ initialArchive, initialBalcony, initialMap }: {
                 </a>
               )}
 
-              <GalleryThumbnailsPaused value={Boolean(activeLightbox)}>
+              <ScheduleVisiblePhotos value><GalleryThumbnailsPaused value={Boolean(activeLightbox)}>
                 {isPhotographyGalleryLoading ? (
                   <p className="sr-only" role="status">Loading photographs…</p>
                 ) : homeSections ? (
@@ -608,7 +598,7 @@ function App({ initialArchive, initialBalcony, initialMap }: {
                 ) : (
                   <GallerySections photos={photos} homepageLayout={homepageLayout} onOpen={openModulePhoto} />
                 )}
-              </GalleryThumbnailsPaused>
+              </GalleryThumbnailsPaused></ScheduleVisiblePhotos>
             </>
           )}
         </Suspense>
