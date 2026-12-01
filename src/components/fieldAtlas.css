@@ -63,6 +63,11 @@
   .map-hub-demo .atlas-card { max-height: 700px; }
 }
 .map-hub-demo .photo-map-experiment--compact .photo-map-experiment__map-wrap { isolation: isolate; }
+/* Leaflet moves the whole pane on drag and scales the tile groups and regional
+   chart on zoom. Prepare those transforms before the first pointer gesture. */
+.map-hub-demo .leaflet-map-pane,
+.map-hub-demo .leaflet-tile-container,
+.map-hub-demo .atlas-geography { will-change: transform; }
 .map-hub-demo .leaflet-tile-pane { filter: saturate(.58) contrast(.93); }
 .atlas-visible-count {
   position: absolute;
