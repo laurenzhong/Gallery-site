@@ -1,9 +1,11 @@
 import { createHash } from "node:crypto"
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
-import { defineConfig, loadEnv, type Connect, type Plugin, type Rollup } from 'vite'
+import { defineConfig, loadEnv, type Connect, type Plugin, type Rollup, type UserConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { build as bundleScript } from 'esbuild'
 import { buildBalconyImages } from './scripts/build-balcony-images.ts'
+import { copyPrints, homePrintPreviews, preparePrints } from './scripts/build-published-prints.ts'
+import { cmsHomePrintSections, type HomePrintSection } from './src/lib/cmsQueries.ts'
 import archiveSnapshot from "./src/data/yearArchive.json" with { type: "json" }
 import { Agent } from 'node:https'
 import { balconyHeroImage, homeHeroImage, galleryAssetBase, galleryMediaBase, sanityRenditionUrl } from './src/lib/imageUrl.ts'
@@ -134,7 +136,9 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
     name: 'cms-preload',
     async generateBundle() {
       if (!projectId) return
-      const queryUrl = sanityReadQueryUrl(projectId, dataset, cmsHomeEntryQuery(pageContentMode !== 'stable'))
+      const entryQuery = cmsHomeEntryQuery(pageContentMode !== 'stable')
+      const queryUrl = sanityReadQueryUrl(projectId, dataset, pageContentMode === 'stable' ? entryQuery
+        : `{...(${entryQuery}), "printSections": ${cmsHomePrintSections}}`)
       const assetBase = 'https://cdn.sanity.io/images/' + projectId + '/' + dataset + '/'
       const mirrorCover = async (hero: { src: string; width: number } | null | undefined, spec: Pick<typeof homeHeroImage, "widths" | "quality">, format: "webp" | "pjpg" = "webp") => {
         if (!hero?.src?.startsWith(assetBase) || !(hero.width > 0)) return
@@ -159,10 +163,12 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
       }
       let mirror
       let desktopMirror
+      let printPreviews: Record<string, string> = {}
       try {
         const response = await fetch(queryUrl, { signal: AbortSignal.timeout(8000) })
         if (!response.ok) throw new Error('Could not read the published cover')
-        const { result } = await response.json() as { result: import("./src/lib/cmsQueries.ts").HomeEntry }
+        const { result } = await response.json() as { result: import("./src/lib/cmsQueries.ts").HomeEntry & { printSections?: HomePrintSection[] } }
+        printPreviews = await homePrintPreviews(result?.printSections ?? [], assetBase)
         mirror = await mirrorCover(result?.hero, homeHeroImage)
         desktopMirror = await mirrorCover(result?.hero, { widths: homeHeroImage.widths.filter(w => w >= 960), quality: 79 }, 'pjpg')
       } catch (error) {
@@ -195,7 +201,7 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
         + 'body:has(main>.hero) .brand-word em{font-family:GallerySuffix,Poppins,Arial,sans-serif}'
       const suffix = (width: number) => new URL(sanityRenditionUrl('https://cdn.sanity.io/', width, homeHeroImage.quality)).search
       this.emitFile({ type: 'asset', fileName: 'photography-entry.json', source: JSON.stringify({
-        queryUrl, assetBase, mediaBase: assetBase === galleryAssetBase ? galleryMediaBase : assetBase, mirror, desktopMirror,
+        queryUrl, assetBase, mediaBase: assetBase === galleryAssetBase ? galleryMediaBase : assetBase, mirror, desktopMirror, printPreviews,
         fallback: suffix(homeHeroImage.fallbackWidth),
         candidates: homeHeroImage.widths.map(width => suffix(width) + ' ' + width + 'w'),
         fonts,
@@ -337,13 +343,16 @@ function archiveShell() {
 }
 
 // https://vite.dev/config/
-export default defineConfig(({ mode, isSsrBuild }) => {
+export default defineConfig(async ({ mode, command, isSsrBuild }): Promise<UserConfig> => {
   const env = loadEnv(mode, process.cwd(), '')
   const sanityProjectId = env.VITE_SANITY_PROJECT_ID || 'zj2ik922'
   const cmsProxy = env.SANITY_DEV_HTTPS_PROXY
+  const prints = command === 'build' && env.VITE_SANITY_PROJECT_ID === 'zj2ik922' && (env.VITE_SANITY_DATASET ?? 'production') === 'production'
+    ? await preparePrints(env.VITE_SANITY_PROJECT_ID, 'production', Boolean(isSsrBuild)) : {}
 
   return {
     define: {
+      __PUBLISHED_PRINTS__: JSON.stringify(prints),
       __ARCHIVE_CAPTURE_DATES__: JSON.stringify(Object.fromEntries(archiveSnapshot
         .filter(photo => photo.capturedAt)
         .map(photo => [photo.hash, photo.capturedAt]))),
@@ -371,6 +380,7 @@ export default defineConfig(({ mode, isSsrBuild }) => {
       },
     }] : [
       react(),
+      { name: 'published-photo-files', apply: 'build', async writeBundle(options) { await copyPrints(prints, options.dir ?? 'dist') } },
       {
         name: 'privacy-entry',
         configureServer(server) { server.middlewares.use(privacyEntry) },

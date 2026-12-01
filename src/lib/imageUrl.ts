@@ -1,3 +1,7 @@
+import { printDirectory, printPath } from "./publishedPrints.ts";
+
+declare const __PUBLISHED_PRINTS__: Record<string, number[]>;
+const published: Record<string, number[]> = typeof __PUBLISHED_PRINTS__ === "undefined" ? {} : __PUBLISHED_PRINTS__;
 export const galleryAssetBase = "https://cdn.sanity.io/images/zj2ik922/production/";
 export const galleryMediaBase = "/gallery-media/";
 
@@ -6,7 +10,19 @@ export function galleryImageUrl(src: string) {
 }
 
 export function sizedImageUrl(src: string, width: number, quality = 82) {
+  const print = publishedSize(src, width, quality);
+  if (print) return print.url;
   return galleryImageUrl(sanityRenditionUrl(src, width, quality));
+}
+
+function publishedSize(src: string, width: number, quality: number) {
+  if (!src.startsWith(galleryAssetBase) || quality > 90) return;
+  const [asset, query] = src.slice(galleryAssetBase.length).split("?");
+  const widths = published[asset];
+  if (!widths || (query && query !== "w=2560&q=90&auto=format&fit=max")) return;
+  const originalWidth = Number(/-(\d+)x\d+\./.exec(asset)?.[1]);
+  const chosen = widths.find(w => w >= Math.min(width, originalWidth));
+  if (chosen && (chosen >= 960 || quality <= 84)) return { width: chosen, url: "/" + printPath(asset, chosen) };
 }
 
 export function sanityRenditionUrl(src: string, width: number, quality = 82) {
@@ -26,9 +42,15 @@ export function sanityRenditionUrl(src: string, width: number, quality = 82) {
   }
 }
 
-export function imageSrcSet(src: string, widths: number[], quality = 82) {
+export function imageSrcSet(src: string, widths: number[], quality: number | ((width: number) => number) = 82) {
   if (!src.includes("cdn.sanity.io")) return undefined;
-  return widths.map((width) => `${sizedImageUrl(src, width, quality)} ${width}w`).join(", ");
+  const candidates = new Map<number, string>();
+  for (const width of widths) {
+    const q = typeof quality === "number" ? quality : quality(width);
+    const print = publishedSize(src, width, q);
+    candidates.set(print?.width ?? width, print?.url ?? galleryImageUrl(sanityRenditionUrl(src, width, q)));
+  }
+  return Array.from(candidates, ([width, url]) => `${url} ${width}w`).join(", ");
 }
 
 // A lightbox may reuse only an already loaded rendition with the same image
@@ -40,6 +62,12 @@ export function loadedLightboxImages(src: string, loaded: string[], origin: stri
   const publicAsset = new URL(galleryImageUrl(asset), origin).href;
   const candidates: { src: string; width: number; quality: number }[] = [];
   for (const candidate of new Set(loaded)) {
+    if (candidate.startsWith(origin + "/" + printDirectory + "/")) {
+      const width = Number(candidate.split("/").pop()?.split(".")[0]);
+      const print = publishedSize(src, width, 82);
+      if (print && candidate === origin + print.url) candidates.push({ src: candidate, width, quality: width >= 960 ? 90 : 84 });
+      continue;
+    }
     if (!candidate.startsWith(publicAsset + "?") && !candidate.startsWith(asset + "?")) continue;
     const url = new URL(candidate);
     const width = Number(url.searchParams.get("w"));

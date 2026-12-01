@@ -278,6 +278,7 @@ const visiblePhotoFilter = `
 `;
 const photoOrder = "order(sortOrder asc, date desc, _id asc)";
 const cmsVisiblePhotos = `*[${visiblePhotoFilter}] | ${photoOrder}`;
+export const cmsPublicAssetUrlsQuery = `array::unique(*[${visiblePhotoFilter}].image.asset->url)`;
 
 const publicPhotoCoordinates = `"location": select(geo.visibility in ["private", "approximate"] => null, location),
   "geo": geo {
@@ -417,6 +418,13 @@ export type HomeEntry = {
   pageTitle?: string;
   hero: { src: string; width: number; height: number } | null;
 };
+
+export type HomePrintSection = { square: boolean; assets: (string | null)[] };
+export const cmsHomePrintSections = `*[_id=="pageContent-home" && _type=="pageContent"][0].sections[
+  _type=="gallerySlot" && isVisible!=false && sourceMode!="category" &&
+  (presentation in ["stack","squareGrid"] || (!defined(presentation) && slotKey in ["harborStack","harborSquare"]))
+]{ "square": coalesce(presentation,slotKey) in ["squareGrid","harborSquare"],
+  "assets": photos[]->{ "src": select(isHidden!=true && category->isVisible!=false => image.asset->url) }.src }`;
 
 // Resolve the page override and site default on one published CMS snapshot.
 // An incomplete explicit override is left to the full page adapter.

@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { AdvancedPhotoLightbox } from "./components/AdvancedPhotoLightbox";
+import { GalleryThumbnailsPaused } from "./components/GalleryThumbnail";
 import { CmsSourceBadge } from "./components/CmsSourceBadge";
 import { Footer } from "./components/Footer";
 import { GallerySections, PageSections } from "./components/GallerySections";
@@ -599,13 +600,15 @@ function App({ initialArchive, initialBalcony, initialMap }: {
                 </a>
               )}
 
-              {isPhotographyGalleryLoading ? (
-                <p className="sr-only" role="status">Loading photographs…</p>
-              ) : homeSections ? (
-                <PageSections sections={homeSections} onOpen={openModulePhoto} home />
-              ) : (
-                <GallerySections photos={photos} homepageLayout={homepageLayout} onOpen={openModulePhoto} />
-              )}
+              <GalleryThumbnailsPaused value={Boolean(activeLightbox)}>
+                {isPhotographyGalleryLoading ? (
+                  <p className="sr-only" role="status">Loading photographs…</p>
+                ) : homeSections ? (
+                  <PageSections sections={homeSections} onOpen={openModulePhoto} home />
+                ) : (
+                  <GallerySections photos={photos} homepageLayout={homepageLayout} onOpen={openModulePhoto} />
+                )}
+              </GalleryThumbnailsPaused>
             </>
           )}
         </Suspense>

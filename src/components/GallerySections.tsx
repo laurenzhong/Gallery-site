@@ -2,9 +2,10 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { Photo } from "../data/photos";
 import type { HomepageContentSection, HomepageLayout } from "../lib/homepageLayout";
-import { imageSrcSet, sizedImageUrl } from "../lib/imageUrl";
+import { galleryAssetBase, imageSrcSet, sizedImageUrl } from "../lib/imageUrl";
 import { enablePinnedGalleryScroll } from "../lib/pinnedGalleryScroll";
 import { LandscapeSection } from "./LandscapeSection";
+import { GalleryThumbnail } from "./GalleryThumbnail";
 
 const BalconyPhotoGroup = lazy(() => import("./BalconyView").then((module) => ({ default: module.BalconyPhotoGroup })));
 
@@ -123,7 +124,7 @@ function GalleryRail({
             onClick={() => onOpen(photo, group.photos)}
             aria-label={`Open ${group.title} ${photo.title}`}
           >
-            <img
+            <GalleryThumbnail
               src={sizedImageUrl(photo.src, group.variant === "square" ? 720 : 980)}
               srcSet={imageSrcSet(photo.src, group.variant === "square" ? [420, 720, 960] : [640, 980, 1320])}
               sizes={group.variant === "square" ? "(max-width: 640px) 48vw, 25vw" : "(max-width: 640px) 82vw, 34vw"}
@@ -162,7 +163,7 @@ function BannerImage({
   if (!photo) return null;
 
   const image = (
-      <img
+      <GalleryThumbnail
         src={sizedImageUrl(photo.src, 1800, 84)}
         srcSet={imageSrcSet(photo.src, [900, 1400, 2000], 84)}
         sizes="100vw"
@@ -212,7 +213,7 @@ function ReferencePhoto({
 }) {
   const { width, widths, sizes } = referenceImageLayout(className);
   const image = (
-      <img
+      <GalleryThumbnail
         src={sizedImageUrl(photo.src, width)}
         srcSet={imageSrcSet(photo.src, widths)}
         sizes={sizes}
@@ -224,10 +225,12 @@ function ReferencePhoto({
       />
   );
   const classes = `plants-reference-photo ${className}`;
+  const previewFrame = className.startsWith("plants-reference-full") || className === "plants-reference-square";
+  const asset = previewFrame && photo.src.startsWith(galleryAssetBase) ? photo.src.slice(galleryAssetBase.length).split("?")[0] : undefined;
   return href ? (
     <a className={classes} href={href} aria-label={label || photo.title}>{image}{label && <span className="page-module-link-label">{label}</span>}</a>
   ) : (
-    <button type="button" className={classes} onClick={() => onOpen(photo, lightboxPhotos)} aria-label={`Open ${photo.category} ${photo.title}`}>
+    <button type="button" className={classes} data-print={asset} onClick={() => onOpen(photo, lightboxPhotos)} aria-label={`Open ${photo.category} ${photo.title}`}>
       {image}
     </button>
   );
@@ -335,12 +338,12 @@ function FeatureCardImage({ photo, title }: { photo: Photo; title: string }) {
   if (import.meta.env.PROD && photo.src.startsWith("/photos/")) return null;
 
   return (
-    <img
+    <GalleryThumbnail
       src={sizedImageUrl(photo.src, 900, 82)}
       srcSet={imageSrcSet(photo.src, [520, 820, 1100], 82)}
       sizes="(max-width: 640px) 100vw, 33vw"
       alt={photo.altText || `${title} ${photo.title}`}
-      loading="eager"
+      loading="lazy"
       fetchPriority="low"
       decoding="async"
       data-loaded={loaded}

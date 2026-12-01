@@ -1,6 +1,9 @@
 import { renderPage } from "./renderPage";
 import App from "./App";
 import "./styles/global.css";
+import { retryPublishedPrint } from "./lib/printFallback";
+
+document.addEventListener("error", retryPublishedPrint, true);
 
 const archiveDocument = window.__archiveDocument;
 const balconyDocument = window.__balconyDocument;

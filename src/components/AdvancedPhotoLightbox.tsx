@@ -47,7 +47,7 @@ function LightboxPhoto({ photo, active, preview, frame, onReady, usePilotImages 
   const [status, setStatus] = useState<"loading" | "loaded" | "error">("loading");
   const isCdnImage = photo.src.includes("cdn.sanity.io");
   const srcSet = isCdnImage
-    ? [imageSrcSet(photo.src, [480, 768, 960, 1200]), imageSrcSet(photo.src, [1400, 2200, 3000], 90)].join(", ")
+    ? imageSrcSet(photo.src, [480, 768, 960, 1200, 1400, 2200, 3000], width => width > 1200 ? 90 : 82)
     : undefined;
   const displayWidth = photo.width > 0 && photo.height > 0
     ? Math.min(frame.width, frame.height * photo.width / photo.height)
@@ -65,6 +65,7 @@ function LightboxPhoto({ photo, active, preview, frame, onReady, usePilotImages 
   const pilot = usePilotImages && !cached && !pilotFailed
     ? pilotLightboxUrl(photo.src, requiredWidth, photo.width) : undefined;
   const source = cached ?? pilot;
+  const openingImage = preview ?? reusable.at(-1)?.src;
 
   useEffect(() => {
     if (active && status === "loaded") onReady?.(photo);
@@ -72,7 +73,7 @@ function LightboxPhoto({ photo, active, preview, frame, onReady, usePilotImages 
 
   return (
     <div hidden={!active}>
-      {active && preview && status !== "loaded" && <img src={preview} alt={photo.altText || photo.title} />}
+      {active && openingImage && status !== "loaded" && <img src={openingImage} alt={photo.altText || photo.title} />}
       <img
         src={source ?? sizedImageUrl(photo.src, 2200, 90)}
         srcSet={source ? undefined : srcSet}
@@ -99,7 +100,7 @@ function LightboxPhoto({ photo, active, preview, frame, onReady, usePilotImages 
       {active && status === "loaded" && photo.liveVideoUrl && (
         <LivePhotoPlayer key={photo.liveVideoUrl} src={photo.liveVideoUrl} />
       )}
-      {active && !preview && status !== "loaded" && (
+      {active && !openingImage && status !== "loaded" && (
         <p className="advanced-lightbox-photo-status" role="status">
           {status === "error" ? "Photo unavailable" : "Loading photo…"}
         </p>
@@ -118,7 +119,7 @@ export function AdvancedPhotoLightbox({
   storyCoverIds,
   shareUrl: shareUrlOverride,
   retryDetails,
-  prioritizeCurrentPhoto = false,
+  prioritizeCurrentPhoto = true,
   usePilotImages = false,
   openingPreview,
 }: AdvancedPhotoLightboxProps) {

@@ -10,10 +10,19 @@ function escapeHtml(text) {
 }
 
 function withCover(html, config, entry) {
-  const { hero } = entry;
+  const { printSections, ...publicEntry } = entry;
+  const { hero } = publicEntry;
   const mirror = config.mirror?.src === hero?.src ? config.mirror : undefined;
   const desktopMirror = mirror && config.desktopMirror?.src === hero.src ? config.desktopMirror : undefined;
-  const initial = JSON.stringify({ ...entry, mirror, desktopMirror }).replace(/</g, "\\u003c");
+  const initial = JSON.stringify({ ...publicEntry, mirror, desktopMirror }).replace(/</g, "\\u003c");
+  const frames = [];
+  const visible = new Set(printSections?.flatMap(section => section.assets));
+  for (const [asset, bytes] of Object.entries(config.printPreviews ?? {})) {
+    if (visible.has(config.assetBase + asset)) {
+      frames.push(`.plants-reference-photo[data-print="${asset}"]{background:center/cover no-repeat url(data:image/avif;base64,${bytes})}`);
+    }
+  }
+  if (frames.length) html = html.replace("</body>", () => "<style>" + frames.join("") + "</style></body>");
   let head = `<script>window.__photographyEntry=${initial}</script>`;
   if (hero?.src?.startsWith(config.assetBase) && hero.width > 0 && hero.height > 0) {
     const photoUrl = (config.mediaBase ?? config.assetBase) + hero.src.slice(config.assetBase.length);

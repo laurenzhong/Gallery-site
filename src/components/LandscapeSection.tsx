@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
 import type { Photo } from "../data/photos";
 import { imageSrcSet, sizedImageUrl } from "../lib/imageUrl";
+import { GalleryThumbnail } from "./GalleryThumbnail";
 
 const ARROW_PATH_NEXT = "m9 18 6-6-6-6";
 const ARROW_PATH_PREV = "m15 18-6-6 6-6";
@@ -237,14 +238,15 @@ export function LandscapeSection({
               decoding="async"
             />
           ) : null}
-          <img
+          <GalleryThumbnail
             key={`${activeIndex}-${active.id}`}
             className={`landscape-image landscape-image--active${previous && activeImageReady ? ` landscape-image--${transitionDirection}` : ""}`}
             src={sizedImageUrl(active.src, 1800, 84)}
             srcSet={imageSrcSet(active.src, IMAGE_WIDTHS, 84)}
             sizes={IMAGE_SIZES}
             alt={caption}
-            loading={prioritizeFirst || activeIndex > 0 ? "eager" : "lazy"}
+            loading={activeIndex > 0 ? "eager" : "lazy"}
+            fetchPriority={prioritizeFirst ? "high" : undefined}
             decoding="async"
             data-ready={activeImageReady}
             onLoad={() => setImageStatus({ src: active.src, ready: true })}
@@ -294,7 +296,7 @@ export function LandscapeSection({
               aria-label={`Select ${photo.title}`}
               onClick={() => changeActiveIndex(() => index)}
             >
-              <img
+              <GalleryThumbnail
                 src={sizedImageUrl(photo.src, 420, 76)}
                 srcSet={imageSrcSet(photo.src, [280, 420, 560], 76)}
                 sizes="140px"

@@ -1,0 +1,111 @@
+import { copyFile, mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { randomUUID } from "node:crypto";
+import sharp from "sharp";
+import { cmsPublicAssetUrlsQuery, sanityReadQueryUrl } from "../src/lib/cmsQueries.ts";
+import { printDirectory, printPath, printWidths } from "../src/lib/publishedPrints.ts";
+import type { HomePrintSection } from "../src/lib/cmsQueries.ts";
+
+const cache = "node_modules/.cache/gallery";
+const clientIndex = "node_modules/.tmp/published-prints.json";
+
+type Prepared = Record<string, number[]>;
+
+async function readSource<T>(url: URL | string, read: (response: Response) => Promise<T>): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(30000) });
+      if (!response.ok) throw Error("HTTP " + response.status);
+      return await read(response);
+    } catch (error) {
+      if (attempt >= 1) throw error;
+    }
+  }
+}
+
+export async function preparePrints(project: string, dataset: string, ssr: boolean): Promise<Prepared> {
+  if (ssr) return JSON.parse(await readFile(clientIndex, "utf8"));
+  const base = `https://cdn.sanity.io/images/${project}/${dataset}/`;
+  const ready: Prepared = {};
+  let assets: string[] = [];
+  try {
+    const { result } = await readSource(sanityReadQueryUrl(project, dataset, cmsPublicAssetUrlsQuery), res => res.json()) as { result: string[] };
+    assets = result.filter(src => src.startsWith(base)).map(src => src.slice(base.length))
+      .filter(key => /^[a-f0-9]+-\d+x\d+\.(jpe?g|png|webp)$/i.test(key));
+  } catch (error) {
+    console.warn("Published image catalogue unavailable; using the gallery image proxy.", String(error));
+  }
+  const pending = assets.values();
+  async function worker() {
+    for (const asset of pending) {
+      try {
+        const directory = join(cache, printDirectory, asset);
+        const marker = join(directory, "widths.json");
+        const cached: number[] | null = await readFile(marker, "utf8").then(JSON.parse).catch(() => null);
+        if (cached && (await Promise.all(cached.map(w => stat(join(cache, printPath(asset, w))).catch(() => null)))).every(file => file?.size)) {
+          ready[asset] = cached;
+          continue;
+        }
+        const url = new URL(base + asset);
+        url.search = "w=2340&q=96&fm=webp&fit=max";
+        const input = await readSource(url, async response => {
+          if (!response.headers.get("content-type")?.startsWith("image/")) throw Error("Unexpected photo format");
+          return Buffer.from(await response.arrayBuffer());
+        });
+        const meta = await sharp(input).metadata();
+        // Keep transparency and animated media on their native delivery path.
+        if (!meta.width || meta.hasAlpha || (meta.pages ?? 1) > 1) continue;
+        const widths = [...new Set(printWidths.map(w => Math.min(w, meta.width)))];
+        await mkdir(directory, { recursive: true });
+        for (const width of widths) {
+          const image = sharp(input).resize({ width, withoutEnlargement: true });
+          const output = width >= 960 ? image.jpeg({ quality: 90, progressive: true }) : image.webp({ quality: 84 });
+          const path = join(cache, printPath(asset, width));
+          const temp = path + "." + randomUUID() + ".part";
+          await output.toFile(temp);
+          await rename(temp, path);
+        }
+        const tempMarker = marker + "." + randomUUID();
+        await writeFile(tempMarker, JSON.stringify(widths));
+        await rename(tempMarker, marker);
+        ready[asset] = widths;
+      } catch (error) {
+        console.warn("Using gallery proxy for", asset, String(error));
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: 5 }, worker));
+  await mkdir("node_modules/.tmp", { recursive: true });
+  await writeFile(clientIndex, JSON.stringify(ready));
+  console.log(`Prepared static photographs: ${Object.keys(ready).length}/${assets.length}`);
+  return ready;
+}
+
+export async function copyPrints(prints: Prepared, destination: string) {
+  for (const [asset, widths] of Object.entries(prints)) {
+    await mkdir(join(destination, printDirectory, asset), { recursive: true });
+    await Promise.all(widths.map(width => {
+      const path = printPath(asset, width);
+      return copyFile(join(cache, path), join(destination, path));
+    }));
+  }
+}
+
+export async function homePrintPreviews(sections: HomePrintSection[], base: string) {
+  const previews: Record<string, string> = {};
+  for (const section of sections) {
+    for (const src of section.assets ?? []) {
+      if (!src?.startsWith(base)) continue;
+      const asset = src.slice(base.length);
+      if (!/^[a-f0-9]+-\d+x\d+\.(jpe?g|png|webp)$/i.test(asset) || previews[asset]) continue;
+      try {
+        const widths: number[] = JSON.parse(await readFile(join(cache, printDirectory, asset, "widths.json"), "utf8"));
+        const inputWidth = widths.find(w => w >= 480) ?? widths.at(-1)!;
+        const image = sharp(join(cache, printPath(asset, inputWidth)));
+        const frame = image.resize({ width: section.square ? 320 : 480, withoutEnlargement: true });
+        previews[asset] = (await frame.avif({ quality: 43, effort: 4 }).toBuffer()).toString("base64");
+      } catch { /* A missing build copy continues through the public image proxy. */ }
+    }
+  }
+  return previews;
+}
