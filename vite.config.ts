@@ -5,6 +5,7 @@ import react from '@vitejs/plugin-react'
 import { build as bundleScript } from 'esbuild'
 import { buildBalconyImages } from './scripts/build-balcony-images.ts'
 import { copyPrints, homePrintPreviews, preparePrints } from './scripts/build-published-prints.ts'
+import { writeGalleryImageManifest } from './scripts/gallery-image-manifest.ts'
 import { cmsHomePublicationQuery, cmsHomePrintSections, type HomePrintSection } from './src/lib/cmsQueries.ts'
 import archiveSnapshot from "./src/data/yearArchive.json" with { type: "json" }
 import { Agent } from 'node:https'
@@ -405,7 +406,11 @@ export default defineConfig(async ({ mode, command, isSsrBuild }): Promise<UserC
             children: `document.addEventListener('error', event => (${retryCdnPhoto.toString()})(event, ${JSON.stringify(photoCdnBase)}), true);` }]
         },
       },
-      { name: 'published-photo-files', apply: 'build', async writeBundle(options) { await copyPrints(prints, options.dir ?? 'dist') } },
+      { name: 'published-photo-files', apply: 'build', async writeBundle(options) {
+        const dist = options.dir ?? 'dist'
+        await copyPrints(prints, dist)
+        if (useImageCdn) await writeGalleryImageManifest(dist, prints)
+      } },
       {
         name: 'privacy-entry',
         configureServer(server) { server.middlewares.use(privacyEntry) },

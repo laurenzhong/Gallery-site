@@ -11,9 +11,11 @@ test('public gallery image delivery and cache behavior', async t => {
   const r2 = new Map();
   const requests = [];
   t.mock.method(globalThis, 'fetch', async (url, init) => {
+    assert.equal(init.redirect, 'manual');
     requests.push({ url: String(url), accept: init.headers?.Accept });
     if (String(url).includes('503-')) return new Response(null, { status: 503 });
     if (String(url).includes('404-')) return new Response(null, { status: 404 });
+    if (String(url).includes('301-')) return Response.redirect('https://www.queenstown.top/');
     if (String(url).includes('123-')) return new Response('<html>not a photo</html>');
     const type = init.headers?.Accept === 'image/webp' ? 'image/webp' : 'image/avif';
     const bytes = type === 'image/webp' ? 'webp' : 'avif';
@@ -78,11 +80,11 @@ test('public gallery image delivery and cache behavior', async t => {
     assert.equal((await read(`/gallery-media/${asset}?w=640&unexpected=1`)).response.status, 404);
     assert.equal((await read(print, { method: 'POST' })).response.status, 405);
     assert.equal(requests.length, before);
-    for (const [width, status] of [[503, 503], [404, 404], [123, 502]]) {
+    for (const [width, status] of [[503, 503], [404, 404], [301, 503], [123, 502]]) {
       const url = `/assets/cover-${width}-123456789abc.avif`;
       assert.equal((await read(url)).response.status, status);
       assert.equal((await read(url)).response.headers.get('Cache-Control'), 'no-store');
     }
-    assert.equal(requests.length, before + 6);
+    assert.equal(requests.length, before + 8);
   });
 });

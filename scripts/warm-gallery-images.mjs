@@ -1,26 +1,25 @@
 import { createHash } from 'node:crypto';
-import { readdir, readFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { readFile } from 'node:fs/promises';
 import { photoCdnBase } from '../src/lib/photoDelivery.ts';
+import { galleryImageManifestPath } from './gallery-image-manifest.ts';
 
-const dist = resolve(process.argv[2] ?? 'dist');
-const printPath = 'assets/prints-v1';
-const assets = await readdir(join(dist, printPath), { withFileTypes: true });
-const files = [];
-for (const asset of assets.filter(entry => entry.isDirectory())) {
-  const filenames = await readdir(join(dist, printPath, asset.name));
-  for (const name of filenames) {
-    if (/^\d+(?:\.[a-f0-9]{12})?\.(?:avif|jpg|webp)$/.test(name)) files.push(`${printPath}/${asset.name}/${name}`);
-  }
+const manifestFile = process.argv[2];
+let manifest;
+if (manifestFile) {
+  manifest = JSON.parse(await readFile(manifestFile, 'utf8'));
+} else {
+  const response = await fetch(`https://www.queenstown.top/${galleryImageManifestPath}`, { signal: AbortSignal.timeout(30000) });
+  if (response.status !== 200) throw new Error(`Live image manifest HTTP ${response.status}`);
+  manifest = await response.json();
 }
-for (const name of await readdir(join(dist, 'assets'))) {
-  if (/^(?:cover-\d+-[a-f0-9]{12}\.(?:jpg|webp|avif)|about-\d+-[a-f0-9]{8}\.webp)$/.test(name)) files.push(`assets/${name}`);
-}
+const files = Object.entries(manifest);
+const assets = new Set(files.map(([path]) => /^assets\/prints-v1\/([^/]+)\//.exec(path)?.[1]).filter(Boolean));
 
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const pending = files.values();
 const failures = [];
 let matched = 0;
+let completed = 0;
 
 async function confirm(path, expected) {
   const response = await fetch(`${photoCdnBase}/${path}`, { signal: AbortSignal.timeout(25000) });
@@ -32,20 +31,21 @@ async function confirm(path, expected) {
 }
 
 async function warm() {
-  for (const file of pending) {
+  for (const [file, expected] of pending) {
     try {
-      const expected = sha(await readFile(join(dist, file)));
       await confirm(file, expected).catch(() => confirm(file, expected));
       matched++;
     } catch (error) {
       failures.push({ file, error: error.message });
     }
+    completed++;
+    if (completed % 100 === 0) console.error(`Gallery images ${completed}/${files.length}, ${matched} verified`);
   }
 }
 
 // Check the route before issuing the catalogue-wide requests.
 if (!files.length) throw new Error('No built photo files found');
-await confirm(files[0], sha(await readFile(join(dist, files[0]))));
-await Promise.all(Array.from({ length: 6 }, warm));
-console.log(JSON.stringify({ assets: assets.filter(entry => entry.isDirectory()).length, files: files.length, matched, failures }, null, 2));
+await confirm(...files[0]).catch(() => confirm(...files[0]));
+await Promise.all(Array.from({ length: 12 }, warm));
+console.log(JSON.stringify({ assets: assets.size, files: files.length, matched, failures }, null, 2));
 if (failures.length) process.exitCode = 1;

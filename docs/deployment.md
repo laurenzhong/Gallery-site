@@ -40,8 +40,8 @@ keep their rendition parameters and are cached at the edge. Studio previews
 use their original image delivery. The public site retries failed CDN images
 through the original website URLs, including responsive cover sources.
 
-Once the matching site build is live, run `node scripts/warm-gallery-images.mjs`
-against its `dist` directory to populate R2 and verify the static photo bytes.
+Once the site build is live, run `node scripts/warm-gallery-images.mjs` to
+populate R2 and check the static photo bytes against the live build manifest.
 
 Production builds enable the route by default. Set `VITE_GALLERY_IMAGE_CDN=0`
 and redeploy to roll back the public URLs. Set `VITE_GALLERY_IMAGE_CDN=1` to

@@ -78,17 +78,23 @@ export default {
     }
 
     let upstream;
+    const abort = new AbortController();
+    const timeout = setTimeout(() => abort.abort(), 10000);
     try {
       upstream = await fetch(photo.origin, {
-        method: request.method, redirect: 'error',
+        method: request.method, redirect: 'manual',
         headers: accept ? { Accept: accept } : undefined,
-        signal: AbortSignal.timeout(10000),
+        signal: abort.signal,
       });
-    } catch {
+    } catch (cause) {
+      console.warn('Gallery image origin request failed', cause?.name, cause?.message);
       return error(503);
+    } finally {
+      clearTimeout(timeout);
     }
     if (upstream.status !== 200) {
       await upstream.body?.cancel();
+      if (upstream.status !== 404) console.warn('Gallery image origin returned HTTP', upstream.status);
       return error(upstream.status === 404 ? 404 : 503);
     }
     const type = upstream.headers.get('Content-Type')?.split(';')[0];
