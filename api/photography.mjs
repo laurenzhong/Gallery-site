@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 
 const built = name => readFile(resolve("dist", name), "utf8");
 let template;
+let recentCoverPage;
 
 function escapeHtml(text) {
   return String(text).replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
@@ -11,7 +12,8 @@ function escapeHtml(text) {
 function withCover(html, config, entry) {
   const { hero } = entry;
   const mirror = config.mirror?.src === hero?.src ? config.mirror : undefined;
-  const initial = JSON.stringify({ ...entry, mirror }).replace(/</g, "\\u003c");
+  const desktopMirror = mirror && config.desktopMirror?.src === hero.src ? config.desktopMirror : undefined;
+  const initial = JSON.stringify({ ...entry, mirror, desktopMirror }).replace(/</g, "\\u003c");
   let head = `<script>window.__photographyEntry=${initial}</script>`;
   if (hero?.src?.startsWith(config.assetBase) && hero.width > 0 && hero.height > 0) {
     const photoUrl = (config.mediaBase ?? config.assetBase) + hero.src.slice(config.assetBase.length);
@@ -19,20 +21,20 @@ function withCover(html, config, entry) {
     const srcset = escapeHtml(config.candidates.map(candidate => photoUrl + candidate).join(", "));
     const responsive = `srcset="${srcset}" sizes="100vw"`;
     const preload = mirror ? `type="image/webp" href="${mirror.fallback}" imagesrcset="${mirror.srcset}"` : `href="${src}" imagesrcset="${srcset}"`;
-    head = `<link rel="preload" as="image" fetchpriority="high" ${preload} imagesizes="100vw">` + head;
+    const narrow = desktopMirror ? 'media="(width < 960px)"' : '';
+    head = `<link rel="preload" as="image" fetchpriority="high" ${narrow} ${preload} imagesizes="100vw">` + head;
+    if (desktopMirror) head = `<link rel="preload" as="image" fetchpriority="high" media="(min-width: 960px)" type="image/jpeg" href="${desktopMirror.fallback}" imagesrcset="${desktopMirror.srcset}" imagesizes="100vw">` + head;
     const title = escapeHtml(entry.pageTitle?.trim() || "Photography");
     const photo = `<img class="hero-image" ${responsive} src="${src}" width="${Number(hero.width)}" height="${Number(hero.height)}" alt="" fetchpriority="high">`;
-    const picture = mirror ? `<picture><source type="image/webp" srcset="${mirror.srcset}" sizes="100vw">${photo}</picture>` : photo;
+    const desktop = desktopMirror ? `<source media="(min-width: 960px)" type="image/jpeg" srcset="${desktopMirror.srcset}" sizes="100vw">` : '';
+    const picture = mirror ? `<picture>${desktop}<source type="image/webp" srcset="${mirror.srcset}" sizes="100vw">${photo}</picture>` : photo;
     const firstScreen = `<div class="site-header" aria-hidden="true"></div><main><section class="page-title-band"><h1>${title}</h1></section><section class="hero">${picture}</section></main>`;
     html = html.replace('<div id="root"></div>', () => `<div id="root">${firstScreen}</div>`);
   }
-  // The responsive preload scanner needs the mobile viewport first. Discover
-  // the render-blocking styles before the shared route bootstrap scripts.
+  // The preload scanner needs the mobile viewport before choosing a cover.
   const metadata = [];
-  const stylesheets = [];
   html = html.replace(/<meta (?:charset=|name="viewport")[^>]*>/gi, tag => { metadata.push(tag); return ""; });
-  html = html.replace(/<link rel="stylesheet"[^>]*>/gi, tag => { stylesheets.push(tag); return ""; });
-  return html.replace("<head>", () => "<head>" + metadata.join("") + head + stylesheets.join(""));
+  return html.replace("<head>", () => "<head>" + metadata.join("") + head);
 }
 
 export default async function handler(request, response) {
@@ -40,7 +42,7 @@ export default async function handler(request, response) {
     if (error.code === "ENOENT") return null;
     throw error;
   });
-  template ??= Promise.all([built("index.html"), configFile()])
+  template ??= Promise.all([readFile(resolve("dist-ssr/photography.html"), "utf8"), configFile()])
     .catch(error => { template = undefined; throw error; });
   const [shell, config] = await template;
   response.setHeader("Content-Type", "text/html; charset=utf-8");
@@ -54,12 +56,13 @@ export default async function handler(request, response) {
     if (!result.ok) throw new Error("Cover lookup unavailable");
     const { result: entry } = await result.json();
     const document = withCover(html, config, entry);
+    recentCoverPage = entry?.hero ? { document, expires: Date.now() + 60_000 } : undefined;
     response.setHeader("Cache-Control", "public, max-age=0, must-revalidate");
-    response.setHeader("Vercel-CDN-Cache-Control", "public, s-maxage=60");
+    response.setHeader("Vercel-CDN-Cache-Control", "public, s-maxage=60, stale-while-revalidate=60");
     response.status(200).send(document);
   } catch {
-    // Keep the normal browser read and retry path if the CMS is unavailable.
+    // Bridge a brief CMS timeout with a recent successful read on this instance.
     response.setHeader("Cache-Control", "no-store");
-    response.status(200).send(html);
+    response.status(200).send(recentCoverPage?.expires > Date.now() ? recentCoverPage.document : html);
   }
 }

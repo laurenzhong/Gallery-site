@@ -199,6 +199,10 @@ function App({ initialArchive, initialBalcony, initialMap }: {
   const photographyHero = earlyPhotographyHero ?? (isPhotographyHeroLoading ? documentEntry?.hero : heroPhoto);
 
   const localCover = documentEntry?.mirror;
+  const desktopCover = documentEntry?.desktopMirror;
+  const [failedCover, setFailedCover] = useState<string>();
+  const coverAsset = photographyHero?.src.split("?")[0];
+  const useCoverMirror = Boolean(coverAsset && localCover?.src === coverAsset && failedCover !== coverAsset);
 
   const activePhotoIndex = useMemo(() => {
     if (!photoRouteSlug) return -1;
@@ -561,11 +565,15 @@ function App({ initialArchive, initialBalcony, initialMap }: {
               <section className="hero" aria-label="Featured photograph" aria-busy={isPhotographyHeroLoading}>
                 {photographyHero ? (
                   <picture>
-                    {localCover && localCover.src === photographyHero.src.split("?")[0] && (
+                    {useCoverMirror && desktopCover && desktopCover.src === coverAsset && (
+                      <source type="image/jpeg" media="(min-width: 960px)" srcSet={desktopCover.srcset} sizes={homeHeroImage.sizes} />
+                    )}
+                    {useCoverMirror && localCover && (
                       <source type="image/webp" srcSet={localCover.srcset} sizes={homeHeroImage.sizes} />
                     )}
                     <img
                       className="hero-image"
+                      onError={useCoverMirror ? () => setFailedCover(coverAsset) : undefined}
                       src={sizedImageUrl(photographyHero.src, homeHeroImage.fallbackWidth, homeHeroImage.quality)}
                       srcSet={imageSrcSet(photographyHero.src, homeHeroImage.widths, homeHeroImage.quality)}
                       sizes={homeHeroImage.sizes}

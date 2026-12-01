@@ -136,36 +136,35 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
       if (!projectId) return
       const queryUrl = sanityReadQueryUrl(projectId, dataset, cmsHomeEntryQuery(pageContentMode !== 'stable'))
       const assetBase = 'https://cdn.sanity.io/images/' + projectId + '/' + dataset + '/'
-      const mirrorCover = async (hero: { src: string; width: number } | null | undefined, spec: Pick<typeof homeHeroImage, "widths" | "quality">, format: "webp" | "avif" = "webp") => {
+      const mirrorCover = async (hero: { src: string; width: number } | null | undefined, spec: Pick<typeof homeHeroImage, "widths" | "quality">, format: "webp" | "pjpg" = "webp") => {
         if (!hero?.src?.startsWith(assetBase) || !(hero.width > 0)) return
         const widths = [...new Set(spec.widths.map(width => Math.min(width, hero.width)))]
-        const download = async (width: number, retry = false) => {
+        const type = format === 'pjpg' ? 'image/jpeg' : 'image/webp'
+        const download = async (width: number) => {
           const url = new URL(sanityRenditionUrl(hero.src, width, spec.quality))
-          // Sanity negotiates AVIF via Accept. Explicit fm=webp also works for older clients.
-          if (format === 'webp') {
-            url.searchParams.delete('auto')
-            url.searchParams.set('fm', format)
-          }
-          const accept = format === "avif" && !retry ? "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8" : "image/" + format
-          const response = await fetch(url, { headers: { Accept: accept }, signal: AbortSignal.timeout(45000) })
-          if (!response.ok || response.headers.get('content-type') !== 'image/' + format) throw new Error('Cover rendition ' + width + ': ' + response.status + ' ' + response.headers.get('content-type'))
+          url.searchParams.delete('auto')
+          url.searchParams.set('fm', format)
+          const response = await fetch(url, { headers: { Accept: type }, signal: AbortSignal.timeout(45000) })
+          if (!response.ok || response.headers.get('content-type') !== type) throw new Error('Cover rendition ' + width + ': ' + response.status + ' ' + response.headers.get('content-type'))
           const source = Buffer.from(await response.arrayBuffer())
           const hash = createHash('sha256').update(source).digest('hex').slice(0, 12)
-          return { width, source, fileName: 'assets/cover-' + width + '-' + hash + '.' + format }
+          return { width, source, fileName: 'assets/cover-' + width + '-' + hash + (format === 'pjpg' ? '.jpg' : '.webp') }
         }
         const images = []
         for (let start = 0; start < widths.length; start += 3) {
-          images.push(...await Promise.all(widths.slice(start, start + 3).map(width => download(width).catch(() => download(width, true)))))
+          images.push(...await Promise.all(widths.slice(start, start + 3).map(width => download(width).catch(() => download(width)))))
         }
         for (const { source, fileName } of images) this.emitFile({ type: 'asset', fileName, source })
-        return { src: hero.src, type: "image/" + format, srcset: images.map(i => '/' + i.fileName + ' ' + i.width + 'w').join(', '), fallback: '/' + images.at(-1)!.fileName }
+        return { src: hero.src, type, srcset: images.map(i => '/' + i.fileName + ' ' + i.width + 'w').join(', '), fallback: '/' + images.at(-1)!.fileName }
       }
       let mirror
+      let desktopMirror
       try {
         const response = await fetch(queryUrl, { signal: AbortSignal.timeout(8000) })
         if (!response.ok) throw new Error('Could not read the published cover')
         const { result } = await response.json() as { result: import("./src/lib/cmsQueries.ts").HomeEntry }
         mirror = await mirrorCover(result?.hero, homeHeroImage)
+        desktopMirror = await mirrorCover(result?.hero, { widths: homeHeroImage.widths.filter(w => w >= 960), quality: 79 }, 'pjpg')
       } catch (error) {
         this.warn('Using the responsive Sanity CDN cover directly for this build: ' + String(error))
       }
@@ -196,7 +195,7 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
         + 'body:has(main>.hero) .brand-word em{font-family:GallerySuffix,Poppins,Arial,sans-serif}'
       const suffix = (width: number) => new URL(sanityRenditionUrl('https://cdn.sanity.io/', width, homeHeroImage.quality)).search
       this.emitFile({ type: 'asset', fileName: 'photography-entry.json', source: JSON.stringify({
-        queryUrl, assetBase, mediaBase: assetBase === galleryAssetBase ? galleryMediaBase : assetBase, mirror,
+        queryUrl, assetBase, mediaBase: assetBase === galleryAssetBase ? galleryMediaBase : assetBase, mirror, desktopMirror,
         fallback: suffix(homeHeroImage.fallbackWidth),
         candidates: homeHeroImage.widths.map(width => suffix(width) + ' ' + width + 'w'),
         fonts,
@@ -319,8 +318,12 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
   }
 }
 
-// Reuse the compiled styles, including CMS page modules, so the public archive
-// can paint from its HTML without waiting for a second network round trip.
+// Let Photography paint its server-rendered cover without a stylesheet request.
+function styledEntryShell() {
+  return readFileSync('dist/index.html', 'utf8').replace(/<link rel="stylesheet"[^>]*href="(\/assets\/[^"]+)"[^>]*>/g,
+    (_tag, href: string) => '<style>' + readFileSync('dist' + href, 'utf8') + '</style>')
+}
+
 function archiveShell() {
   const early: string[] = []
   const shell = readFileSync('dist/index.html', 'utf8')
@@ -355,6 +358,9 @@ export default defineConfig(({ mode, isSsrBuild }) => {
     plugins: isSsrBuild ? [react(), {
       name: "archive-document-assets",
       async generateBundle() {
+        const photoShell = styledEntryShell().replace(/(<script id="gallery-cms-preload"[^>]*>[\s\S]*?<\/script>)([\s\S]*?)(<\/body>)/,
+          (_match, preload: string, rest: string, end: string) => rest + preload + end)
+        this.emitFile({ type: 'asset', fileName: 'photography.html', source: photoShell })
         this.emitFile({ type: 'asset', fileName: 'entry.html', source: archiveShell() });
         const images = "node_modules/.tmp/balcony-images.json";
         if (env.VITE_SANITY_PROJECT_ID && existsSync(images)) {
