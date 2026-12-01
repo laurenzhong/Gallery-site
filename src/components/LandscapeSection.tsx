@@ -42,7 +42,6 @@ export function LandscapeSection({
   const [isPaused, setIsPaused] = useState(false);
   const [isInView, setIsInView] = useState(false);
   const [imageStatus, setImageStatus] = useState<{ src: string; ready: boolean }>();
-  const sectionRef = useRef<HTMLElement>(null);
   const mainRef = useRef<HTMLButtonElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
@@ -64,15 +63,15 @@ export function LandscapeSection({
       : undefined;
 
   useEffect(() => {
-    const section = sectionRef.current;
-    if (!section) return undefined;
+    const photo = mainRef.current;
+    if (!photo) return undefined;
 
     const observer = new IntersectionObserver(
-      ([entry]) => setIsInView(entry.isIntersecting),
+      ([entry]) => setIsInView(entry.intersectionRatio >= 0.25),
       { threshold: 0.25 },
     );
 
-    observer.observe(section);
+    observer.observe(photo);
     return () => observer.disconnect();
   }, []);
 
@@ -170,7 +169,6 @@ export function LandscapeSection({
 
   return (
     <section
-      ref={sectionRef}
       className={`landscape-section${className ? ` ${className}` : ""}`}
       id={id}
       aria-label={showTitle ? undefined : `${title} gallery`}
@@ -297,6 +295,8 @@ export function LandscapeSection({
               onClick={() => changeActiveIndex(() => index)}
             >
               <GalleryThumbnail
+                railThumbnail
+                fetchPriority="low"
                 src={sizedImageUrl(photo.src, 420, 76)}
                 srcSet={imageSrcSet(photo.src, [280, 420, 560], 76)}
                 sizes="140px"

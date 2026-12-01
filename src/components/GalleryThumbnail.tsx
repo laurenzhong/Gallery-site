@@ -33,7 +33,7 @@ function watchThumbnail(image: HTMLImageElement, reveal: () => void, lookAhead: 
   };
 }
 
-export function GalleryThumbnail({ src, srcSet, loading, style, ...props }: ImgHTMLAttributes<HTMLImageElement>) {
+export function GalleryThumbnail({ src, srcSet, loading, style, railThumbnail = false, ...props }: ImgHTMLAttributes<HTMLImageElement> & { railThumbnail?: boolean }) {
   const paused = useContext(pauseContext);
   const lookAhead = useContext(lookAheadContext);
   const scheduled = useContext(scheduledContext);
@@ -52,8 +52,8 @@ export function GalleryThumbnail({ src, srcSet, loading, style, ...props }: ImgH
   useEffect(() => {
     if (!scheduled || paused || !ref.current || ref.current.complete && ref.current.naturalWidth) return;
     if (typeof IntersectionObserver === "undefined") { setStarted(true); return; }
-    return watchVisiblePhoto(ref.current, setStarted);
-  }, [scheduled, paused, src, srcSet]);
+    return watchVisiblePhoto(ref.current, setStarted, railThumbnail);
+  }, [scheduled, paused, src, srcSet, railThumbnail]);
 
   // Once admitted, keep the original img mounted through opening and closing the dialog.
   const load = paused === undefined || started;
