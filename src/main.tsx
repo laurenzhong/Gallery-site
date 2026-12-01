@@ -29,7 +29,7 @@ if (archiveDocument && location.pathname.replace(/\/$/, "") === "/archive") {
   views.then(readingViews => renderPage(<App readingViews={readingViews} />)).catch(() => renderPage(<App />));
 } else if (document.getElementById("root")?.hasAttribute("data-atlas-entry") && location.pathname.replace(/\/$/, "") === "/map") {
   import("./components/MapHubDemo").then(({ MapHubDemo }) => {
-    const menuOpen = document.querySelector<HTMLDetailsElement>("#atlas-document-menu")?.open ?? false;
+    const menuOpen = document.querySelector<HTMLDetailsElement>("#site-document-menu")?.open ?? false;
     renderPage(<App initialMap={{ View: MapHubDemo, menuOpen }} />);
   }).catch(() => {
     const status = document.querySelector(".atlas-main [role='status']");

@@ -140,6 +140,3 @@
 
 .atlas-document-chart > img { position: absolute; max-width: none; filter: saturate(.58) contrast(.93); }
 .atlas-document-credit { position: absolute; right: 0; bottom: 0; padding: 3px 6px; background: #efebe0d9; color: #475d56; font: 10px/1.4 monospace; }
-.atlas-document-menu { pointer-events: auto; }
-.atlas-document-menu summary { list-style: none; }
-.atlas-document-menu summary::-webkit-details-marker { display: none; }

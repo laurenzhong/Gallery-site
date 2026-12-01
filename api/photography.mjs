@@ -26,7 +26,20 @@ function withCover(html, config, entry) {
   if (frames.length) html = html.replace("</body>", () => "<style>" + frames.join("") + "</style></body>");
   const initial = JSON.stringify({ ...publicEntry, mirror, desktopMirror, formats }).replace(/</g, "\\u003c");
   let head = `<script>window.__photographyEntry=${initial}</script>`;
-  if (config.homePublication) head += '<link rel="preload" as="fetch" href="/api/home-publication" crossorigin="anonymous" fetchpriority="low">';
+  if (config.homePublication) {
+    // This public document already identifies the cover. Start its single catalogue read
+    // here instead of parsing the bootstrap and query strings for every other route.
+    html = html.replace(/<script id="gallery-cms-preload"[^>]*>[\s\S]*?<\/script>/, "");
+    head += `<script>
+      if (window.top === window.self && !window.opener && !new URLSearchParams(location.search).has('studio-preview')) {
+        document.documentElement.dataset.entryRoute = 'home';
+        window.__galleryHomeEntry = {readPages:true, request:Promise.resolve(window.__photographyEntry)};
+        window.__galleryHomePublication = fetch('/api/home-publication', {priority:'low'})
+          .then(r => r.ok ? r.json() : undefined).then(body => body?.result).catch(() => undefined);
+        window.__galleryBalconyPages = window.__galleryHomePublication.then(data => data?.publication);
+      }
+    </script>`;
+  }
   if (hero?.src?.startsWith(config.assetBase) && hero.width > 0 && hero.height > 0) {
     const photoUrl = (config.mediaBase ?? config.assetBase) + hero.src.slice(config.assetBase.length);
     const src = escapeHtml(photoUrl + config.fallback);
@@ -40,10 +53,10 @@ function withCover(html, config, entry) {
     const photo = `<img class="hero-image" data-entry-cover ${responsive} src="${src}" width="${Number(hero.width)}" height="${Number(hero.height)}" alt="" fetchpriority="high">`;
     const desktop = desktopMirror ? `<source media="(min-width: 960px)" type="image/jpeg" srcset="${desktopMirror.srcset}" sizes="100vw">` : '';
     const picture = mirror ? `<picture>${desktop}<source type="image/webp" srcset="${mirror.srcset}" sizes="100vw">${photo}</picture>` : photo;
-    const firstScreen = `<div class="site-header" aria-hidden="true"></div><main><section class="page-title-band"><h1>${title}</h1></section><section class="hero">${picture}</section></main>`;
+    const firstScreen = `<main><section class="page-title-band"><h1>${title}</h1></section><section class="hero">${picture}</section></main>`;
     const coverStyle = config.coverFrame?.src === hero.src
       ? '<style>.hero-image[data-entry-cover]{background-image:url(data:image/webp;base64,' + config.coverFrame.image + ')}</style>' : '';
-    html = html.replace('<div id="root"></div>', () => `<div id="root">${firstScreen}</div>${coverStyle}`);
+    html = html.replace('<!--photography-cover--></div>', () => `${firstScreen}</div>${coverStyle}`);
   }
   // The preload scanner needs the mobile viewport before choosing a cover.
   const metadata = [];

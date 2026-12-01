@@ -14,6 +14,8 @@ export const archiveHeader = renderToStaticMarkup(
   <Header currentSection="archive" pageTitle={<>Photo <em>archive</em></>} scrollWithPage="always" />
 );
 
+export const photographyHeader = renderToStaticMarkup(<Header currentSection="home" scrollWithPage="mobile" nativeMenu />);
+
 export function archiveMarkup(documents: CatalogDocuments, year: string | null, frame: string | null) {
   const catalog = adaptCatalog("archive", documents);
   const page = adaptPublishedPages(catalog.catalogPages ?? [], catalog.photos).archive;

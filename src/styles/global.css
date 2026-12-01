@@ -46,6 +46,10 @@
   pointer-events: auto;
 }
 
+.site-document-menu { pointer-events: auto; }
+.site-document-menu summary { list-style: none; }
+.site-document-menu summary::-webkit-details-marker { display: none; }
+
 .brand-lockup {
   display: inline-flex;
   align-items: center;
@@ -2498,7 +2502,7 @@ html[data-entry-route="balcony"] #root:empty::before {
     box-shadow: none;
   }
 
-  body:has(main > .hero) .menu-toggle[aria-expanded="false"]::before {
+  body:has(main > .hero) .menu-toggle:is([aria-expanded="false"], details:not([open]) > summary)::before {
     content: "";
     position: absolute;
     z-index: -1;
@@ -2508,7 +2512,7 @@ html[data-entry-route="balcony"] #root:empty::before {
     box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
   }
 
-  body:has(main > .hero) .menu-toggle[aria-expanded="false"]:is(:hover, :focus-visible)::before {
+  body:has(main > .hero) .menu-toggle:is([aria-expanded="false"], details:not([open]) > summary):is(:hover, :focus-visible)::before {
     background: #96fff8;
   }
 
@@ -2516,7 +2520,7 @@ html[data-entry-route="balcony"] #root:empty::before {
     width: 20px;
   }
 
-  body:has(main > .hero) .menu-toggle[aria-expanded="false"] span:nth-child(3) {
+  body:has(main > .hero) .menu-toggle:is([aria-expanded="false"], details:not([open]) > summary) span:nth-child(3) {
     width: 12px;
   }
 

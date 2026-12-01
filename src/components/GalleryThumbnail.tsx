@@ -52,7 +52,7 @@ export function GalleryThumbnail({ src, srcSet, loading, style, ...props }: ImgH
   useEffect(() => {
     if (!scheduled || paused || !ref.current || ref.current.complete && ref.current.naturalWidth) return;
     if (typeof IntersectionObserver === "undefined") { setStarted(true); return; }
-    return watchVisiblePhoto(ref.current, () => setStarted(true));
+    return watchVisiblePhoto(ref.current, setStarted);
   }, [scheduled, paused, src, srcSet]);
 
   // Once admitted, keep the original img mounted through opening and closing the dialog.

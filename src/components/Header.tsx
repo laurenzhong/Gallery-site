@@ -8,7 +8,7 @@ export function Header({
   pageTitleClassName = "site-header-title",
   scrollWithPage,
   nativeMenu = false,
-  initialMenuOpen = false,
+  initialMenuOpen,
 }: {
   nativeMenu?: boolean;
   initialMenuOpen?: boolean;
@@ -19,7 +19,8 @@ export function Header({
 }) {
   const headerRef = useRef<HTMLElement>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
-  const [menuOpen, setMenuOpen] = useState(initialMenuOpen);
+  const [menuOpen, setMenuOpen] = useState(() => initialMenuOpen ??
+    (typeof document !== "undefined" && document.querySelector("details.site-document-menu")?.hasAttribute("open") === true));
   const [scrolled, setScrolled] = useState(false);
   const scrollClass = scrollWithPage === "always" ? " site-header--scroll-with-page"
     : scrollWithPage === "mobile" ? " site-header--scroll-with-page-mobile" : "";
@@ -104,7 +105,7 @@ export function Header({
         </a>
         )}
 
-        {nativeMenu ? <details className="atlas-document-menu" id="atlas-document-menu">
+        {nativeMenu ? <details className="site-document-menu" id="site-document-menu">
           <summary className="menu-toggle" aria-label="Menu"><span></span><span></span><span></span></summary>
           <nav className="menu-panel" aria-label="Menu navigation" data-open="true">{links}</nav>
         </details> : <>

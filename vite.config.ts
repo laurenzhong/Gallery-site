@@ -307,14 +307,7 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
             }).catch(() => undefined);
             window.__galleryHomeEntry = { readPages, request };
           }
-          const combined = isHome && readPages && window.__photographyEntry && ${usePageContent};
-          if (combined) {
-            const request = fetch('/api/home-publication', { priority: 'low' }).then(async response => {
-              if (response.ok) return (await response.json()).result;
-            }).catch(() => undefined);
-            window.__galleryHomePublication = request;
-            window.__galleryBalconyPages = request.then(data => data?.publication);
-          } else if (readPages) {
+          if (readPages) {
             const pagesUrl = ${pageContentUrl};
             if (isBalcony) {
               window.__galleryBalconyPages = fetch(pagesUrl, { priority: 'high' }).then(async response => {
@@ -329,7 +322,7 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
               }).catch(() => undefined);
             } else preload(pagesUrl);
           }
-          if (!combined) preload(${photoCatalogUrl});
+          preload(${photoCatalogUrl});
         }
       }
     }
