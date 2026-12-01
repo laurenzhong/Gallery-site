@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import type { Photo } from "../data/photos";
 import type { HomepageContentSection, HomepageLayout } from "../lib/homepageLayout";
 import { homePrintPath } from "../lib/publishedPrints";
+import { photoDeliveryUrl } from "../lib/photoDelivery";
 import { publishedAssetName, imageSrcSet, sizedImageUrl } from "../lib/imageUrl";
 import { enablePinnedGalleryScroll } from "../lib/pinnedGalleryScroll";
 import { LandscapeSection } from "./LandscapeSection";
@@ -214,7 +215,7 @@ function ReferencePhoto({
   const previewFrame = className.startsWith("plants-reference-full") || className === "plants-reference-square";
   const asset = previewFrame ? publishedAssetName(photo.src) : undefined;
   const formats = typeof window !== "undefined" && asset ? window.__photographyEntry?.formats?.[asset] : undefined;
-  const modernSrcSet = asset && formats?.map(r => `/${homePrintPath(asset, r)} ${typeof r === "number" ? r : r.width}w`).join(", ");
+  const modernSrcSet = asset && formats?.map(r => `${photoDeliveryUrl("/" + homePrintPath(asset, r))} ${typeof r === "number" ? r : r.width}w`).join(", ");
   const image = (
       <GalleryThumbnail
         src={sizedImageUrl(photo.src, width)}

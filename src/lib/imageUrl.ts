@@ -1,4 +1,5 @@
 import { printDirectory, printPath } from "./publishedPrints.ts";
+import { originalPhotoUrl, photoDeliveryUrl } from "./photoDelivery.ts";
 
 declare const __PUBLISHED_PRINTS__: Record<string, number[]>;
 const published: Record<string, number[]> = typeof __PUBLISHED_PRINTS__ === "undefined" ? {} : __PUBLISHED_PRINTS__;
@@ -6,12 +7,12 @@ export const galleryAssetBase = "https://cdn.sanity.io/images/zj2ik922/productio
 export const galleryMediaBase = "/gallery-media/";
 
 export function galleryImageUrl(src: string) {
-  return src.startsWith(galleryAssetBase) ? galleryMediaBase + src.slice(galleryAssetBase.length) : src;
+  return src.startsWith(galleryAssetBase) ? photoDeliveryUrl(galleryMediaBase + src.slice(galleryAssetBase.length)) : src;
 }
 
 export function sizedImageUrl(src: string, width: number, quality = 82) {
   const print = publishedSize(src, width, quality);
-  if (print) return print.url;
+  if (print) return photoDeliveryUrl(print.url);
   return galleryImageUrl(sanityRenditionUrl(src, width, quality));
 }
 
@@ -54,7 +55,7 @@ export function imageSrcSet(src: string, widths: number[], quality: number | ((w
   for (const width of widths) {
     const q = typeof quality === "number" ? quality : quality(width);
     const print = publishedSize(src, width, q);
-    candidates.set(print?.width ?? width, print?.url ?? galleryImageUrl(sanityRenditionUrl(src, width, q)));
+    candidates.set(print?.width ?? width, print ? photoDeliveryUrl(print.url) : galleryImageUrl(sanityRenditionUrl(src, width, q)));
   }
   return Array.from(candidates, ([width, url]) => `${url} ${width}w`).join(", ");
 }
@@ -65,26 +66,28 @@ export function loadedLightboxImages(src: string, loaded: string[], origin: stri
   const asset = src.split("?")[0];
   if (!asset.startsWith("https://cdn.sanity.io/images/")) return [];
 
-  const publicAsset = new URL(galleryImageUrl(asset), origin).href;
+  const publicAsset = new URL(originalPhotoUrl(galleryImageUrl(asset)), origin).href;
   const candidates: { src: string; width: number; quality: number }[] = [];
   for (const candidate of new Set(loaded)) {
-    if (candidate.startsWith(origin + "/" + printDirectory + "/")) {
-      const name = candidate.slice(candidate.lastIndexOf("/") + 1);
+    const fallback = originalPhotoUrl(candidate);
+    const delivered = fallback === candidate ? candidate : origin + fallback;
+    if (delivered.startsWith(origin + "/" + printDirectory + "/")) {
+      const name = delivered.slice(delivered.lastIndexOf("/") + 1);
       const width = Number(name.split(".")[0]);
       const filename = asset.slice(galleryAssetBase.length);
       if (Number.isInteger(width) && width > 0 && asset.startsWith(galleryAssetBase) &&
           (!src.includes("?") || src === asset + "?w=2560&q=90&auto=format&fit=max") &&
           /^\d+(?:\.[a-f0-9]{12})?\.avif$/.test(name) &&
-          candidate === origin + "/" + printDirectory + "/" + filename + "/" + name) {
+          delivered === origin + "/" + printDirectory + "/" + filename + "/" + name) {
         candidates.push({ src: candidate, width, quality: 0 });
         continue;
       }
       const print = publishedSize(src, width, 82);
-      if (print && candidate === origin + print.url) candidates.push({ src: candidate, width, quality: width >= 960 ? 90 : 84 });
+      if (print && delivered === origin + print.url) candidates.push({ src: candidate, width, quality: width >= 960 ? 90 : 84 });
       continue;
     }
-    if (!candidate.startsWith(publicAsset + "?") && !candidate.startsWith(asset + "?")) continue;
-    const url = new URL(candidate);
+    if (!delivered.startsWith(publicAsset + "?") && !delivered.startsWith(asset + "?")) continue;
+    const url = new URL(delivered);
     const width = Number(url.searchParams.get("w"));
     const quality = Number(url.searchParams.get("q"));
     if (!Number.isInteger(width) || width <= 0 || !Number.isInteger(quality) || quality < 82 || quality > 100) continue;

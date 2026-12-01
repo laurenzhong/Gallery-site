@@ -30,6 +30,23 @@ VITE_SANITY_PROJECT_ID=zj2ik922
 VITE_SANITY_DATASET=production
 ```
 
+### Public photo delivery
+
+Deploy the Worker with `wrangler deploy --config cloudflare/wrangler.toml`
+before promoting a production build that uses it. The Worker serves the
+`/gallery-v1/` route on `img.queenstown.top` and copies existing static photo
+files into the R2 bucket as they are requested. Published Sanity image URLs
+keep their rendition parameters and are cached at the edge. Studio previews
+use their original image delivery. The public site retries failed CDN images
+through the original website URLs, including responsive cover sources.
+
+Once the matching site build is live, run `node scripts/warm-gallery-images.mjs`
+against its `dist` directory to populate R2 and verify the static photo bytes.
+
+Production builds enable the route by default. Set `VITE_GALLERY_IMAGE_CDN=0`
+and redeploy to roll back the public URLs. Set `VITE_GALLERY_IMAGE_CDN=1` to
+exercise the same route in a preview build.
+
 ### Production map tiles
 
 The map uses the configured provider first and keeps the built-in OSM/Esri

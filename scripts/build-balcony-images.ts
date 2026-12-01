@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto";
 import sharp from "sharp";
 import { balconyHeroImage, type BalconyImages, type CoverMirror } from "../src/lib/imageUrl.ts";
+import { photoDeliveryUrl } from "../src/lib/photoDelivery.ts";
 import type { CmsPageContent, CmsStoryPhoto } from "../src/lib/cmsQueries.ts";
 
 type Emit = (fileName: string, bytes: Buffer) => void;
 
-export async function buildBalconyImages(page: CmsPageContent, assetBase: string, emit: Emit, warn: (message: string) => void) {
+export async function buildBalconyImages(page: CmsPageContent, assetBase: string, useCdn: boolean, emit: Emit, warn: (message: string) => void) {
   const assets: BalconyImages = { photos: [] };
   const visible = (p?: CmsStoryPhoto): p is CmsStoryPhoto & { src: string } =>
     Boolean(p?.id && p.title && p.src?.startsWith(assetBase) && !p.isHidden && p.categoryIsVisible !== false);
@@ -39,7 +40,7 @@ export async function buildBalconyImages(page: CmsPageContent, assetBase: string
         const hash = createHash("sha256").update(bytes).digest("hex").slice(0, 12);
         const file = "assets/cover-" + width + "-" + hash + "." + format;
         emit(file, bytes);
-        candidates.push({ url: "/" + file, width });
+        candidates.push({ url: photoDeliveryUrl("/" + file, useCdn), width });
       }
       return { src, type: format === "avif" ? "image/avif" : "image/webp", fallback: candidates.at(-1)!.url,
         srcset: candidates.map(c => c.url + " " + c.width + "w").join(", ") };

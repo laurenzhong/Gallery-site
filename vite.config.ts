@@ -10,6 +10,7 @@ import archiveSnapshot from "./src/data/yearArchive.json" with { type: "json" }
 import { Agent } from 'node:https'
 import { balconyHeroImage, homeHeroImage, galleryAssetBase, galleryMediaBase, sanityRenditionUrl } from './src/lib/imageUrl.ts'
 import { bundledAboutPortrait } from './src/lib/aboutPortrait.ts'
+import { photoCdnBase, photoDeliveryUrl, retryCdnPhoto } from './src/lib/photoDelivery.ts'
 import { aboutContentCacheKey, cmsAboutQuery, cmsHomeEntryQuery, cmsJournalQuery, cmsCatalogQuery, cmsPublishedPagesQuery, cmsPhotosQuery, cmsSiteSettingsQuery, galleryReadQueryUrl, sanityReadQueryUrl } from './src/lib/cmsQueries.ts'
 
 // Match the public /privacy URL used by Vercel when running Vite locally.
@@ -131,7 +132,9 @@ function routeAssetPreloadPlugin(mapCatalogUrl: string | undefined): Plugin {
   }
 }
 
-function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageContentMode: string | undefined): Plugin {
+function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageContentMode: string | undefined, useImageCdn: boolean): Plugin {
+  const publicMediaBase = photoDeliveryUrl(galleryMediaBase, useImageCdn)
+  const aboutPortrait = bundledAboutPortrait(useImageCdn)
   return {
     name: 'cms-preload',
     async generateBundle() {
@@ -164,7 +167,8 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
           const frame = images.findLast(i => i.width >= Math.min(640, hero.width) && i.width <= 960 && i.source.length <= 64 * 1024)
           if (frame) coverFrame = { src: hero.src, image: frame.source.toString("base64") }
         }
-        return { src: hero.src, type, srcset: images.map(i => '/' + i.fileName + ' ' + i.width + 'w').join(', '), fallback: '/' + images.at(-1)!.fileName }
+        return { src: hero.src, type, srcset: images.map(i => photoDeliveryUrl('/' + i.fileName, useImageCdn) + ' ' + i.width + 'w').join(', '),
+          fallback: photoDeliveryUrl('/' + images.at(-1)!.fileName, useImageCdn) }
       }
       let mirror
       let desktopMirror
@@ -191,7 +195,7 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
           if (!response.ok) throw new Error('Could not read the published Balcony page')
           const { result } = await response.json() as { result: { pages: import("./src/lib/cmsQueries.ts").CmsPageContent[] } }
           const page = result.pages.find(p => p.pageKey === 'photobalcony')
-          if (page) balconyImages = await buildBalconyImages(page, assetBase,
+          if (page) balconyImages = await buildBalconyImages(page, assetBase, useImageCdn,
             (fileName, source) => { this.emitFile({ type: 'asset', fileName, source }) },
             message => this.warn(message))
         } catch (error) {
@@ -210,7 +214,7 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
         + 'body:has(main>.hero) .brand-word em{font-family:GallerySuffix,Poppins,Arial,sans-serif}'
       const suffix = (width: number) => new URL(sanityRenditionUrl('https://cdn.sanity.io/', width, homeHeroImage.quality)).search
       this.emitFile({ type: 'asset', fileName: 'photography-entry.json', source: JSON.stringify({
-        queryUrl, homePublication: pageContentMode !== 'stable' ? { query: cmsHomePublicationQuery, url: sanityReadQueryUrl(projectId, dataset, '') } : undefined, assetBase, mediaBase: assetBase === galleryAssetBase ? galleryMediaBase : assetBase, mirror, desktopMirror, coverFrame, printPreviews, homeFormats,
+        queryUrl, homePublication: pageContentMode !== 'stable' ? { query: cmsHomePublicationQuery, url: sanityReadQueryUrl(projectId, dataset, '') } : undefined, assetBase, mediaBase: assetBase === galleryAssetBase ? publicMediaBase : assetBase, mirror, desktopMirror, coverFrame, printPreviews, homeFormats,
         fallback: suffix(homeHeroImage.fallbackWidth),
         candidates: homeHeroImage.widths.map(width => suffix(width) + ' ' + width + 'w'),
         fonts,
@@ -264,9 +268,9 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
               photo.rel = 'preload';
               photo.as = 'image';
               photo.fetchPriority = 'high';
-              photo.imageSizes = ${JSON.stringify(bundledAboutPortrait.sizes)};
-              photo.imageSrcset = ${JSON.stringify(bundledAboutPortrait.srcSet)};
-              photo.href = ${JSON.stringify(bundledAboutPortrait.src)};
+              photo.imageSizes = ${JSON.stringify(aboutPortrait.sizes)};
+              photo.imageSrcset = ${JSON.stringify(aboutPortrait.srcSet)};
+              photo.href = ${JSON.stringify(aboutPortrait.src)};
               document.head.append(photo);
             }
           } catch { /* Private browsing can disable storage. */ }
@@ -288,7 +292,7 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
           if (isHome || isBalcony) document.documentElement.dataset.entryRoute = isHome ? 'home' : 'balcony';
           const showCover = (hero, images) => {
             if (!hero?.src?.startsWith('https://cdn.sanity.io/images/')) return;
-            const src = hero.src.replace(${JSON.stringify(galleryAssetBase)}, ${JSON.stringify(galleryMediaBase)});
+            const src = hero.src.replace(${JSON.stringify(galleryAssetBase)}, ${JSON.stringify(publicMediaBase)});
             const link = document.createElement('link');
             link.rel = 'preload';
             link.as = 'image';
@@ -354,6 +358,9 @@ function archiveShell() {
 // https://vite.dev/config/
 export default defineConfig(async ({ mode, command, isSsrBuild }): Promise<UserConfig> => {
   const env = loadEnv(mode, process.cwd(), '')
+  const useImageCdn = command === 'build' && env.VITE_SANITY_PROJECT_ID === 'zj2ik922' &&
+    (env.VITE_SANITY_DATASET ?? 'production') === 'production' &&
+    (env.VITE_GALLERY_IMAGE_CDN === '1' || (env.VITE_GALLERY_IMAGE_CDN !== '0' && env.VERCEL_ENV === 'production'))
   const sanityProjectId = env.VITE_SANITY_PROJECT_ID || 'zj2ik922'
   const cmsProxy = env.SANITY_DEV_HTTPS_PROXY
   const prints = command === 'build' && env.VITE_SANITY_PROJECT_ID === 'zj2ik922' && (env.VITE_SANITY_DATASET ?? 'production') === 'production'
@@ -362,6 +369,7 @@ export default defineConfig(async ({ mode, command, isSsrBuild }): Promise<UserC
   return {
     define: {
       __PUBLISHED_PRINTS__: JSON.stringify(prints),
+      __GALLERY_IMAGE_CDN__: JSON.stringify(useImageCdn),
       __ARCHIVE_CAPTURE_DATES__: JSON.stringify(Object.fromEntries(archiveSnapshot
         .filter(photo => photo.capturedAt)
         .map(photo => [photo.hash, photo.capturedAt]))),
@@ -389,6 +397,14 @@ export default defineConfig(async ({ mode, command, isSsrBuild }): Promise<UserC
       },
     }] : [
       react(),
+      {
+        name: 'photo-cdn-fallback',
+        transformIndexHtml(_html, context) {
+          if (!useImageCdn || context.path !== '/index.html') return
+          return [{ tag: 'script', injectTo: 'head-prepend', attrs: { id: 'photo-cdn-fallback' },
+            children: `document.addEventListener('error', event => (${retryCdnPhoto.toString()})(event, ${JSON.stringify(photoCdnBase)}), true);` }]
+        },
+      },
       { name: 'published-photo-files', apply: 'build', async writeBundle(options) { await copyPrints(prints, options.dir ?? 'dist') } },
       {
         name: 'privacy-entry',
@@ -399,7 +415,7 @@ export default defineConfig(async ({ mode, command, isSsrBuild }): Promise<UserC
       fontPreloadPlugin(),
       routeAssetPreloadPlugin(env.VITE_SANITY_PROJECT_ID && galleryReadQueryUrl(env.VITE_SANITY_PROJECT_ID,
         env.VITE_SANITY_DATASET ?? 'production', cmsCatalogQuery('map', env.VITE_PAGE_CONTENT_MODE !== 'stable'))),
-      cmsPreloadPlugin(env.VITE_SANITY_PROJECT_ID, env.VITE_SANITY_DATASET ?? 'production', env.VITE_PAGE_CONTENT_MODE),
+      cmsPreloadPlugin(env.VITE_SANITY_PROJECT_ID, env.VITE_SANITY_DATASET ?? 'production', env.VITE_PAGE_CONTENT_MODE, useImageCdn),
     ],
     server: {
       proxy: {

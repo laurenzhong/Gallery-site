@@ -1,0 +1,10 @@
+name = "queenstown-gallery-images"
+main = "gallery-images.mjs"
+compatibility_date = "2026-12-01"
+workers_dev = false
+preview_urls = false
+routes = [{ pattern = "img.queenstown.top/gallery-v1/*", zone_name = "queenstown.top" }]
+
+[[r2_buckets]]
+binding = "PHOTOS"
+bucket_name = "queenstown-gallery-pilot"

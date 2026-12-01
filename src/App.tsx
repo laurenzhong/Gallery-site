@@ -10,6 +10,7 @@ import "./components/pageModules.css";
 import type { Photo } from "./data/photos";
 import { useGalleryContent, useCatalogPhotoDetail } from "./lib/galleryContent";
 import { homeHeroImage, imageSrcSet, sizedImageUrl } from "./lib/imageUrl";
+import { galleryImageCdnEnabled } from "./lib/photoDelivery";
 import { adaptPageContent, photosForPlacement } from "./lib/pageContentAdapter";
 import { contentPageKey, usesPublishedPageContent } from "./lib/pageContentPages";
 import { pageDraftParameter, usePageDraftPreview } from "./lib/pageDraftPreview";
@@ -619,7 +620,7 @@ function App({ initialArchive, initialBalcony, initialMap, readingViews }: {
 
       {activeLightbox && (
         <AdvancedPhotoLightbox
-          usePilotImages={(isPhotographyPage || Boolean(photoRouteSlug)) && !draftPageKey && !studioPreview}
+          usePilotImages={!galleryImageCdnEnabled && (isPhotographyPage || Boolean(photoRouteSlug)) && !draftPageKey && !studioPreview}
           photos={activeLightbox.photos}
           index={activeLightbox.index}
           onClose={closePhoto}
