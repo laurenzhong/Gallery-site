@@ -61,7 +61,7 @@ function observe(tickets: Set<Ticket>, rootMargin: string) {
 
 export function watchVisiblePhoto(image: HTMLImageElement, setStarted: (started: boolean) => void) {
   observer ??= observe(visible, "0px");
-  nearbyObserver ??= observe(nearby, "320px 0px");
+  nearbyObserver ??= observe(nearby, "0px 0px 320px 0px");
   const ticket = { image, setStarted, startedAt: 0 };
   const finished = () => { if (active.has(ticket)) release(); };
   const release = () => {
