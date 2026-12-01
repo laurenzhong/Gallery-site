@@ -1,9 +1,9 @@
 import { copyFile, mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import sharp from "sharp";
 import { cmsPublicAssetUrlsQuery, sanityReadQueryUrl } from "../src/lib/cmsQueries.ts";
-import { printDirectory, printPath, printWidths } from "../src/lib/publishedPrints.ts";
+import { homePrintPath, printDirectory, printPath, printWidths, type HomePrint } from "../src/lib/publishedPrints.ts";
 import type { HomePrintSection } from "../src/lib/cmsQueries.ts";
 
 const cache = "node_modules/.cache/gallery";
@@ -94,7 +94,7 @@ export async function copyPrints(prints: Prepared, destination: string) {
 export async function homePrintPreviews(sections: HomePrintSection[], base: string,
   emit: (fileName: string, bytes: Buffer) => void) {
   const previews: Record<string, string> = {};
-  const formats: Prepared = {};
+  const formats: Record<string, HomePrint[]> = {};
   for (const section of sections) {
     for (const src of section.assets ?? []) {
       if (!src?.startsWith(base)) continue;
@@ -109,11 +109,31 @@ export async function homePrintPreviews(sections: HomePrintSection[], base: stri
         const full = join(cache, printPath(asset, widths.at(-1)!));
         const sizes = [...new Set([240, 480, 640, 960, 1400, 1920, 2340].map(w => Math.min(w, widths.at(-1)!)))];
         formats[asset] = [];
+        let compareOriginal = true;
         for (const width of sizes) {
-          const path = `${printDirectory}/${asset}/${width}.avif`;
-          const bytes = await sharp(full).resize({ width }).avif({ quality: 63, effort: 2 }).toBuffer();
-          emit(path, bytes);
-          formats[asset].push(width);
+          let bytes = await sharp(full).resize({ width }).avif({ quality: 63, effort: 2 }).toBuffer();
+          let rendition: HomePrint = width;
+          if (compareOriginal) {
+            try {
+              const url = new URL(src);
+              url.search = `w=${width}&q=82&auto=format&fit=max`;
+              const response = await fetch(url, { headers: { Accept: "image/avif" }, signal: AbortSignal.timeout(8000) });
+              if (!response.ok || response.headers.get("content-type")?.split(";")[0] !== "image/avif") {
+                await response.body?.cancel();
+                throw Error("AVIF unavailable");
+              }
+              const original = Buffer.from(await response.arrayBuffer());
+              if (original.length < bytes.length && (await sharp(original).metadata()).width === width) {
+                bytes = original;
+                rendition = { width, hash: createHash("sha256").update(bytes).digest("hex").slice(0, 12) };
+              }
+            } catch {
+              // Keep all widths available locally when the upstream rendition is unavailable.
+              compareOriginal = false;
+            }
+          }
+          emit(homePrintPath(asset, rendition), bytes);
+          formats[asset].push(rendition);
         }
       } catch { /* A missing build copy continues through the public image proxy. */ }
     }

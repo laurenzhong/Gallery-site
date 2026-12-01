@@ -169,7 +169,7 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
       let mirror
       let desktopMirror
       let printPreviews: Record<string, string> = {}
-      let homeFormats: Record<string, number[]> = {}
+      let homeFormats: Awaited<ReturnType<typeof homePrintPreviews>>["formats"] = {}
       try {
         const response = await fetch(queryUrl, { signal: AbortSignal.timeout(8000) })
         if (!response.ok) throw new Error('Could not read the published cover')

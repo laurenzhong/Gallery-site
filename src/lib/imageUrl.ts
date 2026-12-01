@@ -69,11 +69,13 @@ export function loadedLightboxImages(src: string, loaded: string[], origin: stri
   const candidates: { src: string; width: number; quality: number }[] = [];
   for (const candidate of new Set(loaded)) {
     if (candidate.startsWith(origin + "/" + printDirectory + "/")) {
-      const width = Number(candidate.split("/").pop()?.split(".")[0]);
+      const name = candidate.slice(candidate.lastIndexOf("/") + 1);
+      const width = Number(name.split(".")[0]);
       const filename = asset.slice(galleryAssetBase.length);
       if (Number.isInteger(width) && width > 0 && asset.startsWith(galleryAssetBase) &&
           (!src.includes("?") || src === asset + "?w=2560&q=90&auto=format&fit=max") &&
-          candidate === origin + "/" + printDirectory + "/" + filename + "/" + width + ".avif") {
+          /^\d+(?:\.[a-f0-9]{12})?\.avif$/.test(name) &&
+          candidate === origin + "/" + printDirectory + "/" + filename + "/" + name) {
         candidates.push({ src: candidate, width, quality: 0 });
         continue;
       }
