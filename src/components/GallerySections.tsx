@@ -178,10 +178,19 @@ function BannerImage({
   );
 }
 
-function referenceImageWidth(className: string) {
-  if (className.includes("banner") || className.includes("full")) return 1800;
-  if (className.includes("feature")) return 1200;
-  return 820;
+function referenceImageLayout(className: string) {
+  if (className === "plants-reference-square") {
+    return { width: 480, widths: [160, 240, 320, 400, 480, 640, 820, 1066], sizes: "auto, calc(25vw - 3px)" };
+  }
+  if (className.includes("full")) {
+    const sizes = className.includes("--portrait")
+      ? "auto, (max-width: 640px) 100vw, min(62vw, 760px)"
+      : "auto, 100vw";
+    return { width: 1800, widths: [640, 990, 1440, 1800, 1920, 2340], sizes };
+  }
+  if (className.includes("banner")) return { width: 1800, widths: [990, 1800, 2340], sizes: "100vw" };
+  const width = className.includes("feature") ? 1200 : 820;
+  return { width, widths: [Math.round(width * 0.55), width, Math.round(width * 1.3)], sizes: "(max-width: 640px) 100vw, 50vw" };
 }
 
 function ReferencePhoto({
@@ -201,12 +210,12 @@ function ReferencePhoto({
   href?: string;
   label?: string;
 }) {
-  const imageWidth = referenceImageWidth(className);
+  const { width, widths, sizes } = referenceImageLayout(className);
   const image = (
       <img
-        src={sizedImageUrl(photo.src, imageWidth)}
-        srcSet={imageSrcSet(photo.src, [Math.round(imageWidth * 0.55), imageWidth, Math.round(imageWidth * 1.3)])}
-        sizes={className.includes("banner") || className.includes("full") ? "100vw" : "(max-width: 640px) 100vw, 50vw"}
+        src={sizedImageUrl(photo.src, width)}
+        srcSet={imageSrcSet(photo.src, widths)}
+        sizes={sizes}
         alt={photo.altText || `${photo.category} ${photo.title}`}
         width={photo.width}
         height={photo.height}
