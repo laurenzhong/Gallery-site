@@ -146,5 +146,9 @@
 
 .atlas-pin--area::after, .atlas-pin--area::before { display: none; }
 
-.atlas-document-chart > img { position: absolute; max-width: none; filter: saturate(.58) contrast(.93); }
+.atlas-document-chart { container: atlas-frame / size; }
+.atlas-document-layer { position: absolute; inset: 0; }
+.atlas-document-layer > img { position: absolute; max-width: none; filter: saturate(.58) contrast(.93); }
+.atlas-document-pin { position: absolute; width: 54px; height: 55px; margin: -55px 0 0 -27px; pointer-events: none; }
+.atlas-document-pin img { display: block; border-radius: 1px; }
 .atlas-document-credit { position: absolute; right: 0; bottom: 0; padding: 3px 6px; background: #efebe0d9; color: #475d56; font: 10px/1.4 monospace; }

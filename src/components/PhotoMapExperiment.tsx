@@ -1,5 +1,5 @@
 import "../styles/photoMap.css";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import L, { type Map as LeafletMap, type Marker } from "leaflet";
 import { BookOpen } from "lucide-react";
 import "leaflet/dist/leaflet.css";
@@ -17,6 +17,22 @@ import { addMapBasemap } from "../lib/mapBasemap";
 
 import { AtlasPhotoCard, AtlasRouteCard, AtlasOverview } from "./AtlasCards";
 import { resolveRouteStopPhotos } from "../lib/routePhotos";
+
+// Capture the public document's markers before React replaces its root.
+function readDocumentOverview() {
+  const layer = typeof document !== "undefined" && document.querySelector<HTMLElement>("[data-atlas-entry] .atlas-document-layer[data-bounds]");
+  if (!layer) return;
+  return {
+    bounds: JSON.parse(layer.dataset.bounds!) as L.LatLngBoundsLiteral,
+    markers: Array.from(layer.querySelectorAll<HTMLElement>(".atlas-document-pin"), pin => ({
+      zooms: pin.parentElement!.dataset.atlasZooms!.split(" ").map(Number),
+      position: L.latLng(Number(pin.dataset.lat), Number(pin.dataset.lng)),
+      className: pin.className.replace("atlas-document-pin", "").trim(),
+      frame: pin.firstElementChild!.cloneNode(true) as HTMLElement,
+    })),
+  };
+}
+const documentOverview = readDocumentOverview();
 
 function expandedPhotoPositions(count: number, center: L.Point) {
   // Place pairs on opposite sides. A golden-angle spiral spreads larger groups
@@ -193,7 +209,7 @@ export function PhotoMapCanvas({ photos, onOpen, compact = false, atlas = false,
     updateMapQuery({ "map-route": routeId, "map-stop": stopId });
   }, [onRouteFocus]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const mapNode = mapElement.current;
     if (!mapNode || mapRef.current) return undefined;
 
@@ -207,6 +223,7 @@ export function PhotoMapCanvas({ photos, onOpen, compact = false, atlas = false,
       maxBoundsViscosity: 0.75,
     });
 
+    if (regionalStart && documentOverview) map.fitBounds(documentOverview.bounds, atlasFitOptions);
     mapRef.current = map;
     function clusterCover(cluster: L.MarkerCluster) {
       const members = cluster.getAllChildMarkers();
@@ -301,7 +318,7 @@ export function PhotoMapCanvas({ photos, onOpen, compact = false, atlas = false,
     return () => { map.off("locationfound", handleFound); map.off("locationerror", handleError); };
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const map = mapRef.current;
     if (!map) return;
     map.invalidateSize({ pan: false });
@@ -328,9 +345,29 @@ export function PhotoMapCanvas({ photos, onOpen, compact = false, atlas = false,
     if (atlas && showRoutesOnly) map.setMaxBounds(interactionBounds);
   }, [atlas, hasLocatedPhotos, interactionBounds, publishedDataStatus, routes.length, selectedRoute, showRoutesOnly, visibleBounds]);
 
+  // Keep the document pins geographically anchored while the catalogue loads,
+  // including when the visitor pans the interactive map during that wait.
+  useLayoutEffect(() => {
+    const map = mapRef.current;
+    if (!map || !atlas || showRoutesOnly || publishedDataStatus !== "loading" || !documentOverview) return;
+    const layer = L.layerGroup().addTo(map);
+    const markers = documentOverview.markers;
+    const refresh = () => {
+      layer.clearLayers();
+      for (const { zooms, position, className, frame } of markers) {
+        if (!zooms.includes(Math.round(map.getZoom()))) continue;
+        const icon = L.divIcon({ className, html: frame.cloneNode(true) as HTMLElement, iconSize: [54, 55], iconAnchor: [27, 55] });
+        L.marker(position, { icon, interactive: false, keyboard: false }).addTo(layer);
+      }
+    };
+    refresh();
+    map.on("zoomend", refresh);
+    return () => { map.off("zoomend", refresh); layer.remove(); };
+  }, [atlas, publishedDataStatus, showRoutesOnly]);
+
   // Prefetching street tiles at a provisional zoom competes with the published
   // photo catalogue. The overview remains usable while that catalogue arrives.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const map = mapRef.current;
     if (!map) return;
     if (atlas) addAtlasGeography(map);
@@ -407,7 +444,7 @@ export function PhotoMapCanvas({ photos, onOpen, compact = false, atlas = false,
     });
   }, [atlas, routeStopIndex, routes, selectRoute, selectedRouteId, showRoutesOnly]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const markerLayer = markerLayerRef.current;
     if (!markerLayer) return;
 

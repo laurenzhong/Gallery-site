@@ -1,6 +1,6 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { atlasDocumentMarkup, atlasPinPreloads, mapQueryUrl, photographyHeader } from "../dist-ssr/archive.mjs";
-import { atlasCoverLinks } from "./atlas-cover-links.mjs";
+import { atlasOverview } from "./atlas-cover-links.mjs";
 
 const file = "dist/atlas-entry.html";
 const shell = await readFile(file, "utf8");
@@ -8,8 +8,7 @@ const chart = shell.match(/<link id="atlas-geography-preload"[^>]+href="([^"]+)"
 const root = '<div data-atlas-entry id="root"></div>';
 if (!chart || !shell.includes(root)) throw new Error("Atlas entry is missing its chart or root");
 
-const markup = atlasDocumentMarkup(chart);
-let pinLinks = "";
+let overview;
 if (mapQueryUrl) {
   let documents;
   try {
@@ -19,9 +18,11 @@ if (mapQueryUrl) {
   } catch (error) {
     console.warn("Map cover preloads skipped:", String(error));
   }
-  if (documents) pinLinks = await atlasCoverLinks(atlasPinPreloads(documents));
+  if (documents) overview = await atlasOverview(atlasPinPreloads(documents));
 }
-await writeFile(file, shell.replace("</head>", () => pinLinks + "</head>").replace(root, () => '<div data-atlas-entry id="root">' + markup + "</div>"));
+const markup = atlasDocumentMarkup(chart, overview);
+await writeFile(file, shell.replace("</head>", () => (overview?.links ?? "") + "</head>")
+  .replace(root, () => '<div data-atlas-entry id="root">' + markup + "</div>"));
 
 const homeFile = "dist-ssr/photography.html";
 const homeShell = await readFile(homeFile, "utf8");
