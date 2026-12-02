@@ -94,6 +94,7 @@ export function StoryRoutePage({ route, photos, onOpen, publicStory = false, ini
   const visitedLineRef = useRef<Polyline | null>(null);
   const chapterRefs = useRef<Array<HTMLElement | null>>([]);
   const anchoredChapter = useRef(initialStopIndex);
+  const selectedChapter = useRef(initialStopIndex);
   const [routeProgress, setRouteProgress] = useState(Math.max(0, initialStopIndex));
   const [mapZoom, setMapZoom] = useState(13);
   const [mapExpanded, setMapExpanded] = useState(false);
@@ -119,6 +120,7 @@ export function StoryRoutePage({ route, photos, onOpen, publicStory = false, ini
     anchoredChapter.current = index;
     setRouteProgress(index);
     if (publicStory) {
+      selectedChapter.current = index;
       const url = new URL(window.location.href);
       url.searchParams.set("stop", route.stops[index].id);
       window.history.replaceState(window.history.state, "", url);
@@ -130,6 +132,7 @@ export function StoryRoutePage({ route, photos, onOpen, publicStory = false, ini
   useLayoutEffect(() => {
     if (initialStopIndex < 0) return;
     anchoredChapter.current = initialStopIndex;
+    selectedChapter.current = initialStopIndex;
     const chapter = chapterRefs.current[initialStopIndex];
     chapter?.focus({ preventScroll: true });
   }, [initialStopIndex]);
@@ -159,14 +162,53 @@ export function StoryRoutePage({ route, photos, onOpen, publicStory = false, ini
     const mobile = window.matchMedia("(max-width: 980px)");
     let frame = 0;
     let lastProgress = -1;
+    let lastScrollY = window.scrollY;
+    let readingStart: number | undefined;
+    let inputFrame = 0;
+    const cancelReading = () => {
+      readingStart = undefined;
+      window.cancelAnimationFrame(inputFrame);
+    };
+    const expireReading = () => {
+      window.cancelAnimationFrame(inputFrame);
+      inputFrame = window.requestAnimationFrame(() => { inputFrame = window.requestAnimationFrame(cancelReading); });
+    };
+    const pointerDown = (event: PointerEvent) => {
+      cancelReading();
+      if (event.isTrusted && event.pointerType === "mouse" && event.button === 0 && event.target === document.documentElement &&
+          event.clientX >= document.documentElement.clientWidth && event.clientX < window.innerWidth) {
+        // The native scrollbar sends pointerdown, then document scroll without wheel events.
+        readingStart = lastScrollY;
+      }
+    };
+    const pointerUp = () => { if (readingStart !== undefined) expireReading(); };
+    const focusNavigation = (event: FocusEvent) => {
+      cancelReading();
+      if (selectedChapter.current < 0 && lastProgress >= 0 && event.target instanceof Element && !story?.contains(event.target)) {
+        selectedChapter.current = Math.floor(lastProgress);
+      }
+    };
+    const readingInput = (event: Event) => {
+      if (!event.isTrusted || event.defaultPrevented || selectedChapter.current < 0) return;
+      const target = event.target instanceof Element ? event.target : undefined;
+      if (target?.closest("dialog, input, select, textarea, [contenteditable=true]")) return;
+      if (event instanceof KeyboardEvent && (event.altKey || event.ctrlKey || event.metaKey ||
+          !["ArrowDown", "ArrowUp", "PageDown", "PageUp", "Home", "End", " "].includes(event.key) ||
+          (event.key === " " && target?.closest("button")))) { cancelReading(); return; }
+      if (event instanceof WheelEvent && (event.ctrlKey || !event.deltaY)) return;
+      // The compositor can move the page before a passive wheel listener
+      // receives its event. Compare against the preceding document scroll.
+      readingStart ??= lastScrollY;
+      // An inner list or a gesture at the page edge can consume the input. Do
+      // not associate an unrelated later layout shift with that gesture.
+      expireReading();
+    };
     const measure = () => {
       const compact = publicStory && mobile.matches;
       const focusY = compact ? window.innerHeight * 0.36 : 56;
-      const anchor = compact ? sections[anchoredChapter.current] : undefined;
-      const atAnchor = anchor && Math.abs(anchor.getBoundingClientRect().top - parseFloat(getComputedStyle(anchor).scrollMarginTop)) < 2;
       let nextProgress = 0;
-      if (atAnchor) {
-        nextProgress = anchoredChapter.current;
+      if (publicStory && selectedChapter.current >= 0) {
+        nextProgress = selectedChapter.current;
       } else {
         for (const [index, section] of sections.entries()) {
           const rect = section.getBoundingClientRect();
@@ -184,19 +226,45 @@ export function StoryRoutePage({ route, photos, onOpen, publicStory = false, ini
       if (frame) return;
       frame = window.requestAnimationFrame(() => { frame = 0; measure(); });
     };
+    const scroll = () => {
+      // Focus, layout, and history restoration also scroll the document. Only
+      // reading input that actually moves the page releases an explicit stop.
+      if (readingStart !== undefined && window.scrollY !== readingStart) {
+        selectedChapter.current = -1;
+        cancelReading();
+      }
+      lastScrollY = window.scrollY;
+      updateFromScroll();
+    };
     const updateCompactLayout = () => {
       setShowMinimap(publicStory && mobile.matches);
       updateFromScroll();
     };
     setShowMinimap(publicStory && mobile.matches);
     measure();
-    window.addEventListener("scroll", updateFromScroll, { passive: true });
+    const inputEvents = ["wheel", "touchmove", "keydown"];
+    if (publicStory) {
+      for (const event of inputEvents) window.addEventListener(event, readingInput, { passive: true });
+      window.addEventListener("focusin", focusNavigation);
+      window.addEventListener("pointerdown", pointerDown);
+      window.addEventListener("pointerup", pointerUp);
+      window.addEventListener("pointercancel", cancelReading);
+      window.addEventListener("blur", cancelReading);
+    }
+    window.addEventListener("scroll", scroll, { passive: true });
     window.addEventListener("resize", updateFromScroll);
     mobile.addEventListener("change", updateCompactLayout);
     const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(updateFromScroll) : null;
     observer?.observe(document.body);
     return () => {
-      window.removeEventListener("scroll", updateFromScroll);
+      for (const event of inputEvents) window.removeEventListener(event, readingInput);
+      cancelReading();
+      window.removeEventListener("focusin", focusNavigation);
+      window.removeEventListener("pointerdown", pointerDown);
+      window.removeEventListener("pointerup", pointerUp);
+      window.removeEventListener("pointercancel", cancelReading);
+      window.removeEventListener("blur", cancelReading);
+      window.removeEventListener("scroll", scroll);
       window.removeEventListener("resize", updateFromScroll);
       mobile.removeEventListener("change", updateCompactLayout);
       observer?.disconnect();
