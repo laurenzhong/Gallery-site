@@ -9,7 +9,7 @@ import "./components/YearArchive.css";
 import "./components/pageModules.css";
 import type { Photo } from "./data/photos";
 import { useGalleryContent, useCatalogPhotoDetail } from "./lib/galleryContent";
-import { homeHeroImage, imageSrcSet, sizedImageUrl } from "./lib/imageUrl";
+import { homeHeroImage, imageSrcSet, publishedPhotoPreview, sizedImageUrl } from "./lib/imageUrl";
 import { galleryImageCdnEnabled } from "./lib/photoDelivery";
 import { adaptPageContent, photosForPlacement } from "./lib/pageContentAdapter";
 import { contentPageKey, usesPublishedPageContent } from "./lib/pageContentPages";
@@ -215,6 +215,19 @@ function App({ initialArchive, initialBalcony, initialMap, readingViews }: {
   }, [photoRouteSlug, photos]);
 
   const activePhoto = photos[activePhotoIndex];
+  const directPreview = activePhoto && !lightboxState && content.source === "cms" && !content.isLoading && !content.error &&
+    !studioPreview && window.self === window.top &&
+    !["preview", "page-content-preview", "studio-preview", pageDraftParameter].some(key => searchParams.has(key))
+    ? publishedPhotoPreview(activePhoto.src) : undefined;
+  const [readyDirectPreview, setReadyDirectPreview] = useState<{ photoId: string; src: string }>();
+  const directPhotoId = activePhoto?.id;
+  useEffect(() => {
+    if (!directPreview || !directPhotoId) return;
+    const image = new Image();
+    image.onload = () => setReadyDirectPreview({ photoId: directPhotoId, src: directPreview });
+    image.src = directPreview;
+    return () => { image.onload = null; };
+  }, [directPhotoId, directPreview]);
 
   const activeStory = useMemo(() => storyRouteSlug ? findPublishedStory(photos, photoStories, storyRouteSlug) : undefined,
     [photoStories, photos, storyRouteSlug]);
@@ -620,6 +633,8 @@ function App({ initialArchive, initialBalcony, initialMap, readingViews }: {
 
       {activeLightbox && (
         <AdvancedPhotoLightbox
+          openingPreview={readyDirectPreview?.src === directPreview && readyDirectPreview?.photoId === directPhotoId
+            ? readyDirectPreview : undefined}
           usePilotImages={!galleryImageCdnEnabled && (isPhotographyPage || Boolean(photoRouteSlug)) && !draftPageKey && !studioPreview}
           photos={activeLightbox.photos}
           index={activeLightbox.index}

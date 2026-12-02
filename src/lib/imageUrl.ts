@@ -22,6 +22,11 @@ export function publishedAssetName(src: string) {
   if (published[asset] && (!query || query === "w=2560&q=90&auto=format&fit=max")) return asset;
 }
 
+export function publishedPhotoPreview(src: string) {
+  const asset = publishedAssetName(src);
+  if (asset && published[asset].includes(160)) return photoDeliveryUrl("/" + printPath(asset, 160));
+}
+
 function publishedSize(src: string, width: number, quality: number) {
   if (quality > 90) return;
   const asset = publishedAssetName(src);
