@@ -13,6 +13,15 @@ const SWIPE_THRESHOLD_PX = 48;
 const IMAGE_WIDTHS = [480, 760, 1100, 1500, 2000];
 const IMAGE_SIZES = "(max-width: 640px) calc(100vw - 32px), (max-width: 1440px) 76.25vw, 1098px";
 
+function mainImageSizes(photo: Photo) {
+  if (photo.width >= photo.height) return IMAGE_SIZES;
+  const ratio = photo.width / photo.height;
+  // Match the height cap of .landscape-main--portrait so a narrow print does not download a landscape-sized file.
+  const heightLimit = `${62 * ratio}vh`;
+  return `(max-width: 640px) min(calc(100vw - 32px), ${heightLimit}, ${620 * ratio}px), ` +
+    `min(76.25vw, 620px, ${heightLimit}, ${700 * ratio}px)`;
+}
+
 type LandscapeSectionProps = {
   id: string;
   title: string;
@@ -231,7 +240,7 @@ export function LandscapeSection({
               className={`landscape-image landscape-image--previous${activeImageReady ? ` landscape-image--${transitionDirection}` : ""}`}
               src={sizedImageUrl(previous.src, 1800, 84)}
               srcSet={imageSrcSet(previous.src, IMAGE_WIDTHS, 84)}
-              sizes={IMAGE_SIZES}
+              sizes={mainImageSizes(previous)}
               alt=""
               decoding="async"
             />
@@ -241,7 +250,7 @@ export function LandscapeSection({
             className={`landscape-image landscape-image--active${previous && activeImageReady ? ` landscape-image--${transitionDirection}` : ""}`}
             src={sizedImageUrl(active.src, 1800, 84)}
             srcSet={imageSrcSet(active.src, IMAGE_WIDTHS, 84)}
-            sizes={IMAGE_SIZES}
+            sizes={mainImageSizes(active)}
             alt={caption}
             loading={activeIndex > 0 ? "eager" : "lazy"}
             fetchPriority={prioritizeFirst ? "high" : undefined}
