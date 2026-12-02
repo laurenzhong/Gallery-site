@@ -78,6 +78,7 @@ function restoreHomePosition() {
     // Restore after the measurement, including when the rail does not overflow.
     const layout = new ResizeObserver(restore);
     const railChanges = new MutationObserver(restore);
+    let restoreFrame;
     function restore() {
       const gallery = root.querySelector("#photography");
       if (!gallery) return;
@@ -89,12 +90,20 @@ function restoreHomePosition() {
       }
       const maxY = document.documentElement.scrollHeight - document.documentElement.clientHeight;
       if (maxY < y - 2) return;
-      if (location.href === homeUrl && Math.abs(scrollY - y) > 2) {
-        window.scrollTo({ top: y, behavior: "instant" });
-      }
-      pending.abort();
+      layout.disconnect();
+      railChanges.disconnect();
+      restoreFrame = requestAnimationFrame(() => {
+        if (location.href === homeUrl && Math.abs(scrollY - y) > 2) {
+          window.scrollTo({ top: y, behavior: "instant" });
+        }
+        pending.abort();
+      });
     }
-    signal.addEventListener("abort", () => { layout.disconnect(); railChanges.disconnect(); }, { once: true });
+    signal.addEventListener("abort", () => {
+      layout.disconnect();
+      railChanges.disconnect();
+      cancelAnimationFrame(restoreFrame);
+    }, { once: true });
     layout.observe(root);
   }, { once: true, signal });
 }
