@@ -18,7 +18,7 @@ test("homepage revalidation uses the current public result and cache policy", as
     process.chdir(oldDirectory);
     await rm(root, { recursive: true, force: true });
   });
-  let payload = { result: { photos: [{ id: "a" }], notes: { stories: ["one"] } }, ms: 7, syncTags: ["p"] };
+  let payload = { result: { photos: [{ id: "a" }], notes: { stories: ["one"] } }, ms: 7, syncTags: ["p", "q"] };
   let upstreamStatus = 200;
   t.mock.method(globalThis, "fetch", async (url, init) => {
     assert.equal(String(url), "https://example.invalid/query");
@@ -44,6 +44,7 @@ test("homepage revalidation uses the current public result and cache policy", as
   assert.equal(first.headers["Cache-Control"], "public, max-age=0, must-revalidate");
   assert.equal(first.headers["Vercel-CDN-Cache-Control"], "public, s-maxage=30, stale-while-revalidate=30");
   payload.ms++;
+  payload.syncTags.reverse();
   for (const validator of [tag, '"other", ' + tag, tag.slice(2), "*"]) {
     const hit = await request(validator);
     assert.equal(hit.code, 304);

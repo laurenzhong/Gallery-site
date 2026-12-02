@@ -24,6 +24,8 @@ export default async function handler(request, response) {
     // Keep the original response intact and validate the public data and sync tags.
     const publication = JSON.parse(body);
     delete publication.ms;
+    // The CDN also returns the same dependency tags in different orders.
+    if (Array.isArray(publication.syncTags)) publication.syncTags.sort();
     const digest = createHash("sha256").update(JSON.stringify(publication)).digest("base64url");
     const tag = '"' + digest + '"';
     response.setHeader("ETag", "W/" + tag);
