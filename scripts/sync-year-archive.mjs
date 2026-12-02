@@ -62,6 +62,11 @@ for (const record of records) {
   if (!record.hash || !record.src || byHash.has(record.hash)) continue;
   byHash.set(record.hash, record);
 }
+// The production archive already published these original-camera dates. A
+// build without original-file access can reuse them for current asset hashes.
+const publishedDates = project === "zj2ik922" && dataset === "production"
+  ? JSON.parse(await readFile(new URL("./published-archive-capture-dates.json", import.meta.url), "utf8"))
+  : {};
 const cache = new Map(previous.map((photo) => [photo.hash, photo]));
 const photos = [];
 const pending = byHash.values();
@@ -71,7 +76,7 @@ async function worker() {
     const cached = cache.get(photo.hash);
     let capturedAt = cached?.capturedAt;
     if (capturedAt === undefined) {
-      capturedAt = normalizeCaptureTime(assetDate) ?? undefined;
+      capturedAt = normalizeCaptureTime(assetDate) ?? publishedDates[photo.hash];
       if (!capturedAt) {
         try {
           const date = await readCaptureTime(photo.src);
