@@ -5,13 +5,13 @@ import { usePaneRouter } from "sanity/structure";
 import { FolderAlbumPreview } from "./FolderAlbumPreview";
 import { folderIssue, loadAlbums, newFolderAlbum, type FolderPlan, type ImportAlbum } from "./folderAlbums";
 import { droppedPhotos, selectedFolder, type ImportSelection } from "./photoFolderSelection";
+import { batchAssets, readImportIndex, type ImportAsset } from "./photoImportAssets";
 
 type Place = { _id: string; title: string };
 type ExifData = { date?: string; location?: string; latitude?: number; longitude?: number; camera?: string; lens?: string; aperture?: string; shutter?: string; iso?: number; focalLength?: string; description?: string };
 type ImportStatus = "pending" | "uploading" | "imported" | "processing" | "complete" | "skipped" | "error" | "deleting";
 type ImportItem = { folder?: FolderPlan; id: string; file: File; title: string; slug: string; previewUrl: string; exif: ExifData; dimensions?: { width: number; height: number }; manualLocation?: string; status: ImportStatus; documentId?: string; error?: string };
 type StoredImportItem = Omit<ImportItem, "previewUrl">;
-type AssetUploadResult = { _id: string; url?: string; metadata?: { dimensions?: { width?: number; height?: number } } };
 type ImportProgress = { total: number; processed: number; imported: number; skipped: number; failed: number; currentPercent: number; current?: string; saving?: boolean; phase: "preparing" | "uploading" | "processing" | "complete" };
 type StoredImportSession = ImportProgress & { itemIds: string[]; startedAt: string; active: boolean; placeTitle?: string; spot?: string; albumId?: string; generateStory?: boolean; storyPrompt?: string };
 
@@ -94,7 +94,7 @@ async function readExif(file: File) {
   }
 }
 function uploadImage(client: ReturnType<typeof useClient>, file: File, onProgress: (percent: number) => void, signal: AbortSignal) {
-  return new Promise<AssetUploadResult>((resolve, reject) => {
+  return new Promise<ImportAsset>((resolve, reject) => {
     let subscription: { unsubscribe(): void } | undefined;
     let lastLoaded = -1;
     function stop() {
@@ -112,6 +112,7 @@ function uploadImage(client: ReturnType<typeof useClient>, file: File, onProgres
       reject(new Error("连续两分钟未收到传输进度或服务器确认，可在本批结束后重试。"));
     }, 120_000);
     let timer = idleTimeout();
+    if (signal.aborted) { abort(); return; }
     signal.addEventListener("abort", abort, { once: true });
     try {
       subscription = client.observable.assets.upload("image", file, {
@@ -145,24 +146,28 @@ function uploadImage(client: ReturnType<typeof useClient>, file: File, onProgres
 
 type ActiveTransfer = { name: string; index: number; percent: number; stage: "upload" | "ready" | "save" };
 type PreparedUpload =
-  | { index: number; status: "uploaded"; asset: AssetUploadResult }
+  | { index: number; status: "uploaded"; asset: ImportAsset }
   | { index: number; status: "skipped" }
   | { index: number; status: "error"; error: unknown };
 
-// Limit original-image transfers to two. Save whichever asset is ready first.
+// Refill upload slots before writing a completed photo so slow writes do not idle the network.
 // Keeping the writes in one consumer preserves album creation and duplicate checks.
 async function* readyUploads(count: number, prepare: (index: number, signal: AbortSignal) => Promise<PreparedUpload>) {
   const controller = new AbortController();
   const pending = new Map<number, Promise<PreparedUpload>>();
   let next = 0;
+  function fillSlots() {
+    while (next < count && pending.size < 4) {
+      const index = next++;
+      pending.set(index, prepare(index, controller.signal).catch((error) => ({ index, status: "error", error })));
+    }
+  }
   try {
-    while (next < count || pending.size) {
-      while (next < count && pending.size < 2) {
-        const index = next++;
-        pending.set(index, prepare(index, controller.signal).catch((error) => ({ index, status: "error", error })));
-      }
+    fillSlots();
+    while (pending.size) {
       const result = await Promise.race(pending.values());
       pending.delete(result.index);
+      fillSlots();
       yield result;
     }
   } finally { controller.abort(); }
@@ -366,11 +371,13 @@ export function PhotoImportDashboard() {
           destinationId = albumToCreate._id;
         }
       }
-      const placeId = await ensurePlace();
-      const selectedNames = importCandidates.map((item) => item.file.name);
-      const existingNames = plan ? [] : await client.fetch<string[]>(
-        `*[_type == "photo" && sourceFilename in $names].sourceFilename`, { names: selectedNames });
-      const lastSortOrder = (await client.fetch<number | null>(`*[_type == "photo"] | order(sortOrder desc)[0].sortOrder`)) ?? 0;
+      const files = importCandidates.map((item) => item.file);
+      const [placeId, importIndex] = await Promise.all([
+        ensurePlace(), readImportIndex(client, files, destinationId, !!plan),
+      ]);
+      const resolveAsset = batchAssets(files, importIndex.assets);
+      const albumAssets = new Set(importIndex.assets.filter((asset) => asset.inAlbum).map((asset) => asset._id));
+      const existingNames = new Set(importIndex.existingNames);
       let importedCount = initialProgress.imported;
       let skippedCount = initialProgress.skipped;
       let failedCount = initialProgress.failed;
@@ -380,11 +387,14 @@ export function PhotoImportDashboard() {
       };
       const queue = readyUploads(importCandidates.length, async (index, signal) => {
         const item = importCandidates[index];
-        if (existingNames.includes(item.file.name)) return { index, status: "skipped" };
+        if (existingNames.has(item.file.name)) return { index, status: "skipped" };
         const position = initialProgress.processed + index + 1;
         setTransfers((current) => [...current, { name: item.file.name, index: position, percent: 0, stage: "upload" }]);
         setItems((current) => current.map((candidate) => candidate.id === item.id ? { ...candidate, status: "uploading", error: undefined } : candidate));
-        const asset = await uploadImage(client, item.file, (percent) => updateTransfer(position, { percent }), signal);
+        const asset = await resolveAsset(item.file, () =>
+          uploadImage(client, item.file, (percent) => updateTransfer(position, { percent }), signal));
+        if (signal.aborted) throw new Error("已停止本次上传。");
+        if (plan && albumAssets.has(asset._id)) return { index, status: "skipped" };
         updateTransfer(position, { percent: 100, stage: "ready" });
         return { index, status: "uploaded", asset };
       });
@@ -403,7 +413,19 @@ export function PhotoImportDashboard() {
           const uploadResult = result.asset;
           creatingRecord = true;
           updateTransfer(position, { stage: "save" });
-          const slugTaken = await client.fetch<number>(`count(*[_type == "photo" && slug.current == $slug])`, { slug: item.slug }); const slug = slugTaken ? `${item.slug}-${item.folder ? item.id : hashString(`${item.file.name}-${item.file.lastModified}`)}` : item.slug; const dimensions = uploadResult.metadata?.dimensions;
+          // Recheck the destination at write time in case another import ran during upload.
+          const check = await client.fetch<{ slugUsed: boolean; duplicate: boolean }>(`{
+            "slugUsed": defined(*[_type == "photo" && slug.current == $slug][0]._id),
+            "duplicate": $checkAlbum && defined(*[_type == "photo" && album._ref == $album && image.asset._ref == $asset][0]._id)
+          }`, { slug: item.slug, checkAlbum: !!plan && !albumToCreate, album: destinationId, asset: uploadResult._id }, { perspective: "published" });
+          if (check.duplicate) {
+            skippedCount++;
+            setItems((current) => current.map((candidate) => candidate.id === item.id ? { ...candidate, status: "skipped" } : candidate));
+            setImportProgress((current) => current ? { ...current, processed: current.processed + 1, skipped: current.skipped + 1 } : current);
+            continue;
+          }
+          const slug = check.slugUsed ? `${item.slug}-${item.folder ? item.id : hashString(`${item.file.name}-${item.file.lastModified}`)}` : item.slug;
+          const dimensions = uploadResult.metadata?.dimensions;
           const location = normalizeLocation(item.manualLocation) ?? item.exif.location;
           const manualCoordinates = normalizeLocation(item.manualLocation)?.split(",").map(Number);
           const geo = manualCoordinates?.length === 2
@@ -411,17 +433,7 @@ export function PhotoImportDashboard() {
             : item.exif.latitude != null && item.exif.longitude != null
               ? { latitude: item.exif.latitude, longitude: item.exif.longitude, source: "exif", visibility: "exact" }
               : undefined;
-          const photo = { ...(plan ? { _id: item.id } : {}), _type: "photo", title: item.exif.description || item.title, slug: { _type: "slug", current: slug }, image: { _type: "image", asset: { _type: "reference", _ref: uploadResult._id } }, altText: item.exif.description || item.title, ...(destinationId ? { album: { _type: "reference", _ref: destinationId } } : {}), ...(placeId ? { place: { _type: "reference", _ref: placeId } } : {}), ...(spot.trim() ? { spot: spot.trim() } : {}), aiClassification: { status: "queued", generateStory, prompt: storyPrompt.trim() }, sortOrder: lastSortOrder + result.index + 1, isHidden: false, isHero: false, isFeatured: false, sourceFilename: item.file.name, ...(item.exif.date ? { date: item.exif.date } : {}), ...(location ? { location } : {}), ...(geo ? { geo } : {}), ...(item.exif.camera ? { camera: item.exif.camera } : {}), ...(item.exif.lens ? { lens: item.exif.lens } : {}), ...(item.exif.aperture ? { aperture: item.exif.aperture } : {}), ...(item.exif.shutter ? { shutter: item.exif.shutter } : {}), ...(item.exif.iso ? { iso: item.exif.iso } : {}), ...(item.exif.focalLength ? { focalLength: item.exif.focalLength } : {}), ...((dimensions?.width && dimensions?.height) || (item.dimensions?.width && item.dimensions?.height) ? { dimensions: { _type: "object", width: dimensions?.width || item.dimensions?.width, height: dimensions?.height || item.dimensions?.height } } : {}) };
-          if (plan && !albumToCreate) {
-            const duplicate = await client.fetch<number>(`count(*[_type == "photo" && album._ref == $album && image.asset._ref == $asset])`,
-              { album: destinationId, asset: uploadResult._id }, { perspective: "published" });
-            if (duplicate) {
-              skippedCount++;
-              setItems((current) => current.map((candidate) => candidate.id === item.id ? { ...candidate, status: "skipped" } : candidate));
-              setImportProgress((current) => current ? { ...current, processed: current.processed + 1, skipped: current.skipped + 1 } : current);
-              continue;
-            }
-          }
+          const photo = { ...(plan ? { _id: item.id } : {}), _type: "photo", title: item.exif.description || item.title, slug: { _type: "slug", current: slug }, image: { _type: "image", asset: { _type: "reference", _ref: uploadResult._id } }, altText: item.exif.description || item.title, ...(destinationId ? { album: { _type: "reference", _ref: destinationId } } : {}), ...(placeId ? { place: { _type: "reference", _ref: placeId } } : {}), ...(spot.trim() ? { spot: spot.trim() } : {}), aiClassification: { status: "queued", generateStory, prompt: storyPrompt.trim() }, sortOrder: importIndex.lastSortOrder + result.index + 1, isHidden: false, isHero: false, isFeatured: false, sourceFilename: item.file.name, ...(item.exif.date ? { date: item.exif.date } : {}), ...(location ? { location } : {}), ...(geo ? { geo } : {}), ...(item.exif.camera ? { camera: item.exif.camera } : {}), ...(item.exif.lens ? { lens: item.exif.lens } : {}), ...(item.exif.aperture ? { aperture: item.exif.aperture } : {}), ...(item.exif.shutter ? { shutter: item.exif.shutter } : {}), ...(item.exif.iso ? { iso: item.exif.iso } : {}), ...(item.exif.focalLength ? { focalLength: item.exif.focalLength } : {}), ...((dimensions?.width && dimensions?.height) || (item.dimensions?.width && item.dimensions?.height) ? { dimensions: { _type: "object", width: dimensions?.width || item.dimensions?.width, height: dimensions?.height || item.dimensions?.height } } : {}) };
           let photoId: string;
           if (albumToCreate && plan) {
             photoId = item.id;
@@ -435,6 +447,7 @@ export function PhotoImportDashboard() {
             photoId = saved._id;
           }
 
+          if (plan) albumAssets.add(uploadResult._id);
           importedCount += 1;
           setItems((current) => current.map((candidate) => candidate.id === item.id ? { ...candidate, status: "imported", documentId: photoId } : candidate));
           setImportProgress((current) => current ? { ...current, processed: current.processed + 1, imported: current.imported + 1, currentPercent: 0 } : current);
