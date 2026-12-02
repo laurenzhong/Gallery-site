@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import exifr from "exifr";
 import { useClient } from "sanity";
 import { usePaneRouter } from "sanity/structure";
@@ -10,14 +10,12 @@ type Place = { _id: string; title: string };
 type ExifData = { date?: string; location?: string; latitude?: number; longitude?: number; camera?: string; lens?: string; aperture?: string; shutter?: string; iso?: number; focalLength?: string; description?: string };
 type ImportStatus = "pending" | "uploading" | "imported" | "processing" | "complete" | "skipped" | "error" | "deleting";
 type ImportItem = { folder?: FolderPlan; id: string; file: File; title: string; slug: string; previewUrl: string; exif: ExifData; dimensions?: { width: number; height: number }; manualLocation?: string; status: ImportStatus; documentId?: string; error?: string };
-type RestoredTask = { id: string; title: string; sourceFilename?: string; status: "queued" | "processing" | "error" | "approved"; error?: string; imageUrl?: string; altText?: string };
 type StoredImportItem = Omit<ImportItem, "previewUrl">;
 type AssetUploadResult = { _id: string; url?: string; metadata?: { dimensions?: { width?: number; height?: number } } };
 type ImportProgress = { total: number; processed: number; imported: number; skipped: number; failed: number; currentPercent: number; current?: string; saving?: boolean; phase: "preparing" | "uploading" | "processing" | "complete" };
 type StoredImportSession = ImportProgress & { itemIds: string[]; startedAt: string; active: boolean; placeTitle?: string; spot?: string; albumId?: string; generateStory?: boolean; storyPrompt?: string };
 
 const clientApiVersion = "2025-02-19";
-const importTaskStorageKey = "sanity-photo-import-task-ids";
 const importSessionStorageKey = "sanity-photo-import-session";
 const importDraftDbName = "sanity-photo-import-drafts";
 const importDraftStoreName = "items";
@@ -194,9 +192,6 @@ function ImportProgressPanel({ progress, transfers }: { progress: ImportProgress
 }
 function statusLabel(status: ImportStatus) { if (status === "uploading") return "正在上传"; if (status === "processing") return "AI 处理中"; if (status === "deleting") return "正在删除"; if (status === "imported") return "已上传，等待 AI"; if (status === "complete") return "已完成"; if (status === "skipped") return "已跳过（重复照片）"; if (status === "error") return "导入失败"; return "待导入"; }
 function formatImportError(reason: unknown) { if (reason instanceof Error && reason.message) return reason.message; if (reason && typeof reason === "object") { const candidate = reason as { message?: unknown; response?: { body?: { error?: { description?: unknown } } } }; const apiMessage = candidate.response?.body?.error?.description; if (typeof apiMessage === "string" && apiMessage) return apiMessage; if (typeof candidate.message === "string" && candidate.message) return candidate.message; } return "请检查登录状态、图片格式和网络连接后重试。"; }
-function readImportTaskIds() { if (typeof window === "undefined") return []; try { const value = JSON.parse(window.localStorage.getItem(importTaskStorageKey) || "[]"); return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string").slice(-50) : []; } catch { return []; } }
-function rememberImportTask(id: string) { if (typeof window === "undefined") return; const ids = [...readImportTaskIds().filter((item) => item !== id), id].slice(-50); try { window.localStorage.setItem(importTaskStorageKey, JSON.stringify(ids)); } catch { /* The photo is saved in Sanity. */ } }
-function forgetImportTask(id: string) { if (typeof window === "undefined") return; window.localStorage.setItem(importTaskStorageKey, JSON.stringify(readImportTaskIds().filter((item) => item !== id))); }
 function readImportSession(): StoredImportSession | null {
   if (typeof window === "undefined") return null;
   try {
@@ -217,7 +212,7 @@ async function saveImportDraft(items: ImportItem[]) { const db = await openImpor
 
 export function PhotoImportDashboard() {
   const client = useClient({ apiVersion: clientApiVersion }); const inputRef = useRef<HTMLInputElement>(null); const itemsRef = useRef<ImportItem[]>([]); const importPhotosRef = useRef<((resume?: StoredImportSession) => Promise<void>) | null>(null); const draftHydratedRef = useRef(false); const sessionResumedRef = useRef(false);
-  const [places, setPlaces] = useState<Place[]>([]); const [albums, setAlbums] = useState<ImportAlbum[]>([]); const [placeTitle, setPlaceTitle] = useState(""); const [albumId, setAlbumId] = useState(""); const [spot, setSpot] = useState(""); const [generateStory, setGenerateStory] = useState(false); const [storyPrompt, setStoryPrompt] = useState(""); const [items, setItems] = useState<ImportItem[]>([]); const [restoredTasks, setRestoredTasks] = useState<RestoredTask[]>([]);
+  const [places, setPlaces] = useState<Place[]>([]); const [albums, setAlbums] = useState<ImportAlbum[]>([]); const [placeTitle, setPlaceTitle] = useState(""); const [albumId, setAlbumId] = useState(""); const [spot, setSpot] = useState(""); const [generateStory, setGenerateStory] = useState(false); const [storyPrompt, setStoryPrompt] = useState(""); const [items, setItems] = useState<ImportItem[]>([]);
   const { replaceCurrent } = usePaneRouter();
   const [draftReady, setDraftReady] = useState(false);
   const folderInput = useRef<HTMLInputElement>(null);
@@ -226,33 +221,16 @@ export function PhotoImportDashboard() {
   const [isReading, setIsReading] = useState(false);
   const [resultAlbum, setResultAlbum] = useState<string>();
   const [albumLoadFailed, setAlbumLoadFailed] = useState(false);
-  const uploadedTaskIds = useRef(new Set<string>());
-  const [retryingTaskId, setRetryingTaskId] = useState<string>(); const [isDragging, setIsDragging] = useState(false); const [isLoadingPlaces, setIsLoadingPlaces] = useState(true); const [isLoadingAlbums, setIsLoadingAlbums] = useState(true); const [isImporting, setIsImporting] = useState(false); const [importProgress, setImportProgress] = useState<ImportProgress | null>(null); const [message, setMessage] = useState<string>(); const [error, setError] = useState<string>();
+  const [isDragging, setIsDragging] = useState(false); const [isLoadingPlaces, setIsLoadingPlaces] = useState(true); const [isLoadingAlbums, setIsLoadingAlbums] = useState(true); const [isImporting, setIsImporting] = useState(false); const [importProgress, setImportProgress] = useState<ImportProgress | null>(null); const [message, setMessage] = useState<string>(); const [error, setError] = useState<string>();
 
   useEffect(() => { let active = true; client.fetch<Place[]>(`*[_type == "place" && isVisible != false] | order(sortOrder asc, title asc) { _id, title }`).then((result) => { if (active) setPlaces(result); }).catch(() => { if (active) setError("无法读取地点列表，请刷新后重试。"); }).finally(() => { if (active) setIsLoadingPlaces(false); }); return () => { active = false; }; }, [client]);
   useEffect(() => { let active = true; loadAlbums(client).then((result) => {
     if (active) { setAlbums(result); setAlbumLoadFailed(false); }
   }).catch(() => { if (active) { setAlbumLoadFailed(true); setError("无法读取相册列表，请刷新后重试。"); } })
     .finally(() => { if (active) setIsLoadingAlbums(false); }); return () => { active = false; }; }, [client]);
-  useEffect(() => { let active = true; const storedSession = readImportSession(); if (storedSession?.active && storedSession.phase !== "complete") { setImportProgress(storedSession); if (storedSession.placeTitle) setPlaceTitle(storedSession.placeTitle); if (storedSession.albumId) setAlbumId(storedSession.albumId); if (storedSession.spot) setSpot(storedSession.spot); if (storedSession.generateStory) setGenerateStory(true); if (storedSession.storyPrompt) setStoryPrompt(storedSession.storyPrompt); } void loadImportDraft().then((storedItems) => { if (!active || !storedItems.length) return; const restoredItems = storedItems.filter((item) => item.file instanceof File).map((item) => ({ ...item, status: item.status === "uploading" ? "pending" as const : item.status, previewUrl: URL.createObjectURL(item.file) })); if (restoredItems.length) setItems((current) => current.length ? current : restoredItems); }).catch(() => undefined).finally(() => { if (active) { draftHydratedRef.current = true; setDraftReady(true); } }); return () => { active = false; }; }, []);
-  useEffect(() => { let active = true; const loadRestoredTasks = async () => { try { const ids = [...new Set([...readImportTaskIds(), ...uploadedTaskIds.current])]; const result = await client.fetch<RestoredTask[]>(`*[_type == "photo" && ((_id in $ids) || aiClassification.status in ["queued", "processing", "error"])] | order(_updatedAt desc)[0...50]{ "id": _id, title, sourceFilename, "status": select(aiClassification.status == "approved" => "approved", aiClassification.status == "error" => "error", aiClassification.status == "processing" => "processing", "queued"), "error": aiClassification.error, "imageUrl": image.asset->url, altText }`, { ids }); if (active) setRestoredTasks(result); } catch { /* The import list remains usable when the background status query is unavailable. */ } }; void loadRestoredTasks(); const interval = window.setInterval(() => void loadRestoredTasks(), 4000); return () => { active = false; window.clearInterval(interval); }; }, [client]);
-  useEffect(() => {
-    if (!restoredTasks.length) return;
-    setItems((current) => {
-      let changed = false;
-      const next = current.map((item) => {
-        if (!item.documentId) return item;
-        const task = restoredTasks.find((candidate) => candidate.id === item.documentId);
-        if (!task) return item;
-        const status: ImportStatus = task.status === "approved" ? "complete" : task.status === "processing" ? "processing" : task.status === "error" ? "error" : "imported";
-        const error = task.status === "error" ? task.error : undefined;
-        if (item.status === status && item.error === error && item.documentId === task.id) return item;
-        changed = true;
-        return { ...item, status, documentId: task.id, error };
-      });
-      return changed ? next : current;
-    });
-  }, [restoredTasks]);
+  useEffect(() => { let active = true; const storedSession = readImportSession(); if (storedSession?.active && storedSession.phase !== "complete") { setImportProgress(storedSession); if (storedSession.placeTitle) setPlaceTitle(storedSession.placeTitle); if (storedSession.albumId) setAlbumId(storedSession.albumId); if (storedSession.spot) setSpot(storedSession.spot); if (storedSession.generateStory) setGenerateStory(true); if (storedSession.storyPrompt) setStoryPrompt(storedSession.storyPrompt); } void loadImportDraft().then((storedItems) => { if (!active || !storedItems.length) return; const trackedIds = new Set(storedSession?.active ? storedSession.itemIds : []);
+      const restoredItems = storedItems.filter((item) => item.file instanceof File &&
+        (trackedIds.has(item.id) || (!item.documentId && ["pending", "uploading", "error"].includes(item.status)))).map((item) => ({ ...item, status: item.status === "uploading" ? "pending" as const : item.status, previewUrl: URL.createObjectURL(item.file) })); if (restoredItems.length) setItems((current) => current.length ? current : restoredItems); }).catch(() => undefined).finally(() => { if (active) { draftHydratedRef.current = true; setDraftReady(true); } }); return () => { active = false; }; }, []);
   useEffect(() => { itemsRef.current = items; }, [items]); useEffect(() => () => { itemsRef.current.forEach((item) => URL.revokeObjectURL(item.previewUrl)); }, []);
   useEffect(() => { if (draftHydratedRef.current) void saveImportDraft(items).catch(() => undefined); }, [items]);
   useEffect(() => { if (!importProgress || !draftHydratedRef.current) return; const session = readImportSession(); writeImportSession(importProgress, session?.itemIds?.length ? session.itemIds : items.map((item) => item.id), importProgress.phase !== "complete", { placeTitle: placeTitle.trim(), spot: spot.trim(), albumId, generateStory, storyPrompt: storyPrompt.trim() }); }, [albumId, generateStory, importProgress, items, placeTitle, spot, storyPrompt]);
@@ -265,10 +243,6 @@ export function PhotoImportDashboard() {
   const visibleAlbums = albums.filter((album) => album.isVisible !== false && !album._id.startsWith("drafts."));
   const changeFolder = (plan: FolderPlan) => setItems((current) => current.map((item) =>
     item.folder && !item.documentId ? { ...item, folder: plan } : item));
-  const completedTaskIds = useMemo(() => new Set(restoredTasks.filter((task) => task.status === "approved").map((task) => task.id)), [restoredTasks]);
-  const visibleItems = useMemo(() => items.filter((item) => !((item.documentId && completedTaskIds.has(item.documentId)) || item.status === "complete" || item.status === "skipped") && ["pending", "uploading", "error", "deleting"].includes(item.status)), [completedTaskIds, items]);
-  const currentDocumentIds = useMemo(() => new Set(items.map((item) => item.documentId).filter(Boolean)), [items]);
-  const visibleRestoredTasks = useMemo(() => restoredTasks.filter((task) => !currentDocumentIds.has(task.id)), [currentDocumentIds, restoredTasks]);
   useEffect(() => {
     if (activeImportRun || !draftHydratedRef.current || !items.length) return;
     const session = readImportSession();
@@ -277,17 +251,16 @@ export function PhotoImportDashboard() {
     const trackedItems = items.filter((item) => trackedIds.has(item.id));
     if (!trackedItems.length) return;
     const uploading = trackedItems.some((item) => item.status === "pending" || item.status === "uploading");
-    const processing = trackedItems.some((item) => item.status === "imported" || item.status === "processing");
     const activeItems = trackedItems.filter((item) => ["pending", "uploading", "imported", "processing"].includes(item.status));
     const failed = trackedItems.filter((item) => item.status === "error" && !item.documentId).length;
     const imported = trackedItems.filter((item) => item.documentId).length;
-    const nextPhase: ImportProgress["phase"] = uploading ? "uploading" : processing ? "processing" : "complete";
+    const nextPhase: ImportProgress["phase"] = uploading ? "uploading" : "complete";
     const nextCurrent = activeItems[0]?.title;
     setImportProgress((current) => {
       const total = session.total || trackedItems.length;
       const skipped = trackedItems.filter((item) => item.status === "skipped").length;
       const nextProcessed = imported + skipped + failed;
-      const next: ImportProgress = { total, processed: nextProcessed, imported, skipped, failed, currentPercent: nextPhase === "processing" ? 0 : current?.currentPercent ?? session.currentPercent, current: nextCurrent, phase: nextPhase };
+      const next: ImportProgress = { total, processed: nextProcessed, imported, skipped, failed, currentPercent: uploading ? current?.currentPercent ?? session.currentPercent : 0, current: nextCurrent, phase: nextPhase };
       if (current && JSON.stringify(current) === JSON.stringify(next)) return current;
       return next;
     });
@@ -354,20 +327,6 @@ export function PhotoImportDashboard() {
   };
   const removeItem = (id: string) => { setItems((current) => { const item = current.find((candidate) => candidate.id === id); if (item) URL.revokeObjectURL(item.previewUrl); return current.filter((candidate) => candidate.id !== id); }); };
   const updateManualLocation = (id: string, value: string) => { setItems((current) => current.map((item) => item.id === id ? { ...item, manualLocation: value } : item)); };
-  const deletePhotoDocumentAndAsset = async (documentId: string) => {
-    const photo = await client.fetch<{ _id: string; assetId?: string } | null>(`*[_id == $id][0]{_id,"assetId": image.asset._ref}`, { id: documentId });
-    if (!photo) {
-      forgetImportTask(documentId);
-      return;
-    }
-    const assetId = photo.assetId;
-    await client.delete(documentId);
-    forgetImportTask(documentId);
-    if (!assetId) return;
-    const remainingReferences = await client.fetch<number>(`count(*[references($assetId)])`, { assetId });
-    if (!remainingReferences) await client.delete(assetId);
-  };
-  const deleteImportedPhoto = async (item: ImportItem) => { if (!item.documentId || !["complete", "imported", "processing", "error"].includes(item.status)) return; if (!window.confirm(`确定删除“${item.title}”这张照片吗？此操作会删除照片文档。`)) return; setItems((current) => current.map((candidate) => candidate.id === item.id ? { ...candidate, status: "deleting" } : candidate)); try { setResultAlbum(undefined); await deletePhotoDocumentAndAsset(item.documentId); URL.revokeObjectURL(item.previewUrl); setItems((current) => current.filter((candidate) => candidate.id !== item.id)); setMessage(`已删除“${item.title}”的照片文档。`); } catch (reason) { setItems((current) => current.map((candidate) => candidate.id === item.id ? { ...candidate, status: "error", error: formatImportError(reason) } : candidate)); setError(`删除“${item.title}”失败，请打开照片文档后重试。`); } };
   const ensurePlace = async () => { const title = placeTitle.trim(); if (!title) return undefined; const existing = places.find((place) => place.title === title); if (existing) return existing._id; const existingId = await client.fetch<string | null>(`*[_type == "place" && title == $title][0]._id`, { title }); if (existingId) return existingId; const created = await client.create({ _type: "place", title, slug: { _type: "slug", current: makeSlug(title) }, isVisible: true, sortOrder: 100 }); setPlaces((current) => [...current, { _id: created._id, title }].sort((a, b) => a.title.localeCompare(b.title, "zh-CN"))); return created._id; };
 
   const importPhotos = async (resume?: StoredImportSession) => {
@@ -477,12 +436,6 @@ export function PhotoImportDashboard() {
           }
 
           importedCount += 1;
-          uploadedTaskIds.current.add(photoId);
-          rememberImportTask(photoId);
-          setRestoredTasks((current) => current.some((task) => task.id === photoId) ? current : [
-            { id: photoId, title: photo.title, sourceFilename: item.file.name, imageUrl: uploadResult.url, status: "queued" },
-            ...current,
-          ]);
           setItems((current) => current.map((candidate) => candidate.id === item.id ? { ...candidate, status: "imported", documentId: photoId } : candidate));
           setImportProgress((current) => current ? { ...current, processed: current.processed + 1, imported: current.imported + 1, currentPercent: 0 } : current);
         } catch (reason) {
@@ -502,7 +455,7 @@ export function PhotoImportDashboard() {
         const skipped = skippedCount ? "，跳过 " + skippedCount + " 张重复照片" : "";
         if (plan) setResultAlbum(destinationId);
         const imported = plan ? `已将 ${importedCount} 张照片加入《${destinationTitle}》` : `已导入 ${importedCount} 张照片`;
-        setMessage(imported + skipped + "。" + (importedCount ? "AI 在后台处理，可在下方查看状态。" : ""));
+        setMessage(imported + skipped + "。" + (importedCount ? "AI 在后台处理，可在「全部照片」查看状态。" : ""));
       }
       setImportProgress((current) => current ? { ...current, current: undefined, currentPercent: 0, phase: "complete" } : current);
     } catch (reason) { setError(formatImportError(reason)); setImportProgress((current) => current ? { ...current, current: undefined, currentPercent: 0, phase: "complete" } : current); } finally {
@@ -514,21 +467,6 @@ export function PhotoImportDashboard() {
   };
   importPhotosRef.current = importPhotos;
 
-  const retryAi = async (task: RestoredTask) => {
-    if (task.status !== "error" || retryingTaskId) return;
-    setResultAlbum(undefined);
-    setRetryingTaskId(task.id);
-    setError(undefined);
-    try {
-      await client.patch(task.id).set({ "aiClassification.status": "queued" }).unset(["aiClassification.error"]).commit();
-      setRestoredTasks((current) => current.map((candidate) => candidate.id === task.id ? { ...candidate, status: "queued", error: undefined } : candidate));
-      setMessage("已重新提交 AI 处理。");
-    } catch (reason) {
-      setError("重新提交 AI 失败。" + formatImportError(reason));
-    } finally {
-      setRetryingTaskId(undefined);
-    }
-  };
   useEffect(() => {
     if (!draftHydratedRef.current || sessionResumedRef.current || isImporting || activeImportRun || folderBlocked) return;
     const session = readImportSession();
@@ -538,7 +476,7 @@ export function PhotoImportDashboard() {
     if (!shouldResumeUpload) return;
     sessionResumedRef.current = true;
     void importPhotosRef.current?.(session);
-  }, [items, isImporting, restoredTasks, folderBlocked]);
+  }, [items, isImporting, draftReady, folderBlocked]);
 
   return <main style={{ maxWidth: 980, padding: 24, color: "#1f2937" }}>
     <header style={{ marginBottom: 24 }}><p style={{ margin: "0 0 6px", color: "#6b7280", fontSize: 13, fontWeight: 600 }}>照片库</p><h1 style={{ margin: 0, fontSize: 28, lineHeight: 1.2 }}>导入照片</h1><p style={{ margin: "10px 0 0", color: "#4b5563", lineHeight: 1.5 }}>导入时会自动读取原图 EXIF，包括 GPS、拍摄日期、相机和镜头信息；随后由模型识别主体、时间 / 天气、标题、替代文本和图片说明。你可以为整批照片提供地点和手记提示词。</p></header>
@@ -566,7 +504,6 @@ export function PhotoImportDashboard() {
     {error ? <div style={{ border: "1px solid #f2b8b5", background: "#fff5f5", borderRadius: 7, padding: 12, color: "#a5281b", marginBottom: 16 }}>{error}</div> : null}{message ? <div style={{ border: "1px solid #b7dfc5", background: "#f1fbf4", borderRadius: 7, padding: 12, color: "#136c3a", marginBottom: 16 }} role="status">{message} {resultAlbum && <button type="button" onClick={() =>
       replaceCurrent({ id: "photos.all", params: { album: resultAlbum } })
     }>查看相册</button>}</div> : null}
-    {visibleRestoredTasks.length ? <section aria-label="已导入照片和 AI 状态" style={{ border: "1px solid #e2e8f0", borderRadius: 10, padding: 16, marginBottom: 18, background: "#f8fafc" }}><div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 12, marginBottom: 10 }}><h2 style={{ margin: 0, fontSize: 18 }}>已导入照片</h2><span style={{ color: "#64748b", fontSize: 13 }}>刷新后仍会保留</span></div><div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 14 }}>{visibleRestoredTasks.map((task) => <article key={task.id} style={{ display: "grid", gap: 10, border: "1px solid #e5e7eb", borderRadius: 8, padding: 10, minWidth: 0, background: "#fff" }}>{task.imageUrl ? <img src={task.imageUrl} alt={task.altText || ""} style={{ width: "100%", aspectRatio: "4 / 3", objectFit: "cover", borderRadius: 5, background: "#e2e8f0" }} /> : <div aria-hidden="true" style={{ width: "100%", aspectRatio: "4 / 3", borderRadius: 5, background: "#e2e8f0" }} />}<div style={{ minWidth: 0 }}><strong style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{task.title || task.sourceFilename || "未命名照片"}</strong><span style={{ display: "block", marginTop: 4, color: "#64748b", fontSize: 13 }}>{task.sourceFilename || ""}</span>{task.error ? <span style={{ display: "block", marginTop: 4, color: "#a5281b", fontSize: 12 }}>{task.error}</span> : null}</div><span style={{ color: task.status === "error" ? "#a5281b" : task.status === "approved" ? "#136c3a" : "#1d4ed8", fontSize: 13, fontWeight: 600 }}>{task.status === "queued" ? "等待 AI" : task.status === "processing" ? "AI 处理中" : task.status === "approved" ? "AI 已完成" : "AI 失败 · 照片已保存"}</span>{task.status === "error" && <button type="button" onClick={() => void retryAi(task)} disabled={!!retryingTaskId} style={{ minHeight: 44 }}>重试 AI</button>}</article>)}</div></section> : null}
-     {visibleItems.length ? <section><div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: 10 }}><h2 style={{ margin: 0, fontSize: 18 }}>待处理照片（{visibleItems.length}）</h2><button type="button" onClick={() => void importPhotos()} disabled={cannotImport} style={{ minHeight: 44, border: 0, borderRadius: 6, padding: "0 16px", background: cannotImport ? "#cbd5e1" : "#1d4ed8", color: "#fff", fontWeight: 700, cursor: cannotImport ? "default" : "pointer" }}>{isImporting ? "正在导入…" : `导入 ${pendingItems.length} 张照片`}</button></div><div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 14 }}>{visibleItems.map((item) => <article key={item.id} style={{ display: "grid", gap: 10, border: "1px solid #e5e7eb", borderRadius: 8, padding: 10, minWidth: 0 }}><div style={{ position: "relative", overflow: "hidden", borderRadius: 5, background: "#eef2f5" }}><img src={item.previewUrl} alt="" style={{ display: "block", width: "100%", aspectRatio: "4 / 3", objectFit: "contain", background: "#eef2f5" }} /><span style={{ position: "absolute", top: 7, left: 7, padding: "4px 7px", borderRadius: 5, background: "rgba(15, 23, 42, .78)", color: "#fff", fontSize: 11, fontWeight: 700 }}>{orientationLabel(item.dimensions)}</span></div><div style={{ minWidth: 0 }}><strong style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.title}</strong><span style={{ display: "block", marginTop: 4, color: "#64748b", fontSize: 13, lineHeight: 1.45 }}>{[item.exif.date, item.manualLocation ? `手动 GPS ${item.manualLocation}` : item.exif.location ? `GPS ${item.exif.location}` : "未读取到 GPS", item.exif.camera, item.exif.lens, item.exif.iso ? `ISO ${item.exif.iso}` : undefined].filter(Boolean).join(" · ") || "未读取到 EXIF，可导入后手动补充"}</span><label style={{ display: "grid", gap: 4, marginTop: 8 }}><span style={{ color: "#475569", fontSize: 12, fontWeight: 600 }}>地图坐标（可选）</span><input value={item.manualLocation ?? ""} onChange={(event) => updateManualLocation(item.id, event.target.value)} disabled={isImporting || !!item.documentId || (item.status !== "pending" && item.status !== "error")} placeholder={item.exif.location ?? "纬度, 经度，例如 22.37250, 114.37524"} aria-label={`${item.title} 的地图坐标`} style={{ minHeight: 38, border: "1px solid #cbd5e1", borderRadius: 5, padding: "0 9px", fontSize: 12, background: "#fff" }} /></label>{item.error ? <span style={{ display: "block", marginTop: 4, color: "#a5281b", fontSize: 12 }}>{item.error}</span> : null}</div><div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}><span style={{ color: item.status === "error" ? "#a5281b" : ["complete", "imported"].includes(item.status) ? "#136c3a" : "#64748b", fontSize: 13 }}>{statusLabel(item.status)}</span>{!item.documentId && (item.status === "pending" || item.status === "error") ? <button type="button" onClick={() => removeItem(item.id)} aria-label={`移除 ${item.title}`} style={{ minWidth: 44, minHeight: 44, border: 0, background: "transparent", color: "#64748b", cursor: "pointer" }}>移除</button> : null}{["complete", "imported", "processing", "error"].includes(item.status) && item.documentId ? <button type="button" onClick={() => void deleteImportedPhoto(item)} aria-label={`删除 ${item.title}`} style={{ minWidth: 44, minHeight: 44, border: 0, background: "transparent", color: "#a5281b", cursor: "pointer" }}>删除</button> : null}</div></article>)}</div></section> : null}
+     {queuedItems.length ? <section><div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: 10 }}><h2 style={{ margin: 0, fontSize: 18 }}>待处理照片（{queuedItems.length}）</h2><button type="button" onClick={() => void importPhotos()} disabled={cannotImport} style={{ minHeight: 44, border: 0, borderRadius: 6, padding: "0 16px", background: cannotImport ? "#cbd5e1" : "#1d4ed8", color: "#fff", fontWeight: 700, cursor: cannotImport ? "default" : "pointer" }}>{isImporting ? "正在导入…" : `导入 ${pendingItems.length} 张照片`}</button></div><div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 14 }}>{queuedItems.map((item) => <article key={item.id} style={{ display: "grid", gap: 10, border: "1px solid #e5e7eb", borderRadius: 8, padding: 10, minWidth: 0 }}><div style={{ position: "relative", overflow: "hidden", borderRadius: 5, background: "#eef2f5" }}><img src={item.previewUrl} alt="" style={{ display: "block", width: "100%", aspectRatio: "4 / 3", objectFit: "contain", background: "#eef2f5" }} /><span style={{ position: "absolute", top: 7, left: 7, padding: "4px 7px", borderRadius: 5, background: "rgba(15, 23, 42, .78)", color: "#fff", fontSize: 11, fontWeight: 700 }}>{orientationLabel(item.dimensions)}</span></div><div style={{ minWidth: 0 }}><strong style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.title}</strong><span style={{ display: "block", marginTop: 4, color: "#64748b", fontSize: 13, lineHeight: 1.45 }}>{[item.exif.date, item.manualLocation ? `手动 GPS ${item.manualLocation}` : item.exif.location ? `GPS ${item.exif.location}` : "未读取到 GPS", item.exif.camera, item.exif.lens, item.exif.iso ? `ISO ${item.exif.iso}` : undefined].filter(Boolean).join(" · ") || "未读取到 EXIF，可导入后手动补充"}</span><label style={{ display: "grid", gap: 4, marginTop: 8 }}><span style={{ color: "#475569", fontSize: 12, fontWeight: 600 }}>地图坐标（可选）</span><input value={item.manualLocation ?? ""} onChange={(event) => updateManualLocation(item.id, event.target.value)} disabled={isImporting || !!item.documentId || (item.status !== "pending" && item.status !== "error")} placeholder={item.exif.location ?? "纬度, 经度，例如 22.37250, 114.37524"} aria-label={`${item.title} 的地图坐标`} style={{ minHeight: 38, border: "1px solid #cbd5e1", borderRadius: 5, padding: "0 9px", fontSize: 12, background: "#fff" }} /></label>{item.error ? <span style={{ display: "block", marginTop: 4, color: "#a5281b", fontSize: 12 }}>{item.error}</span> : null}</div><div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}><span style={{ color: item.status === "error" ? "#a5281b" : ["complete", "imported"].includes(item.status) ? "#136c3a" : "#64748b", fontSize: 13 }}>{statusLabel(item.status)}</span>{!item.documentId && (item.status === "pending" || item.status === "error") ? <button type="button" onClick={() => removeItem(item.id)} aria-label={`移除 ${item.title}`} style={{ minWidth: 44, minHeight: 44, border: 0, background: "transparent", color: "#64748b", cursor: "pointer" }}>移除</button> : null}</div></article>)}</div></section> : null}
   </main>;
 }
