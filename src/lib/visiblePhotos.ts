@@ -1,4 +1,13 @@
-type Ticket = { image: HTMLImageElement; setStarted: (started: boolean) => void; startedAt: number; rail: boolean };
+type Ticket = {
+  image: HTMLImageElement;
+  setStarted: (started: boolean) => void;
+  startedAt?: number;
+  slotTimer?: number;
+  rail: boolean;
+};
+
+const OFFSCREEN_GRACE_MS = 400;
+const SLOT_TIMEOUT_MS = 800;
 
 // Admit visible gallery photos before starting another transfer on a slow connection.
 const waiting = new Map<Element, Ticket>();
@@ -10,6 +19,12 @@ let observer: IntersectionObserver | undefined;
 let nearbyObserver: IntersectionObserver | undefined;
 let frame = 0;
 let retryTimer = 0;
+
+function releaseSlot(ticket: Ticket) {
+  window.clearTimeout(ticket.slotTimer);
+  ticket.slotTimer = undefined;
+  (ticket.rail ? activeRail : activePhotos).delete(ticket);
+}
 
 function schedule() {
   if (frame) return;
@@ -23,29 +38,35 @@ function schedule() {
     const start = (ticket: Ticket) => {
       (ticket.rail ? activeRail : activePhotos).add(ticket);
       ticket.startedAt = performance.now();
+      // Let a slow request finish without holding up the rest of the viewport.
+      ticket.slotTimer = window.setTimeout(() => {
+        releaseSlot(ticket);
+        schedule();
+      }, SLOT_TIMEOUT_MS);
       ticket.setStarted(true);
     };
     for (const ticket of [...visible].sort((a, b) => distance(a) - distance(b))) {
       // Supporting carousel thumbnails must not delay the next full-size photograph.
       const active = ticket.rail ? activeRail : activePhotos;
-      if (active.has(ticket)) continue;
+      if (ticket.startedAt !== undefined) continue;
       if (active.size >= (ticket.rail ? 1 : 2)) {
         const outside = [...active].find(t => !visible.has(t));
-        if (!outside) continue;
+        if (outside?.startedAt === undefined) continue;
         // Preserve short transfers. A stalled offscreen photo must eventually yield its slot.
-        const remaining = outside.startedAt + 400 - performance.now();
+        const remaining = outside.startedAt + OFFSCREEN_GRACE_MS - performance.now();
         if (remaining > 0) {
           if (!retryTimer) retryTimer = window.setTimeout(() => { retryTimer = 0; schedule(); }, remaining);
           continue;
         }
-        active.delete(outside);
+        releaseSlot(outside);
+        outside.startedAt = undefined;
         outside.setStarted(false);
       }
       start(ticket);
     }
     // Use one spare slot to get a head start on normal vertical scrolling.
     if (activePhotos.size < 2 && [...activePhotos].every(ticket => visible.has(ticket))) {
-      const next = [...nearby].filter(t => !t.rail && !visible.has(t) && !activePhotos.has(t)).sort((a, b) => distance(a) - distance(b))[0];
+      const next = [...nearby].filter(t => !t.rail && !visible.has(t) && t.startedAt === undefined).sort((a, b) => distance(a) - distance(b))[0];
       if (next) start(next);
     }
   });
@@ -66,13 +87,13 @@ function observe(tickets: Set<Ticket>, rootMargin: string) {
 export function watchVisiblePhoto(image: HTMLImageElement, setStarted: (started: boolean) => void, rail: boolean) {
   observer ??= observe(visible, "0px");
   nearbyObserver ??= observe(nearby, "0px 0px 320px 0px");
-  const ticket = { image, setStarted, startedAt: 0, rail };
-  const active = rail ? activeRail : activePhotos;
-  const finished = () => { if (active.has(ticket)) release(); };
+  const ticket: Ticket = { image, setStarted, rail };
+  if (image.hasAttribute("src") || image.hasAttribute("srcset")) ticket.startedAt = performance.now();
+  const finished = () => { if (ticket.startedAt !== undefined) release(); };
   const release = () => {
     visible.delete(ticket);
     nearby.delete(ticket);
-    active.delete(ticket);
+    releaseSlot(ticket);
     waiting.delete(image);
     observer?.unobserve(image);
     nearbyObserver?.unobserve(image);
