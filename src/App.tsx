@@ -215,10 +215,10 @@ function App({ initialArchive, initialBalcony, initialMap, readingViews }: {
   }, [photoRouteSlug, photos]);
 
   const activePhoto = photos[activePhotoIndex];
-  const directPreview = activePhoto && !lightboxState && content.source === "cms" && !content.isLoading && !content.error &&
+  const publicDirectPhoto = Boolean(photoRouteSlug) && content.source === "cms" && !content.isLoading && !content.error &&
     !studioPreview && window.self === window.top &&
-    !["preview", "page-content-preview", "studio-preview", pageDraftParameter].some(key => searchParams.has(key))
-    ? publishedPhotoPreview(activePhoto.src) : undefined;
+    !["preview", "page-content-preview", "studio-preview", pageDraftParameter].some(key => searchParams.has(key));
+  const directPreview = publicDirectPhoto && activePhoto && !lightboxState ? publishedPhotoPreview(activePhoto.src) : undefined;
   const [readyDirectPreview, setReadyDirectPreview] = useState<{ photoId: string; src: string }>();
   const directPhotoId = activePhoto?.id;
   useEffect(() => {
@@ -633,6 +633,7 @@ function App({ initialArchive, initialBalcony, initialMap, readingViews }: {
 
       {activeLightbox && (
         <AdvancedPhotoLightbox
+          retryOnReconnect={publicDirectPhoto}
           openingPreview={readyDirectPreview?.src === directPreview && readyDirectPreview?.photoId === directPhotoId
             ? readyDirectPreview : undefined}
           usePilotImages={!galleryImageCdnEnabled && (isPhotographyPage || Boolean(photoRouteSlug)) && !draftPageKey && !studioPreview}
