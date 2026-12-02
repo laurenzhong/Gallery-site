@@ -82,8 +82,10 @@ export function Header({
     return () => window.removeEventListener("scroll", updateScrolled);
   }, []);
 
+  const journalLinkTabIndex = journalDocumentMenu || (journalMenu && /^\/journal\/?$/.test(window.location.pathname)) ? 0 : undefined;
   const links = siteNavLinks.map((item) => (
-    <a key={item.label} href={item.href} aria-current={contentPageKey(item.href) === currentSection ? "page" : undefined} onClick={() => setMenuOpen(false)}>
+    <a key={item.label} href={item.href} tabIndex={journalLinkTabIndex}
+      aria-current={contentPageKey(item.href) === currentSection ? "page" : undefined} onClick={() => setMenuOpen(false)}>
       {item.label}
     </a>
   ));
