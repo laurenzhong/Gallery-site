@@ -11,6 +11,7 @@ import type { Photo } from "./data/photos";
 import { useGalleryContent, useCatalogPhotoDetail } from "./lib/galleryContent";
 import { homeHeroImage, imageSrcSet, sizedImageUrl } from "./lib/imageUrl";
 import { galleryImageCdnEnabled } from "./lib/photoDelivery";
+import { useGalleryLightboxPreview } from "./lib/useGalleryLightboxPreview";
 import { adaptPageContent, photosForPlacement } from "./lib/pageContentAdapter";
 import { contentPageKey, usesPublishedPageContent } from "./lib/pageContentPages";
 import { pageDraftParameter, usePageDraftPreview } from "./lib/pageDraftPreview";
@@ -222,6 +223,8 @@ function App({ initialArchive, initialBalcony, initialMap, readingViews }: {
   const activeLightbox =
     lightboxState ??
     (activePhotoIndex >= 0 ? { photos, index: activePhotoIndex } : null);
+  const galleryPreview = useGalleryLightboxPreview(documentEntry && activeLightbox
+    ? activeLightbox.photos[activeLightbox.index] : undefined);
 
   const catalogContent = catalogPage && content.source === "cms" ? content : undefined;
   const ArchiveView = catalogContent ? initialArchive?.View ?? YearArchiveExperiment : ArchiveSnapshot;
@@ -620,6 +623,7 @@ function App({ initialArchive, initialBalcony, initialMap, readingViews }: {
 
       {activeLightbox && (
         <AdvancedPhotoLightbox
+          galleryPreview={galleryPreview}
           usePilotImages={!galleryImageCdnEnabled && (isPhotographyPage || Boolean(photoRouteSlug)) && !draftPageKey && !studioPreview}
           photos={activeLightbox.photos}
           index={activeLightbox.index}

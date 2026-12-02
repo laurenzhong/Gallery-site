@@ -25,6 +25,7 @@ type AdvancedPhotoLightboxProps = {
   usePilotImages?: boolean;
   shareUrl?: string;
   openingPreview?: { photoId: string; src: string };
+  galleryPreview?: { photoId: string; src: string };
 };
 
 function MetaRow({ label, value }: { label: string; value?: string | number }) {
@@ -40,8 +41,8 @@ function MetaRow({ label, value }: { label: string; value?: string | number }) {
 
 type PhotoFrame = { width: number; height: number; pixelRatio: number; loaded: string[] };
 
-function LightboxPhoto({ photo, active, preview, frame, onReady, usePilotImages }: {
-  photo: Photo; active: boolean; preview?: string; frame: PhotoFrame; onReady?: (photo: Photo) => void;
+function LightboxPhoto({ photo, active, preview, galleryFrame, frame, onReady, usePilotImages }: {
+  photo: Photo; active: boolean; preview?: string; galleryFrame?: string; frame: PhotoFrame; onReady?: (photo: Photo) => void;
   usePilotImages: boolean;
 }) {
   const [status, setStatus] = useState<"loading" | "loaded" | "error">("loading");
@@ -65,7 +66,7 @@ function LightboxPhoto({ photo, active, preview, frame, onReady, usePilotImages 
   const pilot = usePilotImages && !cached && !pilotFailed
     ? pilotLightboxUrl(photo.src, requiredWidth, photo.width) : undefined;
   const source = cached ?? pilot;
-  const openingImage = preview ?? reusable.at(-1)?.src;
+  const openingImage = preview ?? reusable.at(-1)?.src ?? galleryFrame;
 
   useEffect(() => {
     if (active && status === "loaded") onReady?.(photo);
@@ -100,7 +101,7 @@ function LightboxPhoto({ photo, active, preview, frame, onReady, usePilotImages 
       {active && status === "loaded" && photo.liveVideoUrl && (
         <LivePhotoPlayer key={photo.liveVideoUrl} src={photo.liveVideoUrl} />
       )}
-      {active && !openingImage && status !== "loaded" && (
+      {active && status !== "loaded" && (!openingImage || (galleryFrame && status === "error")) && (
         <p className={status === "loading" ? "sr-only" : "advanced-lightbox-photo-status"} role="status">
           {status === "error" ? "Photo unavailable" : "Loading photo…"}
         </p>
@@ -122,6 +123,7 @@ export function AdvancedPhotoLightbox({
   prioritizeCurrentPhoto = true,
   usePilotImages = false,
   openingPreview,
+  galleryPreview,
 }: AdvancedPhotoLightboxProps) {
   const [copyState, setCopyState] = useState<"idle" | "copied">("idle");
   const [touchStart, setTouchStart] = useState<{ x: number; y: number } | null>(null);
@@ -303,6 +305,7 @@ export function AdvancedPhotoLightbox({
                 return (
                   <LightboxPhoto key={`${photoIndex}:${candidate.id}:${candidate.src}`} photo={candidate} active={active}
                     frame={frame} usePilotImages={usePilotImages} onReady={prioritizeCurrentPhoto ? setReadyPhoto : undefined}
+                    galleryFrame={active && galleryPreview?.photoId === candidate.id ? galleryPreview.src : undefined}
                     preview={openingPreview?.photoId === candidate.id ? openingPreview.src : undefined} />
                 );
               })}
