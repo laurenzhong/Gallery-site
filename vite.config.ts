@@ -361,7 +361,7 @@ export default defineConfig(async ({ mode, command, isSsrBuild }): Promise<UserC
   const env = loadEnv(mode, process.cwd(), '')
   const useImageCdn = command === 'build' && env.VITE_SANITY_PROJECT_ID === 'zj2ik922' &&
     (env.VITE_SANITY_DATASET ?? 'production') === 'production' &&
-    (env.VITE_GALLERY_IMAGE_CDN === '1' || (env.VITE_GALLERY_IMAGE_CDN !== '0' && env.VERCEL_ENV === 'production'))
+    env.VITE_GALLERY_IMAGE_CDN === '1'
   const sanityProjectId = env.VITE_SANITY_PROJECT_ID || 'zj2ik922'
   const cmsProxy = env.SANITY_DEV_HTTPS_PROXY
   const prints = command === 'build' && env.VITE_SANITY_PROJECT_ID === 'zj2ik922' && (env.VITE_SANITY_DATASET ?? 'production') === 'production'
