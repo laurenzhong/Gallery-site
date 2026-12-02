@@ -7,7 +7,7 @@ type Ticket = {
 };
 
 const OFFSCREEN_GRACE_MS = 400;
-const SLOT_TIMEOUT_MS = 800;
+const SLOT_TIMEOUT_MS = 1_500;
 
 // Admit visible gallery photos before starting another transfer on a slow connection.
 const waiting = new Map<Element, Ticket>();
@@ -15,6 +15,7 @@ const visible = new Set<Ticket>();
 const nearby = new Set<Ticket>();
 const activePhotos = new Set<Ticket>();
 const activeRail = new Set<Ticket>();
+const stalled = new Set<Ticket>();
 let observer: IntersectionObserver | undefined;
 let nearbyObserver: IntersectionObserver | undefined;
 let frame = 0;
@@ -26,10 +27,21 @@ function releaseSlot(ticket: Ticket) {
   (ticket.rail ? activeRail : activePhotos).delete(ticket);
 }
 
+function stop(ticket: Ticket) {
+  releaseSlot(ticket);
+  stalled.delete(ticket);
+  ticket.startedAt = undefined;
+  ticket.setStarted(false);
+}
+
 function schedule() {
   if (frame) return;
   frame = requestAnimationFrame(() => {
     frame = 0;
+    // Slow transfers that already yielded a slot should not accumulate behind a scroll.
+    for (const ticket of stalled) {
+      if (!visible.has(ticket) && !nearby.has(ticket)) stop(ticket);
+    }
     const center = window.innerHeight / 2;
     const distance = (ticket: Ticket) => {
       const box = ticket.image.getBoundingClientRect();
@@ -41,6 +53,7 @@ function schedule() {
       // Let a slow request finish without holding up the rest of the viewport.
       ticket.slotTimer = window.setTimeout(() => {
         releaseSlot(ticket);
+        stalled.add(ticket);
         schedule();
       }, SLOT_TIMEOUT_MS);
       ticket.setStarted(true);
@@ -58,9 +71,7 @@ function schedule() {
           if (!retryTimer) retryTimer = window.setTimeout(() => { retryTimer = 0; schedule(); }, remaining);
           continue;
         }
-        releaseSlot(outside);
-        outside.startedAt = undefined;
-        outside.setStarted(false);
+        stop(outside);
       }
       start(ticket);
     }
@@ -94,6 +105,7 @@ export function watchVisiblePhoto(image: HTMLImageElement, setStarted: (started:
     visible.delete(ticket);
     nearby.delete(ticket);
     releaseSlot(ticket);
+    stalled.delete(ticket);
     waiting.delete(image);
     observer?.unobserve(image);
     nearbyObserver?.unobserve(image);
