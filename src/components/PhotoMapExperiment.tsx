@@ -309,14 +309,20 @@ export function PhotoMapCanvas({ photos, onOpen, compact = false, atlas = false,
       L.circleMarker(event.latlng, { radius: 7, color: "#fff8eb", weight: 2, fillColor: "#315d5a", fillOpacity: 1 }).addTo(layer);
       if (event.accuracy > 0) L.circle(event.latlng, { radius: event.accuracy, color: "#315d5a", weight: 1, fillColor: "#315d5a", fillOpacity: 0.12 }).addTo(layer);
       map.setMaxBounds(L.latLngBounds([-85, -180], [85, 180]));
-      map.flyTo(event.latlng, Math.max(map.getZoom(), 12), { duration: 0.65 });
+      const zoom = Math.max(map.getZoom(), 12);
+      if (atlas && !showRoutesOnly) {
+        // Commit the requested view before a late photo index can restore the previous view.
+        map.setView(event.latlng, zoom, { animate: false });
+      } else {
+        map.flyTo(event.latlng, zoom, { duration: 0.65 });
+      }
       setLocationStatus("found");
     };
     const handleError = () => setLocationStatus("error");
     map.on("locationfound", handleFound);
     map.on("locationerror", handleError);
     return () => { map.off("locationfound", handleFound); map.off("locationerror", handleError); };
-  }, []);
+  }, [atlas, showRoutesOnly]);
 
   useLayoutEffect(() => {
     const map = mapRef.current;
