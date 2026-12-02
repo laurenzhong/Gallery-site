@@ -129,6 +129,12 @@ function routeAssetPreloadPlugin(mapCatalogUrl: string | undefined): Plugin {
           document.head.append(link);
         }
       </script>`)
+      const about = assetsFor(chunks.find(chunk => chunk.facadeModuleId?.endsWith('/components/About.tsx')))
+      const aboutLinks = [...about].filter(file => !shell.has(file)).map(file => file.endsWith('.css')
+        ? `<link rel="preload" as="style" href="/${file}">`
+        : `<link rel="modulepreload" crossorigin href="/${file}">`)
+      this.emitFile({ type: 'asset', fileName: 'about-entry.html', source:
+        html.source.replace('</head>', () => aboutLinks.join('') + '</head>') })
     },
   }
 }
