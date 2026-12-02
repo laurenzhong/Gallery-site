@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { contentPageKey, type ContentPageKey } from "../lib/pageContentPages";
 import { siteNavLinks } from "../lib/siteNavigation";
 
@@ -8,9 +8,11 @@ export function Header({
   pageTitleClassName = "site-header-title",
   scrollWithPage,
   nativeMenu = false,
+  journalDocumentMenu = false,
   initialMenuOpen,
 }: {
   nativeMenu?: boolean;
+  journalDocumentMenu?: boolean;
   initialMenuOpen?: boolean;
   currentSection?: ContentPageKey;
   pageTitle?: ReactNode;
@@ -19,11 +21,30 @@ export function Header({
 }) {
   const headerRef = useRef<HTMLElement>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
-  const [menuOpen, setMenuOpen] = useState(() => initialMenuOpen ??
+  const [journalMenu] = useState(() => {
+    const panel = currentSection === "journal" && typeof document !== "undefined" && document.getElementById("journal-document-menu");
+    if (!panel || typeof panel.showPopover !== "function") return null;
+    const focused = document.activeElement;
+    return {
+      open: panel.matches(":popover-open"),
+      toggleFocused: focused === panel.previousElementSibling,
+      href: focused instanceof HTMLAnchorElement && panel.contains(focused) ? focused.getAttribute("href") : null,
+    };
+  });
+  const [menuOpen, setMenuOpen] = useState(() => initialMenuOpen ?? journalMenu?.open ??
     (typeof document !== "undefined" && document.querySelector("details.site-document-menu")?.hasAttribute("open") === true));
   const [scrolled, setScrolled] = useState(false);
   const scrollClass = scrollWithPage === "always" ? " site-header--scroll-with-page"
     : scrollWithPage === "mobile" ? " site-header--scroll-with-page-mobile" : "";
+
+  useLayoutEffect(() => {
+    if (!journalMenu || document.activeElement !== document.body) return;
+    if (journalMenu.toggleFocused) toggleRef.current?.focus({ preventScroll: true });
+    else if (journalMenu.href) {
+      const links = headerRef.current?.querySelectorAll<HTMLAnchorElement>("nav a");
+      Array.from(links ?? []).find(link => link.getAttribute("href") === journalMenu.href)?.focus({ preventScroll: true });
+    }
+  }, [journalMenu]);
 
   useEffect(() => {
     document.body.classList.toggle("menu-is-open", menuOpen);
@@ -113,9 +134,10 @@ export function Header({
             type="button"
             ref={toggleRef}
             className="menu-toggle"
-            aria-label={menuOpen ? "Close menu" : "Open menu"}
-            aria-expanded={menuOpen}
-            aria-controls="site-menu"
+            aria-label={journalDocumentMenu ? "Menu" : menuOpen ? "Close menu" : "Open menu"}
+            aria-expanded={journalDocumentMenu ? undefined : menuOpen}
+            aria-controls={journalDocumentMenu ? "journal-document-menu" : "site-menu"}
+            popoverTarget={journalDocumentMenu ? "journal-document-menu" : undefined}
             onClick={() => setMenuOpen((open) => !open)}
           >
             <span></span>
@@ -125,10 +147,11 @@ export function Header({
 
           <nav
             className="menu-panel"
-            id="site-menu"
+            id={journalDocumentMenu ? "journal-document-menu" : "site-menu"}
+            popover={journalDocumentMenu ? "auto" : undefined}
             aria-label="Menu navigation"
-            data-open={menuOpen}
-            inert={!menuOpen}
+            data-open={journalDocumentMenu || menuOpen}
+            inert={!journalDocumentMenu && !menuOpen}
           >
             {links}
           </nav>

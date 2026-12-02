@@ -29,7 +29,10 @@ export default async function handler(request, response) {
         const url = new URL(request.url, "https://localhost");
         const match = /^\/stories\/([^/]+)\/?$/.exec(url.pathname);
         const slug = match ? decodeURIComponent(match[1]) : url.searchParams.get("slug");
-        const markup = renderer.readingMarkup(result, slug);
+        const journalDocumentMenu = !slug && ["/journal", "/journal/", "/api/reading"].includes(url.pathname) &&
+          !["preview", "studio-preview", "page-content-preview", "page-draft"].some(key => url.searchParams.has(key)) &&
+          request.headers?.["sec-fetch-dest"] !== "iframe";
+        const markup = renderer.readingMarkup(result, slug, journalDocumentMenu);
         if (markup) {
           const state = JSON.stringify(result).replace(/</g, "\\u003c");
           const cover = await readingCoverStyle(markup);
