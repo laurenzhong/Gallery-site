@@ -124,12 +124,14 @@ function App({ initialArchive, initialBalcony, initialMap, readingViews }: {
   const catalogPage = draftPageKey || studioPreview ? undefined
     : isArchivePage ? "archive" : isMapPage || isMapRoutePage ? "map" : undefined;
   const loadAbout = isAboutPage && !draftPageKey && !studioPreview;
+  const storyRouteSlug = detailSlug(pathname, "/stories/");
   const loadJournal = (isJournalPage || pathname === "/photostory" || /^\/(photos|stories)\/[^/]+$/.test(pathname)) && !draftPageKey && !studioPreview;
   const { content, entryHero, publishedHeroPhoto, isPublishedHeroLoading, journalPages } = useGalleryContent({
     initialArchive: initialArchive?.content,
     useCacheInDevelopment: pathname === "/about",
     loadHome: isPhotographyPage && !draftPageKey && !studioPreview,
     loadJournal,
+    storyRouteSlug,
     catalogPage,
     loadAbout,
     studioPreview,
@@ -155,7 +157,6 @@ function App({ initialArchive, initialBalcony, initialMap, readingViews }: {
   const isTrailRoutePage = pathname === "/experiments/trail-route";
   const isGpxTrailDemoPage = pathname === "/experiments/trail-route-gpx-demo";
   const photoRouteSlug = detailSlug(pathname, "/photos/");
-  const storyRouteSlug = detailSlug(pathname, "/stories/");
   const pageContentPreview = usePageContentPreview(
     showPageContentPreview,
     photos,

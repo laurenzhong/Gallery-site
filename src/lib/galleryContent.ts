@@ -793,6 +793,7 @@ export function useGalleryContent({
   useCacheInDevelopment = false,
   loadHome = false,
   loadJournal = false,
+  storyRouteSlug,
   loadAbout = false,
   catalogPage,
   initialArchive,
@@ -801,6 +802,7 @@ export function useGalleryContent({
   useCacheInDevelopment?: boolean;
   loadHome?: boolean;
   loadJournal?: boolean;
+  storyRouteSlug?: string;
   loadAbout?: boolean;
   catalogPage?: CatalogPage;
   initialArchive?: GalleryContent;
@@ -811,7 +813,9 @@ export function useGalleryContent({
     : loadHome ? CMS_HOME_CACHE_KEY : CMS_CONTENT_CACHE_KEY;
   const [catalogResult, setCatalogResult] = useState<{ page: CatalogPage; content: GalleryContent }>();
   const initialReading = loadJournal ? window.__readingDocument : undefined;
-  const [content, setContent] = useState<GalleryContent>(() => initialReading ? validateGalleryContent(initialReading) : ({
+  const initialStory = loadJournal && storyRouteSlug && window.__storyDocument?.slug === storyRouteSlug
+    ? window.__storyDocument.content : undefined;
+  const [content, setContent] = useState<GalleryContent>(() => initialStory ? pendingCatalog : initialReading ? validateGalleryContent(initialReading) : ({
     ...(!catalogPage && !useStudioDocuments && isSanityConfigured()
       ? readCachedCmsContent(useCacheInDevelopment, cacheKey) ??
         (loadJournal || loadHome ? readCachedCmsContent(useCacheInDevelopment, CMS_CONTENT_CACHE_KEY) : undefined) ?? staticContent
@@ -822,7 +826,7 @@ export function useGalleryContent({
   const [journalPages, setJournalPages] = useState<CmsPageContent[] | undefined>(() => initialReading?.pageContent ?? undefined);
 
   useEffect(() => {
-    if (initialReading || useStudioDocuments || !isSanityConfigured()) {
+    if (initialStory || initialReading || useStudioDocuments || !isSanityConfigured()) {
       return;
     }
 
@@ -870,7 +874,7 @@ export function useGalleryContent({
     return () => {
       isMounted = false;
     };
-  }, [cacheKey, loadAbout, catalogPage, loadHome, loadJournal, initialArchive, initialReading, useStudioDocuments]);
+  }, [cacheKey, loadAbout, catalogPage, loadHome, loadJournal, initialArchive, initialReading, initialStory, useStudioDocuments]);
 
   const previewContent = useMemo(() => {
     if (!studioPreview) return undefined;
@@ -881,7 +885,7 @@ export function useGalleryContent({
   const catalogContent = catalogPage === "archive" && initialArchive ? initialArchive
     : catalogResult?.page === catalogPage ? catalogResult?.content : undefined;
   return {
-    content: previewContent ?? (catalogPage && isSanityConfigured() ? catalogContent ?? pendingCatalog : content),
+    content: previewContent ?? initialStory ?? (catalogPage && isSanityConfigured() ? catalogContent ?? pendingCatalog : content),
     publishedHeroPhoto: publishedHero?.photo,
     entryHero: publishedHero?.entryHero,
     journalPages,

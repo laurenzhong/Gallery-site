@@ -12,6 +12,7 @@ async function readingCoverStyle(markup) {
 }
 
 let template;
+
 export default async function handler(request, response) {
   template ??= Promise.all([
     readFile(resolve("dist-ssr/entry.html"), "utf8"),
@@ -23,22 +24,23 @@ export default async function handler(request, response) {
   response.setHeader("Cache-Control", "no-store");
   if (renderer.readingQueryUrl) {
     try {
+      const url = new URL(request.url, "https://localhost");
+      const match = /^\/stories\/([^/]+)\/?$/.exec(url.pathname);
+      const slug = match ? decodeURIComponent(match[1]) : url.searchParams.get("slug");
       const query = await fetch(renderer.readingQueryUrl, { signal: AbortSignal.timeout(3000) });
-      if (query.ok) {
-        const { result } = await query.json();
-        const url = new URL(request.url, "https://localhost");
-        const match = /^\/stories\/([^/]+)\/?$/.exec(url.pathname);
-        const slug = match ? decodeURIComponent(match[1]) : url.searchParams.get("slug");
-        const markup = renderer.readingMarkup(result, slug);
-        if (markup) {
-          const state = JSON.stringify(result).replace(/</g, "\\u003c");
-          const cover = await readingCoverStyle(markup);
-          const html = shell.replace('</head>', () => cover + '</head>').replace('<div id="root"></div>', () =>
-            '<div id="root">' + markup + '</div><script>window.__readingDocument=' + state + '</script>');
-          response.setHeader("Cache-Control", "public, max-age=0, must-revalidate");
-          response.setHeader("Vercel-CDN-Cache-Control", "public, s-maxage=30, stale-while-revalidate=30");
-          return response.end(html);
-        }
+      if (!query.ok) return response.end(fallback);
+      const { result } = await query.json();
+      const story = slug ? renderer.storyDocument(result, slug) : undefined;
+      const markup = slug ? story?.markup : renderer.readingMarkup(result, null);
+      if (markup) {
+        const json = JSON.stringify(story?.state ?? result).replace(/</g, "\\u003c");
+        const cover = await readingCoverStyle(markup);
+        const field = slug ? "__storyDocument" : "__readingDocument";
+        const html = shell.replace('</head>', () => cover + '</head>').replace('<div id="root"></div>', () =>
+          '<div id="root">' + markup + '</div><script>window.' + field + '=' + json + '</script>');
+        response.setHeader("Cache-Control", "public, max-age=0, must-revalidate");
+        response.setHeader("Vercel-CDN-Cache-Control", "public, s-maxage=30, stale-while-revalidate=30");
+        return response.end(html);
       }
     } catch {
       // The client reads the current publication if the server read times out.

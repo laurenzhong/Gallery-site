@@ -22,7 +22,7 @@ if (archiveDocument && location.pathname.replace(/\/$/, "") === "/archive") {
     const firstFrame = src && image ? { src, image } : undefined;
     renderPage(<App initialBalcony={{ ...balconyDocument, firstFrame, View: BalconyView }} />);
   }).catch(() => renderPage(<App />));
-} else if (window.__readingDocument) {
+} else if (window.__readingDocument || window.__storyDocument) {
   const views = location.pathname.replace(/\/$/, "") === "/journal"
     ? import("./components/Journal").then(({ Journal }) => ({ Journal }))
     : import("./components/StoryDetail").then(({ StoryDetail }) => ({ StoryDetail }));
