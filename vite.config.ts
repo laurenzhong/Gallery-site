@@ -6,6 +6,7 @@ import { build as bundleScript } from 'esbuild'
 import { buildBalconyImages } from './scripts/build-balcony-images.ts'
 import { copyPrints, homePrintPreviews, preparePrints } from './scripts/build-published-prints.ts'
 import { writeGalleryImageManifest } from './scripts/gallery-image-manifest.ts'
+import { homePreviewSheet } from './server/home-preview-sheet.mjs'
 import { cmsHomePublicationQuery, cmsHomePrintSections, type HomePrintSection } from './src/lib/cmsQueries.ts'
 import archiveSnapshot from "./src/data/yearArchive.json" with { type: "json" }
 import { Agent } from 'node:https'
@@ -214,7 +215,10 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
         + 'body:has(main>.hero) .brand-word{font-family:GalleryWordmark,"Playfair Display",Georgia,serif}'
         + 'body:has(main>.hero) .brand-word em{font-family:GallerySuffix,Poppins,Arial,sans-serif}'
       const suffix = (width: number) => new URL(sanityRenditionUrl('https://cdn.sanity.io/', width, homeHeroImage.quality)).search
+      const sheet = homePreviewSheet(printPreviews)
+      if (sheet) this.emitFile({ type: 'asset', ...sheet })
       this.emitFile({ type: 'asset', fileName: 'photography-entry.json', source: JSON.stringify({
+        previewSheet: sheet ? '/' + sheet.fileName : undefined,
         queryUrl, homePublication: pageContentMode !== 'stable' ? { query: cmsHomePublicationQuery, url: sanityReadQueryUrl(projectId, dataset, '') } : undefined, assetBase, mediaBase: assetBase === galleryAssetBase ? publicMediaBase : assetBase, mirror, desktopMirror, coverFrame, printPreviews, homeFormats,
         fallback: suffix(homeHeroImage.fallbackWidth),
         candidates: homeHeroImage.widths.map(width => suffix(width) + ' ' + width + 'w'),

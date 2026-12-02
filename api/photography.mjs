@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { previewRule } from "../server/home-preview-sheet.mjs";
 
 const built = name => readFile(resolve("dist", name), "utf8");
 let template;
@@ -15,15 +16,19 @@ function withCover(html, config, entry) {
   const mirror = config.mirror?.src === hero?.src ? config.mirror : undefined;
   const desktopMirror = mirror && config.desktopMirror?.src === hero.src ? config.desktopMirror : undefined;
   const formats = {};
-  const frames = [];
   const visible = new Set(printSections?.flatMap(section => section.assets));
-  for (const [asset, bytes] of Object.entries(config.printPreviews ?? {})) {
-    if (visible.has(config.assetBase + asset)) {
-      if (config.homeFormats?.[asset]?.length) formats[asset] = config.homeFormats[asset];
-      frames.push(`.plants-reference-photo[data-print="${asset}"]{background:center/cover no-repeat url(data:image/avif;base64,${bytes})}`);
-    }
+  const previews = Object.entries(config.printPreviews ?? {});
+  const active = previews.filter(([asset]) => visible.has(config.assetBase + asset));
+  for (const [asset] of active) {
+    if (config.homeFormats?.[asset]?.length) formats[asset] = config.homeFormats[asset];
   }
-  if (frames.length) html = html.replace("</body>", () => "<style>" + frames.join("") + "</style></body>");
+  if (active.length) {
+    // On a publication change, only expose previews still placed on the page.
+    const styles = config.previewSheet && active.length === previews.length && active.length === visible.size
+      ? `<link rel="stylesheet" href="${config.previewSheet}">`
+      : "<style>" + active.map(([asset, bytes]) => previewRule(asset, bytes)).join("") + "</style>";
+    html = html.replace("</body>", () => styles + "</body>");
+  }
   const initial = JSON.stringify({ ...publicEntry, mirror, desktopMirror, formats }).replace(/</g, "\\u003c");
   let head = `<script>window.__photographyEntry=${initial}</script>`;
   if (config.homePublication) {
