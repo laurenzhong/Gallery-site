@@ -93,7 +93,7 @@ function MultiSelect({ label, values, options, onToggle, color }: { label: strin
 export function PhotoLibraryDashboard() {
   const client = useClient({ apiVersion: "2025-02-19" });
   const { navigate } = useRouter();
-  const { groupIndex, routerPanesState } = usePaneRouter();
+  const { groupIndex, routerPanesState, params, setParams } = usePaneRouter();
   const [photos, setPhotos] = useState<PhotoCard[]>([]);
   const lastSelectedIdRef = useRef<string | undefined>(undefined);
   const [albums, setAlbums] = useState<Album[]>([]);
@@ -109,7 +109,8 @@ export function PhotoLibraryDashboard() {
   const [conditionsFilter, setConditionsFilter] = useState<string[]>([]);
   const [placesFilter, setPlacesFilter] = useState<string[]>([]);
   const [orientationFilter, setOrientationFilter] = useState<OrientationFilter>("all");
-  const [albumFilter, setAlbumFilter] = useState<string>("");
+  const albumFilter = params?.album ?? "";
+  const setAlbumFilter = (album: string) => setParams({ ...params, album: album || undefined });
   const [albumToAssign, setAlbumToAssign] = useState<string>("");
   const [batchSubjects, setBatchSubjects] = useState<string[]>([]);
   const [batchConditions, setBatchConditions] = useState<string[]>([]);
