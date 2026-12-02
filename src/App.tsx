@@ -281,6 +281,14 @@ function App({ initialArchive, initialBalcony, initialMap, readingViews }: {
         window.history.back();
         return;
       }
+      // A related-photo link can be followed before React attaches its click
+      // handler. The native document navigation has a referrer but no SPA state.
+      const referrer = document.referrer ? new URL(document.referrer) : undefined;
+      if (photoRouteSlug && referrer?.origin === window.location.origin && /^\/stories\/[^/]+\/?$/.test(referrer.pathname)) {
+        if (window.history.length > 1) window.history.back();
+        else window.location.replace(referrer.href);
+        return;
+      }
       const rememberedPath = lightboxReturnPath.current;
       const returnPath = rememberedPath && !rememberedPath.startsWith("/photos/")
         ? rememberedPath
