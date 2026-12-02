@@ -9,6 +9,96 @@ function escapeHtml(text) {
   return String(text).replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
 }
 
+function restoreHomePosition() {
+  if (window.self !== window.top || window.opener || history.scrollRestoration !== "auto") return;
+  const entries = window.navigation;
+  const entryKey = entries?.currentEntry?.key;
+  if (!entryKey) return;
+  const homeUrl = location.href;
+  const positionsKey = "queenstown.homeScrollPositions";
+  let revision;
+  let publicationReady;
+  function publishedLayout() {
+    publicationReady ??= Promise.resolve(window.__galleryHomePublication).then(async data => {
+      if (!data?.publication || !Array.isArray(data.photos)) return;
+      const home = data.publication.pages?.find(page => page.pageKey === "home");
+      if (!home && !data.homepageLayout) return;
+      const version = JSON.stringify([window.__photographyEntry?.hero, home, data.homepageLayout,
+        data.photos.map(photo => [photo.id, photo.updatedAt])]);
+      const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(version));
+      revision = Array.from(new Uint8Array(bytes), value => value.toString(16).padStart(2, "0")).join("");
+    }).catch(() => {});
+    return publicationReady;
+  }
+  document.addEventListener("DOMContentLoaded", publishedLayout, { once: true });
+  function recentPositions() {
+    const positions = JSON.parse(sessionStorage.getItem(positionsKey) || "[]");
+    if (!Array.isArray(positions)) return [];
+    const cutoff = Date.now() - 30 * 60 * 1000;
+    return positions.filter(item => Array.isArray(item) && typeof item[0] === "string" &&
+      Number.isFinite(item[1]) && item[1] > 0 && item[2] > cutoff);
+  }
+  let lastScrollY = 0;
+  addEventListener("scroll", () => { lastScrollY = scrollY; }, { passive: true });
+  function remember(key) {
+    if (!key) return;
+    try {
+      const saved = recentPositions();
+      const next = saved.filter(item => item[0] !== key);
+      if (!lastScrollY && next.length === saved.length) return;
+      if (lastScrollY > 0 && revision) next.push([key, lastScrollY, Date.now(), revision]);
+      sessionStorage.setItem(positionsKey, JSON.stringify(next.slice(-8)));
+    } catch { /* Native restoration also works when session storage is unavailable. */ }
+  }
+  entries.addEventListener("currententrychange", event => {
+    if (event.from?.url === homeUrl && event.from.key !== entries.currentEntry?.key) remember(event.from.key);
+  });
+  addEventListener("pagehide", () => {
+    if (location.href === homeUrl) remember(entries.currentEntry?.key);
+  });
+  if (performance.getEntriesByType("navigation")[0]?.type !== "back_forward") return;
+  let saved;
+  try { saved = recentPositions().find(item => item[0] === entryKey); } catch { return; }
+  if (!saved?.[3]) return;
+  const y = saved[1];
+
+  // Native restoration can be clamped to the height of the cover before the
+  // published gallery mounts. Yield to any input during that interval.
+  const pending = new AbortController();
+  const { signal } = pending;
+  for (const event of ["pointerdown", "wheel", "keydown", "touchstart", "pagehide"]) {
+    addEventListener(event, () => pending.abort(), { capture: true, passive: true, once: true, signal });
+  }
+  document.addEventListener("DOMContentLoaded", async () => {
+    const root = document.getElementById("root");
+    await publishedLayout();
+    if (!root || signal.aborted || saved[3] !== revision) { pending.abort(); return; }
+    // The pinned rail adds up to half a desktop viewport after its effect
+    // measures it. Native scroll anchoring also reacts to that size change.
+    // Restore after the measurement, including when the rail does not overflow.
+    const layout = new ResizeObserver(restore);
+    const railChanges = new MutationObserver(restore);
+    function restore() {
+      const gallery = root.querySelector("#photography");
+      if (!gallery) return;
+      const stage = gallery.querySelector(".gallery-rail-stage");
+      if (stage && matchMedia("(prefers-reduced-motion: no-preference)").matches &&
+          !stage.style.getPropertyValue("--gallery-horizontal-distance")) {
+        railChanges.observe(stage, { attributes: true, attributeFilter: ["style"] });
+        return;
+      }
+      const maxY = document.documentElement.scrollHeight - document.documentElement.clientHeight;
+      if (maxY < y - 2) return;
+      if (location.href === homeUrl && Math.abs(scrollY - y) > 2) {
+        window.scrollTo({ top: y, behavior: "instant" });
+      }
+      pending.abort();
+    }
+    signal.addEventListener("abort", () => { layout.disconnect(); railChanges.disconnect(); }, { once: true });
+    layout.observe(root);
+  }, { once: true, signal });
+}
+
 function withCover(html, config, entry) {
   const { printSections, ...publicEntry } = entry;
   const { hero } = publicEntry;
@@ -25,7 +115,7 @@ function withCover(html, config, entry) {
   }
   if (frames.length) html = html.replace("</body>", () => "<style>" + frames.join("") + "</style></body>");
   const initial = JSON.stringify({ ...publicEntry, mirror, desktopMirror, formats }).replace(/</g, "\\u003c");
-  let head = `<script>window.__photographyEntry=${initial}</script>`;
+  let head = `<script>window.__photographyEntry=${initial}</script><script data-home-scroll>(${restoreHomePosition.toString()})()</script>`;
   if (config.homePublication) {
     // This public document already identifies the cover. Start its single catalogue read
     // here instead of parsing the bootstrap and query strings for every other route.
