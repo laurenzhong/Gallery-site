@@ -6,6 +6,7 @@ import { FolderAlbumPreview } from "./FolderAlbumPreview";
 import { folderIssue, loadAlbums, newFolderAlbum, type FolderPlan, type ImportAlbum } from "./folderAlbums";
 import { droppedPhotos, selectedFolder, type ImportSelection } from "./photoFolderSelection";
 import { batchAssets, readImportIndex, type ImportAsset } from "./photoImportAssets";
+import { writeReadyRecords, type ReadyRecord } from "./photoImportRecords";
 
 type Place = { _id: string; title: string };
 type ExifData = { date?: string; location?: string; latitude?: number; longitude?: number; camera?: string; lens?: string; aperture?: string; shutter?: string; iso?: number; focalLength?: string; description?: string };
@@ -20,6 +21,9 @@ const importSessionStorageKey = "sanity-photo-import-session";
 const importDraftDbName = "sanity-photo-import-drafts";
 const importDraftStoreName = "items";
 let activeImportRun = false;
+function newImportId() {
+  return crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint32Array(4)), (word) => word.toString(16).padStart(8, "0")).join("");
+}
 const basename = (filename: string) => filename.replace(/\.[^.]+$/, "");
 function hashString(value: string) { let hash = 0; for (let index = 0; index < value.length; index += 1) hash = ((hash << 5) - hash + value.charCodeAt(index)) | 0; return (hash >>> 0).toString(36); }
 function makeSlug(value: string) { const ascii = value.normalize("NFKD").replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-+|-+$/g, "").toLowerCase(); return (ascii || `photo-${hashString(value)}`).slice(0, 88); }
@@ -150,25 +154,37 @@ type PreparedUpload =
   | { index: number; status: "skipped" }
   | { index: number; status: "error"; error: unknown };
 
-// Refill upload slots before writing a completed photo so slow writes do not idle the network.
-// Keeping the writes in one consumer preserves album creation and duplicate checks.
+// Keep four transfers running even while Studio is saving a group of documents.
+// Bound the queue of confirmed assets so writes apply backpressure on large imports.
 async function* readyUploads(count: number, prepare: (index: number, signal: AbortSignal) => Promise<PreparedUpload>) {
   const controller = new AbortController();
-  const pending = new Map<number, Promise<PreparedUpload>>();
+  const ready: PreparedUpload[] = [];
+  const slots = 4;
   let next = 0;
+  let uploading = 0;
+  let notify: (() => void) | undefined;
+  function completed(result: PreparedUpload) {
+    uploading--;
+    if (controller.signal.aborted) return;
+    ready.push(result);
+    fillSlots();
+    notify?.();
+  }
   function fillSlots() {
-    while (next < count && pending.size < 4) {
+    while (next < count && uploading < slots && uploading + ready.length < slots * 2) {
       const index = next++;
-      pending.set(index, prepare(index, controller.signal).catch((error) => ({ index, status: "error", error })));
+      uploading++;
+      void prepare(index, controller.signal).then(completed, (error) => completed({ index, status: "error", error }));
     }
   }
   try {
     fillSlots();
-    while (pending.size) {
-      const result = await Promise.race(pending.values());
-      pending.delete(result.index);
+    while (uploading || ready.length) {
+      if (!ready.length) await new Promise<void>((resolve) => { notify = resolve; });
+      notify = undefined;
+      const group = ready.splice(0, slots);
       fillSlots();
-      yield result;
+      yield group;
     }
   } finally { controller.abort(); }
 }
@@ -213,12 +229,58 @@ function writeImportSession(progress: ImportProgress, itemIds: string[], active 
 }
 function openImportDraftDb() { return new Promise<IDBDatabase>((resolve, reject) => { if (typeof window === "undefined" || !window.indexedDB) { reject(new Error("IndexedDB unavailable")); return; } const request = window.indexedDB.open(importDraftDbName, 1); request.onupgradeneeded = () => { if (!request.result.objectStoreNames.contains(importDraftStoreName)) request.result.createObjectStore(importDraftStoreName, { keyPath: "id" }); }; request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error || new Error("IndexedDB open failed")); }); }
 async function loadImportDraft() { const db = await openImportDraftDb(); return new Promise<StoredImportItem[]>((resolve, reject) => { const request = db.transaction(importDraftStoreName, "readonly").objectStore(importDraftStoreName).getAll(); request.onsuccess = () => { db.close(); resolve(request.result as StoredImportItem[]); }; request.onerror = () => { db.close(); reject(request.error || new Error("IndexedDB read failed")); }; }); }
-async function saveImportDraft(items: ImportItem[]) { const db = await openImportDraftDb(); return new Promise<void>((resolve, reject) => { const transaction = db.transaction(importDraftStoreName, "readwrite"); const store = transaction.objectStore(importDraftStoreName); store.clear(); items.forEach((item) => store.put(item)); transaction.oncomplete = () => { db.close(); resolve(); }; transaction.onerror = () => { db.close(); reject(transaction.error || new Error("IndexedDB write failed")); }; }); }
+async function saveDraftChanges(changed: ImportItem[], removed: string[]) {
+  if (!changed.length && !removed.length) return;
+  const db = await openImportDraftDb();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(importDraftStoreName, "readwrite");
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error ?? new Error("IndexedDB write failed"));
+      const store = tx.objectStore(importDraftStoreName);
+      for (const id of removed) store.delete(id);
+      for (const item of changed) store.put(item);
+    });
+  } finally { db.close(); }
+}
+
+// Compare against the last committed state. While IndexedDB is writing, only
+// the latest pending snapshot is needed for recovery.
+function createDraftWriter() {
+  let committed = new Map<string, ImportItem | undefined>();
+  let pending: ImportItem[] | undefined;
+  let writing = false;
+  return {
+    restore(stored: StoredImportItem[], restored: ImportItem[]) {
+      for (const item of stored) committed.set(item.id, undefined);
+      for (const item of restored) committed.set(item.id, item);
+    },
+    async save(items: ImportItem[]) {
+      pending = items;
+      if (writing) return;
+      writing = true;
+      try {
+        while (pending) {
+          const snapshot = pending;
+          pending = undefined;
+          const next = new Map(snapshot.map((item) => [item.id, item]));
+          const changed = snapshot.filter((item) => committed.get(item.id) !== item);
+          const removed = Array.from(committed.keys()).filter((id) => !next.has(id));
+          try {
+            await saveDraftChanges(changed, removed);
+            committed = next;
+          } catch { /* Retry the delta on the next snapshot. */ }
+        }
+      } finally { writing = false; }
+    },
+  };
+}
 
 export function PhotoImportDashboard() {
   const client = useClient({ apiVersion: clientApiVersion }); const inputRef = useRef<HTMLInputElement>(null); const itemsRef = useRef<ImportItem[]>([]); const importPhotosRef = useRef<((resume?: StoredImportSession) => Promise<void>) | null>(null); const draftHydratedRef = useRef(false); const sessionResumedRef = useRef(false);
   const [places, setPlaces] = useState<Place[]>([]); const [albums, setAlbums] = useState<ImportAlbum[]>([]); const [placeTitle, setPlaceTitle] = useState(""); const [albumId, setAlbumId] = useState(""); const [spot, setSpot] = useState(""); const [generateStory, setGenerateStory] = useState(false); const [storyPrompt, setStoryPrompt] = useState(""); const [items, setItems] = useState<ImportItem[]>([]);
   const { replaceCurrent } = usePaneRouter();
+  const [draftWriter] = useState(createDraftWriter);
   const [draftReady, setDraftReady] = useState(false);
   const folderInput = useRef<HTMLInputElement>(null);
   const reading = useRef(false);
@@ -235,9 +297,9 @@ export function PhotoImportDashboard() {
     .finally(() => { if (active) setIsLoadingAlbums(false); }); return () => { active = false; }; }, [client]);
   useEffect(() => { let active = true; const storedSession = readImportSession(); if (storedSession?.active && storedSession.phase !== "complete") { setImportProgress(storedSession); if (storedSession.placeTitle) setPlaceTitle(storedSession.placeTitle); if (storedSession.albumId) setAlbumId(storedSession.albumId); if (storedSession.spot) setSpot(storedSession.spot); if (storedSession.generateStory) setGenerateStory(true); if (storedSession.storyPrompt) setStoryPrompt(storedSession.storyPrompt); } void loadImportDraft().then((storedItems) => { if (!active || !storedItems.length) return; const trackedIds = new Set(storedSession?.active ? storedSession.itemIds : []);
       const restoredItems = storedItems.filter((item) => item.file instanceof File &&
-        (trackedIds.has(item.id) || (!item.documentId && ["pending", "uploading", "error"].includes(item.status)))).map((item) => ({ ...item, status: item.status === "uploading" ? "pending" as const : item.status, previewUrl: URL.createObjectURL(item.file) })); if (restoredItems.length) setItems((current) => current.length ? current : restoredItems); }).catch(() => undefined).finally(() => { if (active) { draftHydratedRef.current = true; setDraftReady(true); } }); return () => { active = false; }; }, []);
+        (trackedIds.has(item.id) || (!item.documentId && ["pending", "uploading", "error"].includes(item.status)))).map((item) => ({ ...item, status: item.status === "uploading" ? "pending" as const : item.status, previewUrl: URL.createObjectURL(item.file) })); draftWriter.restore(storedItems, restoredItems); if (restoredItems.length) setItems((current) => current.length ? current : restoredItems); }).catch(() => undefined).finally(() => { if (active) { draftHydratedRef.current = true; setDraftReady(true); } }); return () => { active = false; }; }, [draftWriter]);
   useEffect(() => { itemsRef.current = items; }, [items]); useEffect(() => () => { itemsRef.current.forEach((item) => URL.revokeObjectURL(item.previewUrl)); }, []);
-  useEffect(() => { if (draftHydratedRef.current) void saveImportDraft(items).catch(() => undefined); }, [items]);
+  useEffect(() => { if (draftReady) void draftWriter.save(items); }, [draftReady, draftWriter, items]);
   useEffect(() => { if (!importProgress || !draftHydratedRef.current) return; const session = readImportSession(); writeImportSession(importProgress, session?.itemIds?.length ? session.itemIds : items.map((item) => item.id), importProgress.phase !== "complete", { placeTitle: placeTitle.trim(), spot: spot.trim(), albumId, generateStory, storyPrompt: storyPrompt.trim() }); }, [albumId, generateStory, importProgress, items, placeTitle, spot, storyPrompt]);
 
   const queuedItems = items.filter((item) => !item.documentId && ["pending", "uploading", "error"].includes(item.status));
@@ -304,7 +366,7 @@ export function PhotoImportDashboard() {
         const batch = await Promise.all(images.slice(offset, offset + 4).map(async (file, index) => {
           const title = basename(file.name).trim() || `照片 ${offset + index + 1}`;
           const [exif, dimensions] = await Promise.all([readExif(file), readImageDimensions(file)]);
-          const id = plan ? crypto.randomUUID() : `${file.name}-${file.lastModified}-${Math.random().toString(36).slice(2)}`;
+          const id = newImportId();
           return { id, file, title, slug: makeSlug(title), folder: plan,
             previewUrl: URL.createObjectURL(file), exif, dimensions, status: "pending" as const };
         }));
@@ -398,33 +460,61 @@ export function PhotoImportDashboard() {
         updateTransfer(position, { percent: 100, stage: "ready" });
         return { index, status: "uploaded", asset };
       });
-      for await (const result of queue) {
-        const item = importCandidates[result.index];
-        const position = initialProgress.processed + result.index + 1;
-        let creatingRecord = false;
+      const finish = (index: number, outcome: "imported" | "skipped" | "error", id?: string, error?: string) => {
+        const itemId = importCandidates[index].id;
+        if (outcome === "imported") importedCount++;
+        if (outcome === "skipped") skippedCount++;
+        if (outcome === "error") failedCount++;
+        setItems((current) => current.map((item) => item.id === itemId ? { ...item, status: outcome, documentId: id, error } : item));
+        const field = outcome === "error" ? "failed" : outcome;
+        setImportProgress((current) => current ? { ...current, processed: current.processed + 1, [field]: current[field] + 1 } : current);
+        setTransfers((current) => current.filter((row) => row.index !== initialProgress.processed + index + 1));
+      };
+      const bindCreatedAlbum = (count: number) => {
+        if (!albumToCreate || !plan || !count) return;
+        const album = { ...albumToCreate, count };
+        setAlbums((current) => [...current.filter((row) => row._id !== album._id), album]);
+        changeFolder({ ...plan, mode: "merge", albumId: destinationId, title: destinationTitle });
+        albumToCreate = undefined;
+      };
+      const saveRecords = async (records: ReadyRecord[]): Promise<void> => {
         try {
-          if (result.status === "skipped") {
-            skippedCount++;
-            setItems((current) => current.map((candidate) => candidate.id === item.id ? { ...candidate, status: "skipped" } : candidate));
-            setImportProgress((current) => current ? { ...current, processed: current.processed + 1, skipped: current.skipped + 1 } : current);
-            continue;
+          const results = await writeReadyRecords(client, records, !!plan, albumToCreate);
+          bindCreatedAlbum(results.filter((row) => row.status === "saved").length);
+          for (const row of results) {
+            if (row.status === "saved" && plan) albumAssets.add(row.asset);
+            finish(row.index, row.status === "saved" ? "imported" : "skipped", row.status === "saved" ? row.id : undefined);
           }
-          if (result.status === "error") throw result.error;
+        } catch (reason) {
+          // Isolate a rejected record. The same document IDs are used on every attempt.
+          if (records.length > 1) {
+            for (const record of records) await saveRecords([record]);
+            return;
+          }
+          const record = records[0];
+          const stored = await client.getDocument<{ image?: { asset?: { _ref?: string } }; album?: { _ref?: string } }>(record.photo._id).catch(() => undefined);
+          if (stored && (stored.album?._ref ?? "") === destinationId && stored.image?.asset?._ref === record.photo.image.asset._ref) {
+            bindCreatedAlbum(1);
+            if (plan) albumAssets.add(record.photo.image.asset._ref);
+            finish(record.index, "imported", record.photo._id);
+            return;
+          }
+          if (albumToCreate && plan) {
+            const fresh = await loadAlbums(client);
+            setAlbums(fresh);
+            if (folderIssue(plan, fresh)) throw new Error("同名相册刚刚被创建，请选择相册后再继续导入。");
+          }
+          finish(record.index, "error", undefined, "建立照片记录失败。" + formatImportError(reason));
+        }
+      };
+      for await (const group of queue) {
+        const records: ReadyRecord[] = [];
+        for (const result of group) {
+          if (result.status === "skipped") { finish(result.index, "skipped"); continue; }
+          if (result.status === "error") { finish(result.index, "error", undefined, "上传图片失败。" + formatImportError(result.error)); continue; }
+          const item = importCandidates[result.index];
+          updateTransfer(initialProgress.processed + result.index + 1, { stage: "save" });
           const uploadResult = result.asset;
-          creatingRecord = true;
-          updateTransfer(position, { stage: "save" });
-          // Recheck the destination at write time in case another import ran during upload.
-          const check = await client.fetch<{ slugUsed: boolean; duplicate: boolean }>(`{
-            "slugUsed": defined(*[_type == "photo" && slug.current == $slug][0]._id),
-            "duplicate": $checkAlbum && defined(*[_type == "photo" && album._ref == $album && image.asset._ref == $asset][0]._id)
-          }`, { slug: item.slug, checkAlbum: !!plan && !albumToCreate, album: destinationId, asset: uploadResult._id }, { perspective: "published" });
-          if (check.duplicate) {
-            skippedCount++;
-            setItems((current) => current.map((candidate) => candidate.id === item.id ? { ...candidate, status: "skipped" } : candidate));
-            setImportProgress((current) => current ? { ...current, processed: current.processed + 1, skipped: current.skipped + 1 } : current);
-            continue;
-          }
-          const slug = check.slugUsed ? `${item.slug}-${item.folder ? item.id : hashString(`${item.file.name}-${item.file.lastModified}`)}` : item.slug;
           const dimensions = uploadResult.metadata?.dimensions;
           const location = normalizeLocation(item.manualLocation) ?? item.exif.location;
           const manualCoordinates = normalizeLocation(item.manualLocation)?.split(",").map(Number);
@@ -433,35 +523,36 @@ export function PhotoImportDashboard() {
             : item.exif.latitude != null && item.exif.longitude != null
               ? { latitude: item.exif.latitude, longitude: item.exif.longitude, source: "exif", visibility: "exact" }
               : undefined;
-          const photo = { ...(plan ? { _id: item.id } : {}), _type: "photo", title: item.exif.description || item.title, slug: { _type: "slug", current: slug }, image: { _type: "image", asset: { _type: "reference", _ref: uploadResult._id } }, altText: item.exif.description || item.title, ...(destinationId ? { album: { _type: "reference", _ref: destinationId } } : {}), ...(placeId ? { place: { _type: "reference", _ref: placeId } } : {}), ...(spot.trim() ? { spot: spot.trim() } : {}), aiClassification: { status: "queued", generateStory, prompt: storyPrompt.trim() }, sortOrder: importIndex.lastSortOrder + result.index + 1, isHidden: false, isHero: false, isFeatured: false, sourceFilename: item.file.name, ...(item.exif.date ? { date: item.exif.date } : {}), ...(location ? { location } : {}), ...(geo ? { geo } : {}), ...(item.exif.camera ? { camera: item.exif.camera } : {}), ...(item.exif.lens ? { lens: item.exif.lens } : {}), ...(item.exif.aperture ? { aperture: item.exif.aperture } : {}), ...(item.exif.shutter ? { shutter: item.exif.shutter } : {}), ...(item.exif.iso ? { iso: item.exif.iso } : {}), ...(item.exif.focalLength ? { focalLength: item.exif.focalLength } : {}), ...((dimensions?.width && dimensions?.height) || (item.dimensions?.width && item.dimensions?.height) ? { dimensions: { _type: "object", width: dimensions?.width || item.dimensions?.width, height: dimensions?.height || item.dimensions?.height } } : {}) };
-          let photoId: string;
-          if (albumToCreate && plan) {
-            photoId = item.id;
-            await client.transaction().create(albumToCreate).create({ ...photo, _id: photoId }).commit();
-            const createdAlbum = { ...albumToCreate, count: 1 };
-            setAlbums((current) => [...current, createdAlbum]);
-            changeFolder({ ...plan, mode: "merge", albumId: destinationId, title: destinationTitle });
-            albumToCreate = undefined;
-          } else {
-            const saved = await client.create(photo);
-            photoId = saved._id;
-          }
-
-          if (plan) albumAssets.add(uploadResult._id);
-          importedCount += 1;
-          setItems((current) => current.map((candidate) => candidate.id === item.id ? { ...candidate, status: "imported", documentId: photoId } : candidate));
-          setImportProgress((current) => current ? { ...current, processed: current.processed + 1, imported: current.imported + 1, currentPercent: 0 } : current);
-        } catch (reason) {
-          if (albumToCreate && creatingRecord) {
-            setItems((current) => current.map((candidate) => candidate.id === item.id ? { ...candidate, status: "pending" } : candidate));
-            const fresh = await loadAlbums(client);
-            setAlbums(fresh);
-            if (plan && folderIssue(plan, fresh)) {
-              throw new Error("同名相册刚刚被创建，请选择相册后再继续导入。");
-            }
-          }
-          failedCount += 1; setItems((current) => current.map((candidate) => candidate.id === item.id ? { ...candidate, status: "error", error: (creatingRecord ? "建立照片记录失败。" : "上传图片失败。") + formatImportError(reason) } : candidate)); setImportProgress((current) => current ? { ...current, processed: current.processed + 1, failed: current.failed + 1, currentPercent: 0 } : current);
-        } finally { setTransfers((current) => current.filter((row) => row.index !== position)); }
+          const width = dimensions?.width || item.dimensions?.width;
+          const height = dimensions?.height || item.dimensions?.height;
+          const photo = {
+            _id: /^[a-zA-Z0-9_-]{1,128}$/.test(item.id) ? item.id : newImportId(),
+            _type: "photo" as const,
+            title: item.exif.description || item.title,
+            slug: { _type: "slug", current: item.slug },
+            image: { _type: "image", asset: { _type: "reference", _ref: uploadResult._id } },
+            altText: item.exif.description || item.title,
+            ...(destinationId ? { album: { _type: "reference", _ref: destinationId } } : {}),
+            ...(placeId ? { place: { _type: "reference", _ref: placeId } } : {}),
+            ...(spot.trim() ? { spot: spot.trim() } : {}),
+            aiClassification: { status: "queued", generateStory, prompt: storyPrompt.trim() },
+            sortOrder: importIndex.lastSortOrder + result.index + 1,
+            isHidden: false, isHero: false, isFeatured: false,
+            sourceFilename: item.file.name,
+            ...(item.exif.date ? { date: item.exif.date } : {}),
+            ...(location ? { location } : {}),
+            ...(geo ? { geo } : {}),
+            ...(item.exif.camera ? { camera: item.exif.camera } : {}),
+            ...(item.exif.lens ? { lens: item.exif.lens } : {}),
+            ...(item.exif.aperture ? { aperture: item.exif.aperture } : {}),
+            ...(item.exif.shutter ? { shutter: item.exif.shutter } : {}),
+            ...(item.exif.iso ? { iso: item.exif.iso } : {}),
+            ...(item.exif.focalLength ? { focalLength: item.exif.focalLength } : {}),
+            ...(width && height ? { dimensions: { _type: "object", width, height } } : {}),
+          };
+          records.push({ index: result.index, photo, alternateSlug: `${item.slug}-${item.folder ? item.id : hashString(`${item.file.name}-${item.file.lastModified}`)}` });
+        }
+        if (records.length) await saveRecords(records);
       }
       if (failedCount) setError(failedCount + " 张照片导入失败，请查看照片下方的原因后重试。");
       if (importedCount || skippedCount) {
