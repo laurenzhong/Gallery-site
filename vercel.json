@@ -129,8 +129,11 @@
     { "src": "/assets/prints-v1/(.*)", "headers": { "Cache-Control": "public, max-age=31536000, immutable" }, "continue": true },
     {"src":"/journal/?","methods":["GET","HEAD"],"missing":[{"type":"query","key":"page-content-preview"},{"type":"query","key":"studio-preview"},{"type":"query","key":"page-draft"},{"type":"query","key":"preview"},{"type":"header","key":"sec-fetch-dest","value":"iframe"}],"dest":"/api/reading"},
     {"src":"/stories/([^/]+)/?","methods":["GET","HEAD"],"missing":[{"type":"query","key":"page-content-preview"},{"type":"query","key":"studio-preview"},{"type":"query","key":"page-draft"},{"type":"query","key":"preview"},{"type":"header","key":"sec-fetch-dest","value":"iframe"}],"dest":"/api/reading?slug=$1"},
+    { "src": "/privacy/?", "has": [{ "type": "query", "key": "lang", "value": "zh" }], "dest": "/privacy/zh.html" },
+    { "src": "/privacy/?", "has": [{ "type": "query", "key": "lang", "value": "en" }], "dest": "/privacy/index.html" },
+    { "src": "/privacy/?", "has": [{ "type": "header", "key": "accept-language", "value": "[zZ][hH].*" }], "headers": { "Vary": "Accept-Language" }, "dest": "/privacy/zh.html" },
+    { "src": "/privacy/?", "headers": { "Vary": "Accept-Language" }, "dest": "/privacy/index.html" },
     { "handle": "filesystem" },
-    { "src": "/privacy/?", "dest": "/privacy/index.html" },
     { "src": "/photos/([^/]+)/?", "dest": "/photo-pages/$1.html", "check": true },
     {
       "src": "/static/(.*)",

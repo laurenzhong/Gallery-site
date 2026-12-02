@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto"
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
-import { defineConfig, loadEnv, type Connect, type Plugin, type Rollup, type UserConfig } from 'vite'
+import { defineConfig, loadEnv, type Plugin, type Rollup, type UserConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+import { privacyDocuments } from './scripts/privacy-documents.ts'
 import { build as bundleScript } from 'esbuild'
 import { buildBalconyImages } from './scripts/build-balcony-images.ts'
 import { copyPrints, homePrintPreviews, preparePrints } from './scripts/build-published-prints.ts'
@@ -13,12 +14,6 @@ import { balconyHeroImage, homeHeroImage, galleryAssetBase, galleryMediaBase, sa
 import { bundledAboutPortrait } from './src/lib/aboutPortrait.ts'
 import { photoCdnBase, photoDeliveryUrl, retryCdnPhoto } from './src/lib/photoDelivery.ts'
 import { aboutContentCacheKey, cmsAboutQuery, cmsHomeEntryQuery, cmsJournalQuery, cmsCatalogQuery, cmsPublishedPagesQuery, cmsPhotosQuery, cmsSiteSettingsQuery, galleryReadQueryUrl, sanityReadQueryUrl } from './src/lib/cmsQueries.ts'
-
-// Match the public /privacy URL used by Vercel when running Vite locally.
-const privacyEntry: Connect.NextHandleFunction = (req, _res, next) => {
-  if (req.url?.split('?')[0] === '/privacy') req.url = req.url.replace('/privacy', '/privacy/index.html')
-  next()
-}
 
 function dropWoffFallback(): Plugin {
   return {
@@ -411,11 +406,7 @@ export default defineConfig(async ({ mode, command, isSsrBuild }): Promise<UserC
         await copyPrints(prints, dist)
         if (useImageCdn) await writeGalleryImageManifest(dist, prints)
       } },
-      {
-        name: 'privacy-entry',
-        configureServer(server) { server.middlewares.use(privacyEntry) },
-        configurePreviewServer(server) { server.middlewares.use(privacyEntry) },
-      },
+      privacyDocuments(),
       dropWoffFallback(),
       fontPreloadPlugin(),
       routeAssetPreloadPlugin(env.VITE_SANITY_PROJECT_ID && galleryReadQueryUrl(env.VITE_SANITY_PROJECT_ID,
