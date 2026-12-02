@@ -2,6 +2,7 @@ import { renderPage } from "./renderPage";
 import App from "./App";
 import "./styles/global.css";
 import { retryPublishedPrint } from "./lib/printFallback";
+import { referringStoryUrl } from "./lib/routes";
 
 document.addEventListener("error", retryPublishedPrint, true);
 
@@ -22,6 +23,11 @@ if (archiveDocument && location.pathname.replace(/\/$/, "") === "/archive") {
     const firstFrame = src && image ? { src, image } : undefined;
     renderPage(<App initialBalcony={{ ...balconyDocument, firstFrame, View: BalconyView }} />);
   }).catch(() => renderPage(<App />));
+} else if (location.pathname.startsWith("/photos/") && referringStoryUrl()) {
+  // Start the return view alongside the photo's normal CMS read. A subsequent
+  // import can reuse this module, including after the connection drops.
+  void import("./components/StoryDetail").catch(() => {});
+  renderPage(<App />);
 } else if (window.__readingDocument) {
   const views = location.pathname.replace(/\/$/, "") === "/journal"
     ? import("./components/Journal").then(({ Journal }) => ({ Journal }))
