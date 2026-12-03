@@ -15,7 +15,7 @@ import { adaptPageContent, photosForPlacement } from "./lib/pageContentAdapter";
 import { contentPageKey, usesPublishedPageContent } from "./lib/pageContentPages";
 import { pageDraftParameter, usePageDraftPreview } from "./lib/pageDraftPreview";
 import { usePageContentPreview } from "./lib/pageContentPreview";
-import { findPublishedStory, matchesPhotoSlug, photoPath } from "./lib/routes";
+import { findPublishedStory, matchesPhotoSlug, photoPath, referringStoryUrl } from "./lib/routes";
 import { isStudioPreview, useStudioPreview } from "./lib/studioPreview";
 
 const About = lazy(() => import("./components/About").then((module) => ({ default: module.About })));
@@ -279,6 +279,17 @@ function App({ initialArchive, initialBalcony, initialMap, readingViews }: {
     if (browserPath.startsWith("/photos/")) {
       if (window.history.state?.galleryLightbox) {
         window.history.back();
+        return;
+      }
+      // A related-photo link can be followed before React attaches its click
+      // handler. The native document navigation has a referrer but no SPA state.
+      const referrer = photoRouteSlug ? referringStoryUrl() : undefined;
+      if (referrer) {
+        if (!navigator.onLine) {
+          window.history.replaceState({}, "", referrer.href);
+          setCurrentPath(referrer.pathname.replace(/\/$/, ""));
+        } else if (window.history.length > 1) window.history.back();
+        else window.location.replace(referrer.href);
         return;
       }
       const rememberedPath = lightboxReturnPath.current;

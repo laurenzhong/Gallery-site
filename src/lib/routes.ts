@@ -24,6 +24,12 @@ export function photoPath(photo: Pick<Photo, "filename" | "slug">) {
   return `/photos/${photoSlug(photo)}`;
 }
 
+export function referringStoryUrl() {
+  if (!document.referrer) return;
+  const url = new URL(document.referrer);
+  return url.origin === window.location.origin && /^\/stories\/[^/]+\/?$/.test(url.pathname) ? url : undefined;
+}
+
 function isString(value: string | undefined): value is string {
   return typeof value === "string";
 }
