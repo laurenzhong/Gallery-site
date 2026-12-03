@@ -129,8 +129,10 @@
     { "src": "/assets/prints-v1/(.*)", "headers": { "Cache-Control": "public, max-age=31536000, immutable" }, "continue": true },
     {"src":"/journal/?","methods":["GET","HEAD"],"missing":[{"type":"query","key":"page-content-preview"},{"type":"query","key":"studio-preview"},{"type":"query","key":"page-draft"},{"type":"query","key":"preview"},{"type":"header","key":"sec-fetch-dest","value":"iframe"}],"dest":"/api/reading"},
     {"src":"/stories/([^/]+)/?","methods":["GET","HEAD"],"missing":[{"type":"query","key":"page-content-preview"},{"type":"query","key":"studio-preview"},{"type":"query","key":"page-draft"},{"type":"query","key":"preview"},{"type":"header","key":"sec-fetch-dest","value":"iframe"}],"dest":"/api/reading?slug=$1"},
+    {"src":"/photos/([^/]+)/?","methods":["GET","HEAD"],"has":[{"type":"query","key":"view","value":"photo"}],"missing":[{"type":"query","key":"preview"},{"type":"query","key":"page-draft"},{"type":"query","key":"page-content-preview"},{"type":"query","key":"studio-preview"},{"type":"header","key":"sec-fetch-dest","value":"iframe"},{ "type":"header","key":"referer","value":"https?://[^/]+/studio/presentation(?:[/?#].*)?" }],"dest":"/api/photo-view?slug=$1"},
     { "handle": "filesystem" },
     { "src": "/privacy/?", "dest": "/privacy/index.html" },
+    { "src": "/photos/([^/]+)/?", "missing":[{"type":"query","key":"preview"},{"type":"query","key":"page-draft"},{"type":"query","key":"page-content-preview"},{"type":"query","key":"studio-preview"},{"type":"header","key":"sec-fetch-dest","value":"iframe"},{ "type":"header","key":"referer","value":"https?://[^/]+/studio/presentation(?:[/?#].*)?" }], "dest": "/photo-pages/with-viewer/$1.html", "check": true },
     { "src": "/photos/([^/]+)/?", "dest": "/photo-pages/$1.html", "check": true },
     {
       "src": "/static/(.*)",

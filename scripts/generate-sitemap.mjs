@@ -2,35 +2,13 @@ import { createClient } from "@sanity/client";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { build, transform } from "esbuild";
+import { addNativePhotoLink, filenameSlug, htmlEscape as xmlEscape, slugify } from "../server/photoPage.mjs";
 
 const projectRoot = path.resolve(import.meta.dirname, "..");
 const publicDir = path.join(projectRoot, "public");
 const built = process.argv.includes("--built");
 const outputDir = built ? path.join(projectRoot, "dist") : publicDir;
 const siteUrl = (process.env.VITE_SITE_URL || process.env.SITE_URL || "https://www.queenstown.top").replace(/\/$/, "");
-
-function slugify(value) {
-  return value
-    .trim()
-    .toLowerCase()
-    .replace(/[\s_]+/g, "-")
-    .replace(/[^\p{L}\p{N}-]+/gu, "")
-    .replace(/-+/g, "-")
-    .replace(/^-+|-+$/g, "");
-}
-
-function filenameSlug(filename) {
-  const baseName = filename.replace(/\.[^.]+$/, "");
-  return slugify(baseName) || encodeURIComponent(baseName.toLowerCase());
-}
-
-function xmlEscape(value) {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
-}
 
 async function importTsModule(filePath) {
   const source = await readFile(filePath, "utf8");
@@ -200,7 +178,8 @@ await writeFile(path.join(outputDir, "robots.txt"), robots, "utf8");
 if (built) {
   const shell = await readFile(path.join(outputDir, "index.html"), "utf8");
   const directory = path.join(outputDir, "photo-pages");
-  await mkdir(directory, { recursive: true });
+  const publicDirectory = path.join(directory, "with-viewer");
+  await mkdir(publicDirectory, { recursive: true });
   const seen = new Set();
   for (const photo of entries.photos) {
     const slug = filenameSlug(photo.filename);
@@ -217,7 +196,10 @@ if (built) {
       .replace(/(<meta\s+(?:property="og:description"|name="description")\s+content=")[^"]*/gi, (_, prefix) => prefix + description)
       .replace(/(<meta\s+property="og:image"\s+content=")[^"]*/i, (_, prefix) => prefix + xmlEscape(image.href))
       .replace("</head>", () => `<meta property="og:url" content="${url}"><link rel="canonical" href="${url}"></head>`);
-    await writeFile(path.join(directory, slug + ".html"), html);
+    await Promise.all([
+      writeFile(path.join(directory, slug + ".html"), html),
+      writeFile(path.join(publicDirectory, slug + ".html"), addNativePhotoLink(html, slug)),
+    ]);
   }
 }
 
