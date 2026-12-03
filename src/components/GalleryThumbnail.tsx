@@ -51,9 +51,9 @@ export function GalleryThumbnail({ src, srcSet, loading, style, railThumbnail = 
 
   useEffect(() => {
     if (!scheduled || paused || !ref.current || ref.current.complete && ref.current.naturalWidth) return;
-    if (typeof IntersectionObserver === "undefined") { setStarted(true); return; }
+    if ((railThumbnail && loading === "eager") || typeof IntersectionObserver === "undefined") { setStarted(true); return; }
     return watchVisiblePhoto(ref.current, setStarted, railThumbnail);
-  }, [scheduled, paused, src, srcSet, railThumbnail]);
+  }, [scheduled, paused, src, srcSet, railThumbnail, loading]);
 
   // Once admitted, keep the original img mounted through opening and closing the dialog.
   const load = paused === undefined || started;

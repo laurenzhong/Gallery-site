@@ -22,6 +22,14 @@ function mainImageSizes(photo: Photo) {
     `min(76.25vw, 620px, ${heightLimit}, ${700 * ratio}px)`;
 }
 
+function paintThumbnail(canvas: HTMLCanvasElement | null, thumbnail?: HTMLImageElement | null) {
+  if (!canvas || !thumbnail?.complete || !thumbnail.naturalWidth) return;
+  // Keep the full photographic frame of the decoded strip image. Both surfaces share one transfer.
+  canvas.width = Math.min(640, Math.ceil(canvas.clientWidth * window.devicePixelRatio));
+  canvas.height = Math.round(canvas.width * thumbnail.naturalHeight / thumbnail.naturalWidth);
+  canvas.getContext("2d")?.drawImage(thumbnail, 0, 0, canvas.width, canvas.height);
+}
+
 type LandscapeSectionProps = {
   id: string;
   title: string;
@@ -32,6 +40,7 @@ type LandscapeSectionProps = {
   showTitle?: boolean;
   filterLandscape?: boolean;
   prioritizeFirst?: boolean;
+  showSelectedThumbnail?: boolean;
 };
 
 export function LandscapeSection({
@@ -44,6 +53,7 @@ export function LandscapeSection({
   showTitle = true,
   filterLandscape = true,
   prioritizeFirst = false,
+  showSelectedThumbnail = false,
 }: LandscapeSectionProps) {
   const [activeIndex, setActiveIndex] = useState(0);
   const [previousIndex, setPreviousIndex] = useState<number | null>(null);
@@ -53,6 +63,7 @@ export function LandscapeSection({
   const [imageStatus, setImageStatus] = useState<{ src: string; ready: boolean }>();
   const mainRef = useRef<HTMLButtonElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
+  const previewRef = useRef<HTMLCanvasElement>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const ignoreNextClickRef = useRef(false);
 
@@ -63,13 +74,19 @@ export function LandscapeSection({
 
   const total = landscapePhotos.length;
   const hasMultiplePhotos = total > 1;
-  const active = landscapePhotos[Math.min(activeIndex, total - 1)];
+  const selectedIndex = Math.min(activeIndex, total - 1);
+  const active = landscapePhotos[selectedIndex];
   const activeImageSettled = Boolean(active && imageStatus?.src === active.src);
   const activeImageReady = activeImageSettled && imageStatus?.ready === true;
   const previous =
     previousIndex !== null && previousIndex !== activeIndex
       ? landscapePhotos[previousIndex]
       : undefined;
+  const showPreview = Boolean(showSelectedThumbnail && isInView && (!activeImageReady || previous));
+
+  useEffect(() => {
+    if (showPreview) paintThumbnail(previewRef.current, trackRef.current?.children[selectedIndex]?.querySelector("img"));
+  }, [selectedIndex, active?.src, showPreview]);
 
   useEffect(() => {
     const photo = mainRef.current;
@@ -259,8 +276,19 @@ export function LandscapeSection({
             onLoad={() => setImageStatus({ src: active.src, ready: true })}
             onError={() => setImageStatus({ src: active.src, ready: false })}
           />
+          {showPreview && (
+            <canvas
+              ref={previewRef}
+              key={`preview-${active.src}`}
+              className="landscape-image landscape-image--preview"
+              style={{ background: "transparent" }}
+              aria-hidden="true"
+            />
+          )}
           {activeImageSettled && !activeImageReady && !previous && (
-            <span className="landscape-image-unavailable">Image unavailable</span>
+            <span className="landscape-image-unavailable" style={showSelectedThumbnail ? { position: "relative", zIndex: 1 } : undefined}>
+              {showSelectedThumbnail ? "Full image unavailable" : "Image unavailable"}
+            </span>
           )}
           <span className="landscape-caption">{caption}</span>
         </button>
@@ -304,14 +332,16 @@ export function LandscapeSection({
               onClick={() => changeActiveIndex(() => index)}
             >
               <GalleryThumbnail
+                key={showSelectedThumbnail ? photo.src : undefined}
                 railThumbnail
                 fetchPriority="low"
                 src={sizedImageUrl(photo.src, 420, 76)}
                 srcSet={imageSrcSet(photo.src, [280, 420, 560], 76)}
                 sizes="140px"
                 alt=""
-                loading="lazy"
+                loading={showPreview && index === selectedIndex ? "eager" : "lazy"}
                 decoding="async"
+                onLoad={showPreview && index === selectedIndex ? event => paintThumbnail(previewRef.current, event.currentTarget) : undefined}
               />
             </button>
           ))}

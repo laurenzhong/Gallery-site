@@ -434,6 +434,7 @@ export function PageSections({
               photos={section.photos}
               description={section.description}
               prioritizeFirst={section === firstCarousel}
+              showSelectedThumbnail={home && section.slotKey === "city"}
               showTitle={Boolean(section.title && !(section.slotKey === "harborCarousel" && section.title === "carousel"))}
               filterLandscape={false}
               onOpen={onOpen}
@@ -655,6 +656,7 @@ export function GallerySections({ photos, homepageLayout, onOpen }: GallerySecti
       />
       <LandscapeSection
         id={groups[2].id}
+        showSelectedThumbnail
         title={groups[2].title}
         photos={groups[2].photos}
         filterLandscape={false}
