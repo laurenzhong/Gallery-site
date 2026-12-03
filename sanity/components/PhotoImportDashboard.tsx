@@ -191,13 +191,17 @@ async function* readyUploads(count: number, prepare: (index: number, signal: Abo
 
 function ImportProgressPanel({ progress, transfers }: { progress: ImportProgress; transfers: ActiveTransfer[] }) {
   const { total, processed, phase } = progress;
+  // Each photo has equal weight. Reaching 100% requires a final outcome for every photo.
+  const activePercent = transfers.reduce((sum, file) => sum + file.percent, 0);
+  const percent = total > 0 && processed === total ? 100
+    : Math.min(99, Math.floor((processed * 100 + activePercent) / (total || 1)));
   return <section aria-label="照片导入进度" style={{ border: "1px solid #bfdbfe", borderRadius: 10, padding: 16, marginBottom: 16, background: "#eff6ff" }}>
-    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
-      <strong>{phase === "complete" ? "照片导入结束" : "整批导入进度"}</strong>
+    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
+      <strong>{phase === "complete" ? "照片导入结束" : "整批导入进度"} {percent}%</strong>
       <span>已处理 {processed} / {total}</span>
     </div>
-    <progress aria-label="整批导入进度" value={processed} max={total || 1}
-      aria-valuetext={`已处理 ${processed} / ${total} 张`} style={{ width: "100%", accentColor: "#2563eb" }} />
+    <progress aria-label="整批导入进度" value={percent} max={100}
+      aria-valuetext={`${percent}%，已处理 ${processed} / ${total} 张`} style={{ width: "100%", accentColor: "#2563eb" }} />
     {phase === "preparing" && <div>正在准备导入…</div>}
     {phase === "processing" && <div>照片已入库，AI 正在后台处理。</div>}
     {transfers.map((file) => <div key={file.index}>
