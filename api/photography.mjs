@@ -77,7 +77,10 @@ export default async function handler(request, response) {
     response.setHeader("Cache-Control", "no-store");
     return response.status(200).send(shell);
   }
-  const html = shell.replace("</head>", () => `<style>${config.fonts}</style></head>`);
+  // On the first slide the browser can paint progressive scans as they arrive.
+  // Keep the old photo visible during a transition and preserve the error message.
+  const firstSlide = '#photography .landscape-main:not(:has(.landscape-image-unavailable)) > .landscape-image--active[data-ready="false"]:first-child{opacity:1;background:transparent;color:transparent}';
+  const html = shell.replace("</head>", () => `<style>${config.fonts}${firstSlide}</style></head>`);
   try {
     const result = await fetch(config.queryUrl, { signal: AbortSignal.timeout(2500) });
     if (!result.ok) throw new Error("Cover lookup unavailable");
