@@ -4,7 +4,7 @@ import type { Photo } from "../data/photos";
 import type { HomepageContentSection, HomepageLayout } from "../lib/homepageLayout";
 import { homePrintPath } from "../lib/publishedPrints";
 import { photoDeliveryUrl } from "../lib/photoDelivery";
-import { publishedAssetName, imageSrcSet, sizedImageUrl } from "../lib/imageUrl";
+import { desktopHarborPrint, publishedAssetName, imageSrcSet, sizedImageUrl } from "../lib/imageUrl";
 import { enablePinnedGalleryScroll } from "../lib/pinnedGalleryScroll";
 import { LandscapeSection } from "./LandscapeSection";
 import { GalleryThumbnail } from "./GalleryThumbnail";
@@ -202,6 +202,7 @@ function ReferencePhoto({
   loading = "lazy",
   href,
   label,
+  desktopBanner,
 }: {
   photo: Photo;
   lightboxPhotos?: Photo[];
@@ -210,6 +211,7 @@ function ReferencePhoto({
   loading?: "eager" | "lazy";
   href?: string;
   label?: string;
+  desktopBanner?: string;
 }) {
   const { width, widths, sizes } = referenceImageLayout(className);
   const previewFrame = className.startsWith("plants-reference-full") || className === "plants-reference-square";
@@ -218,6 +220,10 @@ function ReferencePhoto({
   const modernSrcSet = asset && formats?.map(r => `${photoDeliveryUrl("/" + homePrintPath(asset, r))} ${typeof r === "number" ? r : r.width}w`).join(", ");
   const image = (
       <GalleryThumbnail
+        mediaSource={desktopBanner ? {
+          media: "(min-width: 1401px) and (max-width: 1600px) and (resolution: 1dppx) and (hover: hover) and (pointer: fine)",
+          src: desktopBanner,
+        } : undefined}
         src={sizedImageUrl(photo.src, width)}
         srcSet={modernSrcSet || imageSrcSet(photo.src, widths)}
         sizes={sizes}
@@ -359,15 +365,17 @@ function isQuietRail(section: HomepageContentSection | undefined) {
   return section?.kind === "gallery" && section.presentation === "squareRail" && section.slotKey === "quiet";
 }
 
-function HomepageBanner({ section, onOpen }: {
+function HomepageBanner({ section, onOpen, home }: {
   section: Extract<HomepageContentSection, { kind: "banner" }>;
   onOpen: GallerySectionsProps["onOpen"];
+  home?: boolean;
 }) {
   if (section.slotKey === "harbor") {
     return (
       <section className="plants-reference" id={section.id} aria-label={`${section.title ?? "Harbor"} gallery`}>
         <SectionTitle title={section.title} description={section.description} />
-        <ReferencePhoto photo={section.photo} onOpen={onOpen} className="plants-reference-banner" href={section.href} label={section.linkLabel} />
+        <ReferencePhoto photo={section.photo} onOpen={onOpen} className="plants-reference-banner" href={section.href} label={section.linkLabel}
+          desktopBanner={home ? desktopHarborPrint(section.photo.src) : undefined} />
       </section>
     );
   }
@@ -422,7 +430,7 @@ export function PageSections({
 
         if (section.kind === "banner") {
           if (home && section.slotKey === "bannerOne" && isQuietRail(sections[index - 1])) return null;
-          return <HomepageBanner section={section} onOpen={onOpen} key={section.id} />;
+          return <HomepageBanner section={section} onOpen={onOpen} home={home} key={section.id} />;
         }
 
         if (section.presentation === "landscapeCarousel") {

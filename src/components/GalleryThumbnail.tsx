@@ -33,7 +33,10 @@ function watchThumbnail(image: HTMLImageElement, reveal: () => void, lookAhead: 
   };
 }
 
-export function GalleryThumbnail({ src, srcSet, loading, style, railThumbnail = false, ...props }: ImgHTMLAttributes<HTMLImageElement> & { railThumbnail?: boolean }) {
+export function GalleryThumbnail({ src, srcSet, loading, style, railThumbnail = false, mediaSource, ...props }: ImgHTMLAttributes<HTMLImageElement> & {
+  railThumbnail?: boolean;
+  mediaSource?: { media: string; src: string };
+}) {
   const paused = useContext(pauseContext);
   const lookAhead = useContext(lookAheadContext);
   const scheduled = useContext(scheduledContext);
@@ -58,6 +61,17 @@ export function GalleryThumbnail({ src, srcSet, loading, style, railThumbnail = 
   // Once admitted, keep the original img mounted through opening and closing the dialog.
   const load = paused === undefined || started;
   // Balcony already gates requests by distance. Fetch as soon as its observer admits a photo.
-  return <img {...props} ref={ref} src={load ? src : undefined} srcSet={load ? srcSet : undefined}
+  const image = <img {...props} ref={ref} src={load ? src : undefined} srcSet={load ? srcSet : undefined}
     loading={(scheduled || lookAhead) && started ? "eager" : loading} style={load ? style : { ...style, visibility: "hidden" }} />;
+  if (!mediaSource) return image;
+  return (
+    <picture style={{ display: "contents" }} onErrorCapture={event => {
+      if (ref.current?.currentSrc === new URL(mediaSource.src, document.baseURI).href) {
+        event.currentTarget.querySelector("source")?.removeAttribute("srcset");
+      }
+    }}>
+      <source media={mediaSource.media} srcSet={load ? mediaSource.src : undefined} />
+      {image}
+    </picture>
+  );
 }

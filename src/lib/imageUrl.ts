@@ -5,6 +5,13 @@ declare const __PUBLISHED_PRINTS__: Record<string, number[]>;
 const published: Record<string, number[]> = typeof __PUBLISHED_PRINTS__ === "undefined" ? {} : __PUBLISHED_PRINTS__;
 export const galleryAssetBase = "https://cdn.sanity.io/images/zj2ik922/production/";
 export const galleryMediaBase = "/gallery-media/";
+// This JPEG is rendered from the uncropped published source at quality 90.
+const harborBannerAsset = "8eb59aa01d3c2d46d70be03ff2fc2a971b82122e-6048x4032.jpg";
+const desktopHarborPath = `/${printDirectory}/${harborBannerAsset}/1632.0a0a5ac0a3b1.jpg`;
+
+export function desktopHarborPrint(src: string) {
+  return publishedAssetName(src) === harborBannerAsset ? desktopHarborPath : undefined;
+}
 
 export function galleryImageUrl(src: string) {
   return src.startsWith(galleryAssetBase) ? photoDeliveryUrl(galleryMediaBase + src.slice(galleryAssetBase.length)) : src;
@@ -71,6 +78,10 @@ export function loadedLightboxImages(src: string, loaded: string[], origin: stri
   for (const candidate of new Set(loaded)) {
     const fallback = originalPhotoUrl(candidate);
     const delivered = fallback === candidate ? candidate : origin + fallback;
+    if (delivered === origin + desktopHarborPath && desktopHarborPrint(src)) {
+      candidates.push({ src: candidate, width: 1632, quality: 90 });
+      continue;
+    }
     if (delivered.startsWith(origin + "/" + printDirectory + "/")) {
       const name = delivered.slice(delivered.lastIndexOf("/") + 1);
       const width = Number(name.split(".")[0]);
