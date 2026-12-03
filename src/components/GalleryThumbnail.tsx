@@ -66,7 +66,7 @@ export function GalleryThumbnail({ src, srcSet, loading, style, railThumbnail = 
   if (!mediaSource) return image;
   return (
     <picture style={{ display: "contents" }} onErrorCapture={event => {
-      if (ref.current?.currentSrc === new URL(mediaSource.src, document.baseURI).href) {
+      if (window.matchMedia(mediaSource.media).matches) {
         event.currentTarget.querySelector("source")?.removeAttribute("srcset");
       }
     }}>
