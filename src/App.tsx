@@ -603,7 +603,7 @@ function App({ initialArchive, initialBalcony, initialMap, readingViews }: {
                 </a>
               )}
 
-              <ScheduleVisiblePhotos value><GalleryThumbnailsPaused value={Boolean(activeLightbox)}>
+              <ScheduleVisiblePhotos value={!documentEntry?.sections}><GalleryThumbnailsPaused value={documentEntry?.sections ? undefined : Boolean(activeLightbox)}>
                 {isPhotographyGalleryLoading ? (
                   <p className="sr-only" role="status">Loading photographs…</p>
                 ) : homeSections ? (

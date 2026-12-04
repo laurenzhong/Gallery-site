@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { createContext, lazy, Suspense, useContext, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { Photo } from "../data/photos";
 import type { HomepageContentSection, HomepageLayout } from "../lib/homepageLayout";
@@ -10,6 +10,8 @@ import { LandscapeSection } from "./LandscapeSection";
 import { GalleryThumbnail } from "./GalleryThumbnail";
 
 const BalconyPhotoGroup = lazy(() => import("./BalconyView").then((module) => ({ default: module.BalconyPhotoGroup })));
+
+export const DocumentPrintFormats = createContext<NonNullable<Window["__photographyEntry"]>["formats"]>(undefined);
 
 type OpenGalleryPhoto = (photo: Photo, lightboxPhotos: Photo[]) => void;
 
@@ -214,7 +216,8 @@ function ReferencePhoto({
   const { width, widths, sizes } = referenceImageLayout(className);
   const previewFrame = className.startsWith("plants-reference-full") || className === "plants-reference-square";
   const asset = previewFrame ? publishedAssetName(photo.src) : undefined;
-  const formats = typeof window !== "undefined" && asset ? window.__photographyEntry?.formats?.[asset] : undefined;
+  const prints = useContext(DocumentPrintFormats) ?? (typeof window !== "undefined" ? window.__photographyEntry?.formats : undefined);
+  const formats = asset ? prints?.[asset] : undefined;
   const modernSrcSet = asset && formats?.map(r => `${photoDeliveryUrl("/" + homePrintPath(asset, r))} ${typeof r === "number" ? r : r.width}w`).join(", ");
   const image = (
       <GalleryThumbnail

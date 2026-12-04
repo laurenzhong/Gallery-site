@@ -12,7 +12,6 @@ function escapeHtml(text) {
 
 function withCover(html, config, entry, renderer) {
   const { printSections, homePage, ...publicEntry } = entry;
-  const gallery = homePage && renderer.photographyGallery(homePage);
   const { hero } = publicEntry;
   const mirror = config.mirror?.src === hero?.src ? config.mirror : undefined;
   const desktopMirror = mirror && config.desktopMirror?.src === hero.src ? config.desktopMirror : undefined;
@@ -26,6 +25,7 @@ function withCover(html, config, entry, renderer) {
     }
   }
   if (frames.length) html = html.replace("</body>", () => "<style>" + frames.join("") + "</style></body>");
+  const gallery = homePage && renderer.photographyGallery(homePage, formats);
   const initial = JSON.stringify({ ...publicEntry, mirror, desktopMirror, formats }).replace(/</g, "\\u003c");
   let head = `<script>window.__photographyEntry=${initial}</script>`;
   if (config.homePublication) {
