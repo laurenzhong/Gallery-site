@@ -392,7 +392,7 @@ export default defineConfig(async ({ mode, command, isSsrBuild }): Promise<UserC
   const isPublishedGalleryBuild = command === 'build' && env.VITE_SANITY_PROJECT_ID === 'zj2ik922' &&
     (env.VITE_SANITY_DATASET ?? 'production') === 'production'
   const useImageCdn = isPublishedGalleryBuild && env.VITE_BUNNY_GALLERY_CDN !== '0'
-  const useDesktopCoverCdn = isPublishedGalleryBuild && env.VITE_GALLERY_COVER_CDN === '1'
+  const useDesktopCoverCdn = useImageCdn && env.VITE_GALLERY_COVER_CDN === '1'
   const sanityProjectId = env.VITE_SANITY_PROJECT_ID || 'zj2ik922'
   const cmsProxy = env.SANITY_DEV_HTTPS_PROXY
   const prints = isPublishedGalleryBuild

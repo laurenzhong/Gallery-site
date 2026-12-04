@@ -23,9 +23,9 @@ let completed = 0;
 
 async function confirm(path, expected) {
   const response = await fetch(photoDeliveryUrl("/" + path, true), { signal: AbortSignal.timeout(25000) });
-  if (response.status !== 200 || !response.headers.has('X-Gallery-Cache')) {
+  if (response.status !== 200 || !response.headers.has('cdn-pullzone')) {
     await response.body?.cancel();
-    throw new Error(`Worker response HTTP ${response.status}`);
+    throw new Error(`Bunny response HTTP ${response.status}`);
   }
   if (sha(Buffer.from(await response.arrayBuffer())) !== expected) throw new Error('Image bytes differ');
 }
