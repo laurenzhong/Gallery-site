@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto"
+import sharp from "sharp"
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { defineConfig, loadEnv, type Connect, type Plugin, type Rollup, type UserConfig } from 'vite'
 import react from '@vitejs/plugin-react'
@@ -166,7 +167,15 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
         for (const { source, fileName } of images) this.emitFile({ type: 'asset', fileName, source })
         if (format === "webp") {
           const frame = images.findLast(i => i.width >= Math.min(640, hero.width) && i.width <= 960 && i.source.length <= 64 * 1024)
-          if (frame) coverFrame = { src: hero.src, image: frame.source.toString("base64") }
+          if (frame) {
+            // The CDN supplies the full responsive cover. Embed only a smaller
+            // first frame so it can paint while that request is in flight.
+            const width = Math.min(384, Math.floor(frame.width / 2))
+            if (width > 0) {
+              const preview = await sharp(frame.source).resize({ width }).webp({ quality: 76 }).toBuffer()
+              if (preview.length < frame.source.length) coverFrame = { src: hero.src, image: preview.toString("base64") }
+            }
+          }
         }
         return { src: hero.src, type, srcset: images.map(i => photoDeliveryUrl('/' + i.fileName, useImageCdn) + ' ' + i.width + 'w').join(', '),
           fallback: photoDeliveryUrl('/' + images.at(-1)!.fileName, useImageCdn) }
