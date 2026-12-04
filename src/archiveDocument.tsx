@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { Header } from "./components/Header";
 import YearArchiveExperiment from "./components/YearArchiveExperiment";
 import { DocumentPrintFormats, PageSections } from "./components/GallerySections";
+import { HomepagePhotoLoading } from "./components/GalleryThumbnail";
 import { adaptCatalog, type CatalogDocuments } from "./lib/galleryContent";
 import { cmsCatalogQuery, sanityReadQueryUrl } from "./lib/cmsQueries";
 import { adaptPageContent, adaptPublishedPages } from "./lib/pageContentAdapter";
@@ -18,14 +19,20 @@ export const archiveHeader = renderToStaticMarkup(
 
 export const photographyHeader = renderToStaticMarkup(<Header currentSection="home" scrollWithPage="mobile" nativeMenu />);
 
-export function photographyGallery(home: CmsPageContent, formats: NonNullable<Window["__photographyEntry"]>["formats"]) {
-  const sections = adaptPageContent(home, []).sections ?? [];
-  const markup = renderToStaticMarkup(
+export function photographySections(home: CmsPageContent) {
+  return adaptPageContent(home, []).sections ?? [];
+}
+
+export { homeSectionFrames } from "./lib/pageContentAdapter";
+
+export function photographyGallery(sections: ReturnType<typeof photographySections>, formats: NonNullable<Window["__photographyEntry"]>["formats"]) {
+  return renderToStaticMarkup(
     <DocumentPrintFormats.Provider value={formats}>
-      <PageSections sections={sections} onOpen={() => {}} home PhotoGroup={BalconyPhotoGroup} />
+      <HomepagePhotoLoading.Provider value="document">
+        <PageSections sections={sections} onOpen={() => {}} home PhotoGroup={BalconyPhotoGroup} />
+      </HomepagePhotoLoading.Provider>
     </DocumentPrintFormats.Provider>
   );
-  return { sections, markup };
 }
 
 export function archiveMarkup(documents: CatalogDocuments, year: string | null, frame: string | null) {

@@ -127,6 +127,7 @@ export async function homePrintPreviews(sections: HomePrintSection[], base: stri
         const image = sharp(join(cache, printPath(asset, inputWidth)));
         const frame = image.resize({ width: 180, withoutEnlargement: true });
         previews[asset] = (await frame.avif({ quality: 32, effort: 4 }).toBuffer()).toString("base64");
+        if (section.previewOnly) continue;
         const full = join(cache, printPath(asset, widths.at(-1)!));
         const sizes = [...new Set([240, 480, 640, 960, 1400, 1920, 2340].map(w => Math.min(w, widths.at(-1)!)))];
         formats[asset] = [];

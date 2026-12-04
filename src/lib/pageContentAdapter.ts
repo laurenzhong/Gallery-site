@@ -1,8 +1,8 @@
-import type { Photo } from "../data/photos";
-import type { CmsHomepageLayout, CmsPageContent, CmsPageSection, CmsPhoto, CmsPhotobalconyLayout, CmsPlacementSnapshot, CmsStoryPhoto } from "./cmsQueries";
-import { galleryPresentations, type HomepageContentSection } from "./homepageLayout";
-import { contentLink, isContentPageKey, type ContentPageKey } from "./pageContentPages";
-import { chaptersFromLegacyBalcony, isBalconyPresentation, type BalconyChapter, type PhotobalconyLayout, type PhotobalconyPeriod } from "./photobalconyLayout";
+import type { Photo } from "../data/photos.ts";
+import type { CmsHomepageLayout, CmsPageContent, CmsPageSection, CmsPhoto, CmsPhotobalconyLayout, CmsPlacementSnapshot, CmsStoryPhoto } from "./cmsQueries.ts";
+import { galleryPresentations, type HomepageContentSection } from "./homepageLayout.ts";
+import { contentLink, isContentPageKey, type ContentPageKey } from "./pageContentPages.ts";
+import { chaptersFromLegacyBalcony, isBalconyPresentation, type BalconyChapter, type PhotobalconyLayout, type PhotobalconyPeriod } from "./photobalconyLayout.ts";
 
 export type PageContentAdapterResult = {
   pageKey: CmsPageContent["pageKey"];
@@ -29,6 +29,16 @@ export function sectionPhotoReferences(section: CmsPageSection): (CmsStoryPhoto 
     default:
       return [];
   }
+}
+
+export function homeSectionFrames(sections: HomepageContentSection[]) {
+  return sections.flatMap(section => {
+    if (section.kind === "banner") return [section.photo.src];
+    if (section.kind === "gallery" && section.presentation === "landscapeCarousel" && section.photos.length) {
+      return [section.photos[0].src];
+    }
+    return [];
+  });
 }
 
 function photoResolver(allPhotos: Photo[], draft: boolean) {

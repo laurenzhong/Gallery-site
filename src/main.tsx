@@ -45,5 +45,6 @@ if (archiveDocument && location.pathname.replace(/\/$/, "") === "/archive") {
     status?.replaceChildren("The interactive map could not be loaded. ", retry);
   });
 } else {
+  window.__homepageStartedPhotos = window.__releaseHomepagePhotos?.();
   renderPage(<App />);
 }

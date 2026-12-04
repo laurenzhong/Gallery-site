@@ -598,6 +598,14 @@ html[data-entry-route="balcony"] #root:empty::before {
   opacity: 0;
 }
 
+#photography img:not([src]):not([srcset]) {
+  visibility: hidden;
+}
+
+#photography noscript .landscape-image--active {
+  opacity: 1;
+}
+
 .landscape-image-unavailable {
   color: #fff;
 }

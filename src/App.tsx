@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { AdvancedPhotoLightbox } from "./components/AdvancedPhotoLightbox";
-import { GalleryThumbnailsPaused, ScheduleVisiblePhotos } from "./components/GalleryThumbnail";
+import { GalleryThumbnailsPaused, HomepagePhotoLoading, ScheduleVisiblePhotos } from "./components/GalleryThumbnail";
 import { CmsSourceBadge } from "./components/CmsSourceBadge";
 import { Footer } from "./components/Footer";
 import { GallerySections, PageSections } from "./components/GallerySections";
@@ -603,7 +603,8 @@ function App({ initialArchive, initialBalcony, initialMap, readingViews }: {
                 </a>
               )}
 
-              <ScheduleVisiblePhotos value={!documentEntry?.sections}><GalleryThumbnailsPaused value={documentEntry?.sections ? undefined : Boolean(activeLightbox)}>
+              <HomepagePhotoLoading.Provider value={documentEntry?.sections ? "interactive" : undefined}>
+              <ScheduleVisiblePhotos value><GalleryThumbnailsPaused value={Boolean(activeLightbox)}>
                 {isPhotographyGalleryLoading ? (
                   <p className="sr-only" role="status">Loading photographs…</p>
                 ) : homeSections ? (
@@ -612,6 +613,7 @@ function App({ initialArchive, initialBalcony, initialMap, readingViews }: {
                   <GallerySections photos={photos} homepageLayout={homepageLayout} onOpen={openModulePhoto} />
                 )}
               </GalleryThumbnailsPaused></ScheduleVisiblePhotos>
+              </HomepagePhotoLoading.Provider>
             </>
           )}
         </Suspense>

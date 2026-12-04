@@ -4,6 +4,8 @@ declare const __ARCHIVE_CAPTURE_DATES__: Readonly<Record<string, string | undefi
 declare const __LAST_UPDATE__: string;
 
 interface Window {
+  __homepageStartedPhotos?: Set<string>;
+  __releaseHomepagePhotos?: () => Set<string>;
   __galleryHomePublication?: Promise<import("./lib/cmsQueries").HomePublication | undefined>;
   __readingDocument?: import("./lib/galleryContent").CmsGalleryDocuments;
   __balconyDocument?: { pages: import("./lib/sanity").PublishedPages; mirror?: import("./lib/imageUrl").CoverMirror; galleryMirrors?: import("./lib/imageUrl").CoverMirror[] };

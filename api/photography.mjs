@@ -10,24 +10,30 @@ function escapeHtml(text) {
   return String(text).replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
 }
 
-function withCover(html, config, entry, renderer) {
+function withCover(html, config, entry, renderer, photoScript) {
   const { printSections, homePage, ...publicEntry } = entry;
+  const sections = homePage && renderer.photographySections(homePage);
   const { hero } = publicEntry;
   const mirror = config.mirror?.src === hero?.src ? config.mirror : undefined;
   const desktopMirror = mirror && config.desktopMirror?.src === hero.src ? config.desktopMirror : undefined;
   const formats = {};
   const frames = [];
   const visible = new Set(printSections?.flatMap(section => section.assets));
+  const mainFrames = new Set(sections && renderer.homeSectionFrames(sections));
   for (const [asset, bytes] of Object.entries(config.printPreviews ?? {})) {
     if (visible.has(config.assetBase + asset)) {
       if (config.homeFormats?.[asset]?.length) formats[asset] = config.homeFormats[asset];
       frames.push(`.plants-reference-photo[data-print="${asset}"]{background:center/cover no-repeat url(data:image/avif;base64,${bytes})}`);
     }
+    if (mainFrames.has(config.assetBase + asset)) {
+      frames.push(`#photography [data-home-frame="${asset}"]{background-image:url(data:image/avif;base64,${bytes});background-position:center;background-repeat:no-repeat;background-size:cover}#photography .landscape-main[data-home-frame="${asset}"]{background-size:contain}`);
+    }
   }
   if (frames.length) html = html.replace("</body>", () => "<style>" + frames.join("") + "</style></body>");
-  const gallery = homePage && renderer.photographyGallery(homePage, formats);
   const initial = JSON.stringify({ ...publicEntry, mirror, desktopMirror, formats }).replace(/</g, "\\u003c");
   let head = `<script>window.__photographyEntry=${initial}</script>`;
+  if (sections) head += '<noscript><style>#photography img[data-home-src]{display:none}</style></noscript>';
+  if (config.imageOrigin) head = `<link rel="preconnect" href="${config.imageOrigin}">` + head;
   if (config.homePublication) {
     // This public document already identifies the cover. Start its single catalogue read
     // here instead of parsing the bootstrap and query strings for every other route.
@@ -60,13 +66,17 @@ function withCover(html, config, entry, renderer) {
       ? '<style>.hero-image[data-entry-cover]{background-image:url(data:image/webp;base64,' + config.coverFrame.image + ')}</style>' : '';
     html = html.replace('<!--photography-cover--></div>', () => `${firstScreen}</div>${coverStyle}`);
   }
-  if (gallery) {
-    const state = JSON.stringify(gallery.sections).replace(/</g, "\\u003c");
+  if (sections) {
+    const state = JSON.stringify(sections).replace(/</g, "\\u003c");
+    const markup = renderer.photographyGallery(sections, formats).replace(/<img\b[^>]*\bdata-home-src="[^"]+"[^>]*>/g, image => {
+      const native = image.replace(/\bdata-home-(srcset|src)=/g, "$1=").replace(/\sdata-home-rail=""/g, "");
+      return image + "<noscript>" + native + "</noscript>";
+    });
     if (!html.includes("<!--entry-gallery-->")) {
       html = html.replace("<!--photography-cover-->", "<main><!--entry-gallery--></main>");
     }
-    html = html.replace("<!--entry-gallery-->", () => gallery.markup)
-      .replace("</body>", () => `<script>window.__photographyEntry.sections=${state}</script></body>`);
+    html = html.replace("<!--entry-gallery-->", () => markup)
+      .replace("</body>", () => `<script>window.__photographyEntry.sections=${state};${photoScript}</script></body>`);
   }
   // The preload scanner needs the mobile viewport before choosing a cover.
   const metadata = [];
@@ -80,9 +90,10 @@ export default async function handler(request, response) {
     throw error;
   });
   template ??= Promise.all([readFile(resolve("dist-ssr/photography.html"), "utf8"), configFile(),
-    import(pathToFileURL(resolve("dist-ssr/archive.mjs")).href)])
+    import(pathToFileURL(resolve("dist-ssr/archive.mjs")).href),
+    readFile(resolve("dist-ssr/homepage-photos.js"), "utf8")])
     .catch(error => { template = undefined; throw error; });
-  const [shell, config, renderer] = await template;
+  const [shell, config, renderer, photoScript] = await template;
   response.setHeader("Content-Type", "text/html; charset=utf-8");
   if (!config) {
     response.setHeader("Cache-Control", "no-store");
@@ -96,7 +107,7 @@ export default async function handler(request, response) {
     const result = await fetch(config.queryUrl, { signal: AbortSignal.timeout(2500) });
     if (!result.ok) throw new Error("Cover lookup unavailable");
     const { result: entry } = await result.json();
-    const document = withCover(html, config, entry, renderer);
+    const document = withCover(html, config, entry, renderer, photoScript);
     recentCoverPage = entry?.hero ? { document, expires: Date.now() + 60_000 } : undefined;
     response.setHeader("Cache-Control", "public, max-age=0, must-revalidate");
     response.setHeader("Vercel-CDN-Cache-Control", "public, s-maxage=60, stale-while-revalidate=60");

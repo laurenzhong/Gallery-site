@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
 import type { Photo } from "../data/photos";
-import { imageSrcSet, sizedImageUrl } from "../lib/imageUrl";
+import { imageSrcSet, publishedAssetName, sizedImageUrl } from "../lib/imageUrl";
 import { GalleryThumbnail } from "./GalleryThumbnail";
 
 const ARROW_PATH_NEXT = "m9 18 6-6-6-6";
@@ -249,6 +249,7 @@ export function LandscapeSection({
           ref={mainRef}
           type="button"
           className={`landscape-main${active.width < active.height ? " landscape-main--portrait" : ""}`}
+          data-home-frame={publishedAssetName(active.src)}
           style={{ "--landscape-photo-ratio": active.width / active.height } as CSSProperties}
           onClick={handleOpen}
           onBlur={() => setIsPaused(false)}

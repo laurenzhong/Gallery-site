@@ -163,6 +163,7 @@ function BannerImage({
   label?: string;
 }) {
   if (!photo) return null;
+  const frame = publishedAssetName(photo.src);
 
   const image = (
       <GalleryThumbnail
@@ -175,9 +176,9 @@ function BannerImage({
       />
   );
   return href ? (
-    <a className="wide-banner" href={href} aria-label={label || photo.title}>{image}{label && <span className="page-module-link-label">{label}</span>}</a>
+    <a className="wide-banner" data-home-frame={frame} href={href} aria-label={label || photo.title}>{image}{label && <span className="page-module-link-label">{label}</span>}</a>
   ) : (
-    <button type="button" className="wide-banner" onClick={() => onOpen(photo, [photo])} aria-label={`Open ${photo.title}`}>{image}</button>
+    <button type="button" className="wide-banner" data-home-frame={frame} onClick={() => onOpen(photo, [photo])} aria-label={`Open ${photo.title}`}>{image}</button>
   );
 }
 
@@ -216,6 +217,7 @@ function ReferencePhoto({
   const { width, widths, sizes } = referenceImageLayout(className);
   const previewFrame = className.startsWith("plants-reference-full") || className === "plants-reference-square";
   const asset = previewFrame ? publishedAssetName(photo.src) : undefined;
+  const bannerFrame = className === "plants-reference-banner" ? publishedAssetName(photo.src) : undefined;
   const prints = useContext(DocumentPrintFormats) ?? (typeof window !== "undefined" ? window.__photographyEntry?.formats : undefined);
   const formats = asset ? prints?.[asset] : undefined;
   const modernSrcSet = asset && formats?.map(r => `${photoDeliveryUrl("/" + homePrintPath(asset, r))} ${typeof r === "number" ? r : r.width}w`).join(", ");
@@ -233,9 +235,9 @@ function ReferencePhoto({
   );
   const classes = `plants-reference-photo ${className}`;
   return href ? (
-    <a className={classes} href={href} aria-label={label || photo.title}>{image}{label && <span className="page-module-link-label">{label}</span>}</a>
+    <a className={classes} data-home-frame={bannerFrame} href={href} aria-label={label || photo.title}>{image}{label && <span className="page-module-link-label">{label}</span>}</a>
   ) : (
-    <button type="button" className={classes} data-print={asset} onClick={() => onOpen(photo, lightboxPhotos)} aria-label={`Open ${photo.category} ${photo.title}`}>
+    <button type="button" className={classes} data-print={asset} data-home-frame={bannerFrame} onClick={() => onOpen(photo, lightboxPhotos)} aria-label={`Open ${photo.category} ${photo.title}`}>
       {image}
     </button>
   );

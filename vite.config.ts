@@ -12,8 +12,9 @@ import archiveSnapshot from "./src/data/yearArchive.json" with { type: "json" }
 import { Agent } from 'node:https'
 import { balconyHeroImage, homeHeroImage, galleryAssetBase, galleryMediaBase, sanityRenditionUrl } from './src/lib/imageUrl.ts'
 import { bundledAboutPortrait } from './src/lib/aboutPortrait.ts'
-import { deliveryPrefixes, photoDeliveryUrl, retryCdnPhoto } from './src/lib/photoDelivery.ts'
+import { deliveryPrefixes, photoCdnBase, photoDeliveryUrl, retryCdnPhoto } from './src/lib/photoDelivery.ts'
 import { aboutContentCacheKey, cmsAboutQuery, cmsHomeEntryQuery, cmsHomeEntryModules, cmsJournalQuery, cmsCatalogQuery, cmsPublishedPagesQuery, cmsPhotosQuery, cmsSiteSettingsQuery, galleryReadQueryUrl, sanityReadQueryUrl } from './src/lib/cmsQueries.ts'
+import { adaptPageContent, homeSectionFrames } from './src/lib/pageContentAdapter.ts'
 
 // Match the public /privacy URL used by Vercel when running Vite locally.
 const privacyEntry: Connect.NextHandleFunction = (req, _res, next) => {
@@ -208,8 +209,13 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
       try {
         const response = await fetch(queryUrl, { signal: AbortSignal.timeout(8000) })
         if (!response.ok) throw new Error('Could not read the published cover')
-        const { result } = await response.json() as { result: import("./src/lib/cmsQueries.ts").HomeEntry & { printSections?: HomePrintSection[] } }
-        const home = await homePrintPreviews(result?.printSections ?? [], assetBase,
+        const { result } = await response.json() as { result: import("./src/lib/cmsQueries.ts").HomeEntry & { printSections?: HomePrintSection[], homePage?: import("./src/lib/cmsQueries.ts").CmsPageContent } }
+        const printSections = result?.printSections ?? []
+        if (result?.homePage) {
+          const sections = adaptPageContent(result.homePage, []).sections ?? []
+          printSections.push({ square: false, assets: homeSectionFrames(sections), previewOnly: true })
+        }
+        const home = await homePrintPreviews(printSections, assetBase,
           (fileName, source) => { this.emitFile({ type: 'asset', fileName, source }) })
         printPreviews = home.previews
         homeFormats = home.formats
@@ -248,7 +254,7 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
         queryUrl, homePublication: pageContentMode !== 'stable' ? { query: cmsHomePublicationQuery, url: sanityReadQueryUrl(projectId, dataset, '') } : undefined, assetBase, mediaBase: assetBase === galleryAssetBase ? publicMediaBase : assetBase, mirror, desktopMirror, coverFrame, printPreviews, homeFormats,
         fallback: suffix(homeHeroImage.fallbackWidth),
         candidates: homeHeroImage.widths.map(width => suffix(width) + ' ' + width + 'w'),
-        fonts,
+        fonts, imageOrigin: useImageCdn ? photoCdnBase : undefined,
       }) })
     },
     apply: 'build',
@@ -426,6 +432,8 @@ export default defineConfig(async ({ mode, command, isSsrBuild }): Promise<UserC
         }
         const result = await bundleScript({ entryPoints: ["src/archiveFirstRows.ts"], bundle: true, minify: true, format: "iife", write: false });
         this.emitFile({ type: "asset", fileName: "rows.js", source: result.outputFiles[0].text });
+        const homepage = await bundleScript({ entryPoints: ["src/homepageFirstPhotos.ts"], bundle: true, minify: true, format: "iife", write: false });
+        this.emitFile({ type: "asset", fileName: "homepage-photos.js", source: homepage.outputFiles[0].text });
       },
     }] : [
       react(),

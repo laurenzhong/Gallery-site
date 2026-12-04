@@ -1,9 +1,11 @@
 import { createContext, useContext, useEffect, useRef, useState, type ImgHTMLAttributes } from "react";
 
 import { watchVisiblePhoto } from "../lib/visiblePhotos";
+import { watchHomepagePhoto } from "../lib/homepagePhotos";
 
 const scheduledContext = createContext(false);
 export const ScheduleVisiblePhotos = scheduledContext.Provider;
+export const HomepagePhotoLoading = createContext<"document" | "interactive" | undefined>(undefined);
 
 const pauseContext = createContext<boolean | undefined>(undefined);
 export const GalleryThumbnailsPaused = pauseContext.Provider;
@@ -34,26 +36,43 @@ function watchThumbnail(image: HTMLImageElement, reveal: () => void, lookAhead: 
 }
 
 export function GalleryThumbnail({ src, srcSet, loading, style, railThumbnail = false, ...props }: ImgHTMLAttributes<HTMLImageElement> & { railThumbnail?: boolean }) {
+  const homepage = useContext(HomepagePhotoLoading);
   const paused = useContext(pauseContext);
   const lookAhead = useContext(lookAheadContext);
   const scheduled = useContext(scheduledContext);
   const ref = useRef<HTMLImageElement>(null);
-  const [started, setStarted] = useState(!scheduled && !paused && loading === "eager");
+  const [started, setStarted] = useState(() => homepage
+    ? homepage === "interactive" && !!src && !!window.__homepageStartedPhotos?.has(src)
+    : !scheduled && !paused && loading === "eager");
 
   useEffect(() => {
-    if (scheduled || started || paused !== false || !ref.current) return;
+    const image = ref.current;
+    if (homepage !== "interactive" || paused || !image || !src || (image.complete && image.naturalWidth)) return;
+    return watchHomepagePhoto(image, railThumbnail, setStarted);
+  }, [homepage, paused, railThumbnail, src, srcSet]);
+
+  useEffect(() => {
+    if (homepage || scheduled || started || paused !== false || !ref.current) return;
     if (loading === "eager" || typeof IntersectionObserver === "undefined") {
       setStarted(true);
       return;
     }
     return watchThumbnail(ref.current, () => setStarted(true), lookAhead);
-  }, [loading, paused, started, lookAhead, scheduled]);
+  }, [homepage, loading, paused, started, lookAhead, scheduled]);
 
   useEffect(() => {
-    if (!scheduled || paused || !ref.current || ref.current.complete && ref.current.naturalWidth) return;
+    if (homepage || !scheduled || paused || !ref.current || ref.current.complete && ref.current.naturalWidth) return;
     if ((railThumbnail && loading === "eager") || typeof IntersectionObserver === "undefined") { setStarted(true); return; }
     return watchVisiblePhoto(ref.current, setStarted, railThumbnail);
-  }, [scheduled, paused, src, srcSet, railThumbnail, loading]);
+  }, [homepage, scheduled, paused, src, srcSet, railThumbnail, loading]);
+
+  if (homepage) {
+    return <img {...props} ref={ref} style={style} src={started ? src : undefined} srcSet={started ? srcSet : undefined}
+      loading={started ? "eager" : "lazy"} fetchPriority={railThumbnail ? "low" : undefined}
+      data-home-src={homepage === "document" ? src : undefined}
+      data-home-srcset={homepage === "document" ? srcSet : undefined}
+      data-home-rail={homepage === "document" && railThumbnail ? "" : undefined} />;
+  }
 
   // Once admitted, keep the original img mounted through opening and closing the dialog.
   const load = paused === undefined || started;
