@@ -1,0 +1,32 @@
+name: Archive Sanity originals to Bunny
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: archive-sanity-originals-production
+  cancel-in-progress: false
+
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - name: Test archive integrity checks
+        run: node --test scripts/archive-sanity-originals.test.mjs
+      - name: Sync private originals
+        env:
+          SANITY_ORIGINALS_READ_TOKEN: ${{ secrets.SANITY_ORIGINALS_READ_TOKEN }}
+          BUNNY_ORIGINALS_STORAGE_KEY: ${{ secrets.BUNNY_ORIGINALS_STORAGE_KEY }}
+        run: node scripts/archive-sanity-originals.mjs

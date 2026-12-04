@@ -47,6 +47,22 @@ Builds use the main site by default. Set `VITE_GALLERY_IMAGE_CDN=1` and rebuild
 to opt in to the Worker. Clear the variable and redeploy to roll back the
 public photo URLs.
 
+### Sanity original photo archive
+
+The [archive workflow](../.github/workflows/archive-sanity-originals.yml) checks the
+production Sanity image inventory every 15 minutes and copies missing originals
+to `raw-private/` in the Bunny Storage zone `queenstown-gallery-originals`.
+Each copy is checked against the Sanity file size and SHA-1 before upload and
+again after reading it back from Bunny. The upload also supplies a SHA-256
+checksum to Bunny. The job keeps archived files when they are removed from Sanity.
+
+Set the GitHub Actions secrets `SANITY_ORIGINALS_READ_TOKEN` to a Sanity Viewer
+token and `BUNNY_ORIGINALS_STORAGE_KEY` to the read/write password for the private
+Bunny Storage zone. Use **Run workflow** on `master` to check the archive
+immediately. The run summary reports the checked, archived, already present,
+and failed counts. A later run checks the full inventory again, including files
+missed while a service was unavailable.
+
 ### Production map tiles
 
 The map uses the configured provider first and keeps the built-in OSM/Esri
