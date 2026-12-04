@@ -134,7 +134,7 @@ function routeAssetPreloadPlugin(mapCatalogUrl: string | undefined): Plugin {
   }
 }
 
-function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageContentMode: string | undefined, useImageCdn: boolean): Plugin {
+function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageContentMode: string | undefined, useImageCdn: boolean, useDesktopCoverCdn: boolean): Plugin {
   const publicMediaBase = photoDeliveryUrl(galleryMediaBase, useImageCdn)
   const aboutPortrait = bundledAboutPortrait(useImageCdn)
   return {
@@ -177,8 +177,29 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
             }
           }
         }
-        return { src: hero.src, type, srcset: images.map(i => photoDeliveryUrl('/' + i.fileName, useImageCdn) + ' ' + i.width + 'w').join(', '),
-          fallback: photoDeliveryUrl('/' + images.at(-1)!.fileName, useImageCdn) }
+        const urls = await Promise.all(images.map(async ({ fileName, source }) => {
+          const path = '/' + fileName
+          const url = photoDeliveryUrl(path, true)
+          if (useImageCdn) return url
+          if (format !== 'pjpg' || !useDesktopCoverCdn) return path
+          // A new CMS cover can be published before its matching CDN files are uploaded.
+          const signal = AbortSignal.timeout(15000)
+          for (let attempt = 0; attempt < 2 && !signal.aborted; attempt++) {
+            try {
+              const response = await fetch(url, { redirect: 'error', signal })
+              if (!response.ok || response.headers.get('content-type') !== type) {
+                await response.body?.cancel()
+                return path
+              }
+              return source.equals(Buffer.from(await response.arrayBuffer())) ? url : path
+            } catch {
+              // Retry a transient connection failure within the same time budget.
+            }
+          }
+          return path
+        }))
+        return { src: hero.src, type, srcset: images.map((image, index) => urls[index] + ' ' + image.width + 'w').join(', '),
+          fallback: urls.at(-1)! }
       }
       let mirror
       let desktopMirror
@@ -368,12 +389,13 @@ function archiveShell() {
 // https://vite.dev/config/
 export default defineConfig(async ({ mode, command, isSsrBuild }): Promise<UserConfig> => {
   const env = loadEnv(mode, process.cwd(), '')
-  const useImageCdn = command === 'build' && env.VITE_SANITY_PROJECT_ID === 'zj2ik922' &&
-    (env.VITE_SANITY_DATASET ?? 'production') === 'production' &&
-    env.VITE_GALLERY_IMAGE_CDN === '1'
+  const isPublishedGalleryBuild = command === 'build' && env.VITE_SANITY_PROJECT_ID === 'zj2ik922' &&
+    (env.VITE_SANITY_DATASET ?? 'production') === 'production'
+  const useImageCdn = isPublishedGalleryBuild && env.VITE_GALLERY_IMAGE_CDN === '1'
+  const useDesktopCoverCdn = isPublishedGalleryBuild && env.VITE_GALLERY_COVER_CDN === '1'
   const sanityProjectId = env.VITE_SANITY_PROJECT_ID || 'zj2ik922'
   const cmsProxy = env.SANITY_DEV_HTTPS_PROXY
-  const prints = command === 'build' && env.VITE_SANITY_PROJECT_ID === 'zj2ik922' && (env.VITE_SANITY_DATASET ?? 'production') === 'production'
+  const prints = isPublishedGalleryBuild
     ? await preparePrints(env.VITE_SANITY_PROJECT_ID, 'production', Boolean(isSsrBuild)) : {}
 
   return {
@@ -410,7 +432,7 @@ export default defineConfig(async ({ mode, command, isSsrBuild }): Promise<UserC
       {
         name: 'photo-cdn-fallback',
         transformIndexHtml(_html, context) {
-          if (!useImageCdn || context.path !== '/index.html') return
+          if (!(useImageCdn || useDesktopCoverCdn) || context.path !== '/index.html') return
           return [{ tag: 'script', injectTo: 'head-prepend', attrs: { id: 'photo-cdn-fallback' },
             children: `document.addEventListener('error', event => (${retryCdnPhoto.toString()})(event, ${JSON.stringify(photoCdnBase)}), true);` }]
         },
@@ -429,7 +451,7 @@ export default defineConfig(async ({ mode, command, isSsrBuild }): Promise<UserC
       fontPreloadPlugin(),
       routeAssetPreloadPlugin(env.VITE_SANITY_PROJECT_ID && galleryReadQueryUrl(env.VITE_SANITY_PROJECT_ID,
         env.VITE_SANITY_DATASET ?? 'production', cmsCatalogQuery('map', env.VITE_PAGE_CONTENT_MODE !== 'stable'))),
-      cmsPreloadPlugin(env.VITE_SANITY_PROJECT_ID, env.VITE_SANITY_DATASET ?? 'production', env.VITE_PAGE_CONTENT_MODE, useImageCdn),
+      cmsPreloadPlugin(env.VITE_SANITY_PROJECT_ID, env.VITE_SANITY_DATASET ?? 'production', env.VITE_PAGE_CONTENT_MODE, useImageCdn, useDesktopCoverCdn),
     ],
     server: {
       proxy: {

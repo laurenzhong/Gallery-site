@@ -273,6 +273,7 @@ function PlantsReferenceLayout({
         showTitle={false}
         className="plants-reference-carousel"
         filterLandscape={false}
+        deferAutoplayUntilLoad
         onOpen={onOpen}
       />
 
@@ -435,6 +436,7 @@ export function PageSections({
               description={section.description}
               prioritizeFirst={section === firstCarousel}
               showSelectedThumbnail={home && section.slotKey === "city"}
+              deferAutoplayUntilLoad={home}
               showTitle={Boolean(section.title && !(section.slotKey === "harborCarousel" && section.title === "carousel"))}
               filterLandscape={false}
               onOpen={onOpen}
@@ -645,6 +647,7 @@ export function GallerySections({ photos, homepageLayout, onOpen }: GallerySecti
         title={groups[0].title}
         photos={groups[0].photos}
         prioritizeFirst
+        deferAutoplayUntilLoad
         onOpen={onOpen}
       />
       <GalleryRail
@@ -660,6 +663,7 @@ export function GallerySections({ photos, homepageLayout, onOpen }: GallerySecti
         title={groups[2].title}
         photos={groups[2].photos}
         filterLandscape={false}
+        deferAutoplayUntilLoad
         onOpen={onOpen}
       />
       <div className="section-title-row section-title-row--compact">

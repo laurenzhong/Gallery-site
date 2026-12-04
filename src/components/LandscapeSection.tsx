@@ -41,6 +41,7 @@ type LandscapeSectionProps = {
   filterLandscape?: boolean;
   prioritizeFirst?: boolean;
   showSelectedThumbnail?: boolean;
+  deferAutoplayUntilLoad?: boolean;
 };
 
 export function LandscapeSection({
@@ -54,6 +55,7 @@ export function LandscapeSection({
   filterLandscape = true,
   prioritizeFirst = false,
   showSelectedThumbnail = false,
+  deferAutoplayUntilLoad = false,
 }: LandscapeSectionProps) {
   const [activeIndex, setActiveIndex] = useState(0);
   const [previousIndex, setPreviousIndex] = useState<number | null>(null);
@@ -103,7 +105,7 @@ export function LandscapeSection({
 
   useEffect(() => {
     if (!isInView || isPaused || !hasMultiplePhotos || !activeImageSettled) return undefined;
-    const timer = window.setTimeout(() => {
+    const advance = () => {
       if (mainRef.current?.matches(":hover, :focus-visible")) {
         setIsPaused(true);
         return;
@@ -116,9 +118,20 @@ export function LandscapeSection({
         }
         return nextIndex;
       });
-    }, AUTOPLAY_MS);
-    return () => window.clearTimeout(timer);
-  }, [activeImageReady, activeImageSettled, activeIndex, hasMultiplePhotos, isInView, isPaused, total]);
+    };
+    let timer: number | undefined;
+    const start = () => { timer = window.setTimeout(advance, AUTOPLAY_MS); };
+    // An automatic advance requests an eager image. Keep it out of the initial load.
+    if (deferAutoplayUntilLoad && document.readyState !== "complete") {
+      window.addEventListener("load", start, { once: true });
+    } else {
+      start();
+    }
+    return () => {
+      window.removeEventListener("load", start);
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, [activeImageReady, activeImageSettled, activeIndex, deferAutoplayUntilLoad, hasMultiplePhotos, isInView, isPaused, total]);
 
   useEffect(() => {
     if (previousIndex === null || !activeImageReady) return undefined;
