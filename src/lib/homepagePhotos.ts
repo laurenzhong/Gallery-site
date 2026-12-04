@@ -11,6 +11,17 @@ const queue = new Map<HTMLImageElement, Work>();
 let viewport: IntersectionObserver | undefined;
 let lookAhead: IntersectionObserver | undefined;
 let frame = 0;
+let idleTimer: number | undefined;
+let lastScroll = 0;
+let warmed = false;
+
+const IDLE_DELAY_MS = 450;
+
+function afterScroll() {
+  lastScroll = performance.now();
+  warmed = false;
+  schedule();
+}
 
 function schedule() {
   if (frame) return;
@@ -38,11 +49,23 @@ function schedule() {
       // when both regular slots are busy with photos the visitor has scrolled past.
       const reserveSlot = activePhotos.length === 2 && activePhotos.every(item => !item.visible) ? 1 : 0;
       primary.slice(0, openSlots + reserveSlot).forEach(start);
-    } else if (!active.length) {
-      // A thumbnail can wait until active photos finish. Use idle time to look one image ahead.
-      const next = waiting[0] ?? items.filter(item => !item.rail && !item.active && item.nearby)
-        .sort((a, b) => distance(a) - distance(b))[0];
-      if (next) start(next);
+    } else if (!active.length && waiting.length) {
+      // Keep the visible carousel thumbnails behind the main photographs.
+      start(waiting[0]);
+    } else if (!active.length && !warmed) {
+      const next = items.filter(item => item.nearby).sort((a, b) => distance(a) - distance(b))[0];
+      if (!next) return;
+      const remaining = IDLE_DELAY_MS - (performance.now() - lastScroll);
+      if (remaining > 0) {
+        idleTimer ??= window.setTimeout(() => {
+          idleTimer = undefined;
+          schedule();
+        }, remaining);
+      } else {
+        // Warm one nearby image after scrolling stops, at low priority.
+        warmed = true;
+        start(next);
+      }
     }
   });
 }
@@ -65,8 +88,13 @@ export function watchHomepagePhoto(image: HTMLImageElement, rail: boolean, revea
     reveal();
     return () => {};
   }
+  if (!queue.size) {
+    lastScroll = performance.now();
+    warmed = false;
+    window.addEventListener("scroll", afterScroll, { passive: true });
+  }
   viewport ??= observer("visible", "0px");
-  lookAhead ??= observer("nearby", "200px 0px");
+  lookAhead ??= observer("nearby", "650px 0px");
   const cleanup = () => {
     viewport?.unobserve(image);
     lookAhead?.unobserve(image);
@@ -77,6 +105,9 @@ export function watchHomepagePhoto(image: HTMLImageElement, rail: boolean, revea
       viewport?.disconnect();
       lookAhead?.disconnect();
       viewport = lookAhead = undefined;
+      window.removeEventListener("scroll", afterScroll);
+      window.clearTimeout(idleTimer);
+      idleTimer = undefined;
     }
     schedule();
   };
