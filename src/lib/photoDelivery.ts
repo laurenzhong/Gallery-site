@@ -8,7 +8,10 @@ export const photoCdnBase = "https://queenstown-gallery.b-cdn.net";
 const mediaBase = "https://queenstown-gallery-renditions.b-cdn.net/";
 const liveAssets = "https://queenstown-gallery-assets.b-cdn.net/";
 const files: Record<string, string[]> = mirroredFiles;
+const edition = "release-20261204";
+const editionFiles = new Set(files[edition]);
 export const deliveryPrefixes: [string, string][] = [
+  [photoCdnBase + "/" + edition + "/assets/", "/assets/"],
   [photoCdnBase + "/assets/", "/assets/"],
   [mediaBase, "/gallery-media/"],
   [liveAssets, "/assets/"],
@@ -23,6 +26,7 @@ export function photoDeliveryUrl(path: string, enabled = galleryImageCdnEnabled)
   if (path.startsWith("/gallery-media/")) return mediaBase + path.slice("/gallery-media/".length);
   if (!path.startsWith("/assets/")) return path;
   const relative = path.slice("/assets/".length);
+  if (editionFiles.has(relative)) return photoCdnBase + "/" + edition + path;
   const print = /^prints-v1\/([^/]+)\/([^/?]+)$/.exec(relative);
   const stored = print ? files[print[1]]?.includes(print[2]) : files[""].includes(relative);
   return stored ? photoCdnBase + path : liveAssets + relative;
