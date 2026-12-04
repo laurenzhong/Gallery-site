@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { photoCdnBase } from '../src/lib/photoDelivery.ts';
+import { photoDeliveryUrl } from '../src/lib/photoDelivery.ts';
 import { galleryImageManifestPath } from './gallery-image-manifest.ts';
 
 const manifestFile = process.argv[2];
@@ -22,7 +22,7 @@ let matched = 0;
 let completed = 0;
 
 async function confirm(path, expected) {
-  const response = await fetch(`${photoCdnBase}/${path}`, { signal: AbortSignal.timeout(25000) });
+  const response = await fetch(photoDeliveryUrl("/" + path, true), { signal: AbortSignal.timeout(25000) });
   if (response.status !== 200 || !response.headers.has('X-Gallery-Cache')) {
     await response.body?.cancel();
     throw new Error(`Worker response HTTP ${response.status}`);

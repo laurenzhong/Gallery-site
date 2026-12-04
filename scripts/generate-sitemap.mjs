@@ -199,6 +199,7 @@ await writeFile(path.join(outputDir, "robots.txt"), robots, "utf8");
 
 if (built) {
   const shell = await readFile(path.join(outputDir, "index.html"), "utf8");
+  const entryConfig = await readFile(path.join(outputDir, "photography-entry.json"), "utf8").then(JSON.parse).catch(() => null);
   const directory = path.join(outputDir, "photo-pages");
   await mkdir(directory, { recursive: true });
   const seen = new Set();
@@ -208,8 +209,13 @@ if (built) {
     seen.add(slug);
     const title = xmlEscape(photo.title + " | Queenstown Gallery");
     const description = xmlEscape(photo.caption || (photo.altText !== photo.filename?.split(".")[0] && photo.altText) || photo.title);
-    const image = new URL(photo.src || photo.legacyPublicPath, siteUrl);
-    if (image.hostname === "cdn.sanity.io") image.searchParams.set("w", "1200");
+    let image = new URL(photo.src || photo.legacyPublicPath, siteUrl);
+    if (image.hostname === "cdn.sanity.io") {
+      image.searchParams.set("w", "1200");
+      if (entryConfig?.mediaBase && image.href.startsWith(entryConfig.assetBase)) {
+        image = new URL(entryConfig.mediaBase + image.href.slice(entryConfig.assetBase.length), siteUrl);
+      }
+    }
     const url = xmlEscape(new URL("/photos/" + slug, siteUrl).href);
     const html = shell
       .replace(/<title>.*?<\/title>/s, () => `<title>${title}</title>`)

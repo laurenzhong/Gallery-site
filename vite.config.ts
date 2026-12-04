@@ -12,7 +12,7 @@ import archiveSnapshot from "./src/data/yearArchive.json" with { type: "json" }
 import { Agent } from 'node:https'
 import { balconyHeroImage, homeHeroImage, galleryAssetBase, galleryMediaBase, sanityRenditionUrl } from './src/lib/imageUrl.ts'
 import { bundledAboutPortrait } from './src/lib/aboutPortrait.ts'
-import { photoCdnBase, photoDeliveryUrl, retryCdnPhoto } from './src/lib/photoDelivery.ts'
+import { deliveryPrefixes, photoDeliveryUrl, retryCdnPhoto } from './src/lib/photoDelivery.ts'
 import { aboutContentCacheKey, cmsAboutQuery, cmsHomeEntryQuery, cmsJournalQuery, cmsCatalogQuery, cmsPublishedPagesQuery, cmsPhotosQuery, cmsSiteSettingsQuery, galleryReadQueryUrl, sanityReadQueryUrl } from './src/lib/cmsQueries.ts'
 
 // Match the public /privacy URL used by Vercel when running Vite locally.
@@ -391,7 +391,7 @@ export default defineConfig(async ({ mode, command, isSsrBuild }): Promise<UserC
   const env = loadEnv(mode, process.cwd(), '')
   const isPublishedGalleryBuild = command === 'build' && env.VITE_SANITY_PROJECT_ID === 'zj2ik922' &&
     (env.VITE_SANITY_DATASET ?? 'production') === 'production'
-  const useImageCdn = isPublishedGalleryBuild && env.VITE_GALLERY_IMAGE_CDN === '1'
+  const useImageCdn = isPublishedGalleryBuild && env.VITE_BUNNY_GALLERY_CDN !== '0'
   const useDesktopCoverCdn = isPublishedGalleryBuild && env.VITE_GALLERY_COVER_CDN === '1'
   const sanityProjectId = env.VITE_SANITY_PROJECT_ID || 'zj2ik922'
   const cmsProxy = env.SANITY_DEV_HTTPS_PROXY
@@ -434,7 +434,7 @@ export default defineConfig(async ({ mode, command, isSsrBuild }): Promise<UserC
         transformIndexHtml(_html, context) {
           if (!(useImageCdn || useDesktopCoverCdn) || context.path !== '/index.html') return
           return [{ tag: 'script', injectTo: 'head-prepend', attrs: { id: 'photo-cdn-fallback' },
-            children: `document.addEventListener('error', event => (${retryCdnPhoto.toString()})(event, ${JSON.stringify(photoCdnBase)}), true);` }]
+            children: `document.addEventListener('error', event => (${retryCdnPhoto.toString()})(event, ${JSON.stringify(deliveryPrefixes)}), true);` }]
         },
       },
       { name: 'published-photo-files', apply: 'build', async writeBundle(options) {
