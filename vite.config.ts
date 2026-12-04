@@ -13,7 +13,7 @@ import { Agent } from 'node:https'
 import { balconyHeroImage, homeHeroImage, galleryAssetBase, galleryMediaBase, sanityRenditionUrl } from './src/lib/imageUrl.ts'
 import { bundledAboutPortrait } from './src/lib/aboutPortrait.ts'
 import { deliveryPrefixes, photoDeliveryUrl, retryCdnPhoto } from './src/lib/photoDelivery.ts'
-import { aboutContentCacheKey, cmsAboutQuery, cmsHomeEntryQuery, cmsJournalQuery, cmsCatalogQuery, cmsPublishedPagesQuery, cmsPhotosQuery, cmsSiteSettingsQuery, galleryReadQueryUrl, sanityReadQueryUrl } from './src/lib/cmsQueries.ts'
+import { aboutContentCacheKey, cmsAboutQuery, cmsHomeEntryQuery, cmsHomeEntryModules, cmsJournalQuery, cmsCatalogQuery, cmsPublishedPagesQuery, cmsPhotosQuery, cmsSiteSettingsQuery, galleryReadQueryUrl, sanityReadQueryUrl } from './src/lib/cmsQueries.ts'
 
 // Match the public /privacy URL used by Vercel when running Vite locally.
 const privacyEntry: Connect.NextHandleFunction = (req, _res, next) => {
@@ -143,7 +143,7 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
       if (!projectId) return
       const entryQuery = cmsHomeEntryQuery(pageContentMode !== 'stable')
       const queryUrl = sanityReadQueryUrl(projectId, dataset, pageContentMode === 'stable' ? entryQuery
-        : `{...(${entryQuery}), "printSections": ${cmsHomePrintSections}}`)
+        : `{...(${entryQuery}), "printSections": ${cmsHomePrintSections}, "homePage": ${cmsHomeEntryModules}}`.replace(/\s+/g, ' '))
       const assetBase = 'https://cdn.sanity.io/images/' + projectId + '/' + dataset + '/'
       let coverFrame: { src: string; image: string } | undefined
       const mirrorCover = async (hero: { src: string; width: number } | null | undefined, spec: Pick<typeof homeHeroImage, "widths" | "quality">, format: "webp" | "pjpg" = "webp") => {

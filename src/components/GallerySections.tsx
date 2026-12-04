@@ -346,6 +346,8 @@ function FeatureCardImage({ photo, title }: { photo: Photo; title: string }) {
       srcSet={imageSrcSet(photo.src, [520, 820, 1100], 82)}
       sizes="(max-width: 640px) 100vw, 33vw"
       alt={photo.altText || `${title} ${photo.title}`}
+        width={photo.width}
+        height={photo.height}
       loading="lazy"
       fetchPriority="low"
       decoding="async"
@@ -385,10 +387,12 @@ export function PageSections({
   sections,
   onOpen,
   home = false,
+  PhotoGroup = BalconyPhotoGroup,
 }: {
   sections: HomepageContentSection[];
   onOpen: OpenGalleryPhoto;
   home?: boolean;
+  PhotoGroup?: React.ComponentType<React.ComponentProps<typeof BalconyPhotoGroup>>;
 }) {
   if (!sections.length) return null;
   const firstCarousel = home ? sections.find((section) => section.kind === "gallery" && section.presentation === "landscapeCarousel") : undefined;
@@ -469,7 +473,7 @@ export function PageSections({
             <section className="balcony-gallery page-module-balcony-gallery" id={section.id} key={section.id} aria-label={section.title ?? "Photo gallery"}>
               <SectionTitle title={section.title} description={section.description} />
               <Suspense fallback={null}>
-                <BalconyPhotoGroup title={section.title ?? "Gallery"} presentation={section.presentation} photos={section.photos} onOpen={(photo) => onOpen(photo, section.photos)} />
+                <PhotoGroup title={section.title ?? "Gallery"} presentation={section.presentation} photos={section.photos} onOpen={(photo) => onOpen(photo, section.photos)} />
               </Suspense>
             </section>
           );

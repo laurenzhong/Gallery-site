@@ -4,7 +4,9 @@ import YearArchiveExperiment from "./components/YearArchiveExperiment";
 import { PageSections } from "./components/GallerySections";
 import { adaptCatalog, type CatalogDocuments } from "./lib/galleryContent";
 import { cmsCatalogQuery, sanityReadQueryUrl } from "./lib/cmsQueries";
-import { adaptPublishedPages } from "./lib/pageContentAdapter";
+import { adaptPageContent, adaptPublishedPages } from "./lib/pageContentAdapter";
+import type { CmsPageContent } from "./lib/cmsQueries";
+import { BalconyPhotoGroup } from "./components/BalconyView";
 
 const project = import.meta.env.VITE_SANITY_PROJECT_ID;
 export const queryUrl = project && sanityReadQueryUrl(project, import.meta.env.VITE_SANITY_DATASET ?? "production",
@@ -15,6 +17,12 @@ export const archiveHeader = renderToStaticMarkup(
 );
 
 export const photographyHeader = renderToStaticMarkup(<Header currentSection="home" scrollWithPage="mobile" nativeMenu />);
+
+export function photographyGallery(home: CmsPageContent) {
+  const sections = adaptPageContent(home, []).sections ?? [];
+  const markup = renderToStaticMarkup(<PageSections sections={sections} onOpen={() => {}} home PhotoGroup={BalconyPhotoGroup} />);
+  return { sections, markup };
+}
 
 export function archiveMarkup(documents: CatalogDocuments, year: string | null, frame: string | null) {
   const catalog = adaptCatalog("archive", documents);

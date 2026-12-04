@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 
 const built = name => readFile(resolve("dist", name), "utf8");
 let template;
@@ -9,8 +10,9 @@ function escapeHtml(text) {
   return String(text).replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
 }
 
-function withCover(html, config, entry) {
-  const { printSections, ...publicEntry } = entry;
+function withCover(html, config, entry, renderer) {
+  const { printSections, homePage, ...publicEntry } = entry;
+  const gallery = homePage && renderer.photographyGallery(homePage);
   const { hero } = publicEntry;
   const mirror = config.mirror?.src === hero?.src ? config.mirror : undefined;
   const desktopMirror = mirror && config.desktopMirror?.src === hero.src ? config.desktopMirror : undefined;
@@ -53,10 +55,18 @@ function withCover(html, config, entry) {
     const photo = `<img class="hero-image" data-entry-cover ${responsive} src="${src}" width="${Number(hero.width)}" height="${Number(hero.height)}" alt="" fetchpriority="high">`;
     const desktop = desktopMirror ? `<source media="(min-width: 960px)" type="image/jpeg" srcset="${desktopMirror.srcset}" sizes="100vw">` : '';
     const picture = mirror ? `<picture>${desktop}<source type="image/webp" srcset="${mirror.srcset}" sizes="100vw">${photo}</picture>` : photo;
-    const firstScreen = `<main><section class="page-title-band"><h1>${title}</h1></section><section class="hero">${picture}</section></main>`;
+    const firstScreen = `<main><section class="page-title-band"><h1>${title}</h1></section><section class="hero">${picture}</section><!--entry-gallery--></main>`;
     const coverStyle = config.coverFrame?.src === hero.src
       ? '<style>.hero-image[data-entry-cover]{background-image:url(data:image/webp;base64,' + config.coverFrame.image + ')}</style>' : '';
     html = html.replace('<!--photography-cover--></div>', () => `${firstScreen}</div>${coverStyle}`);
+  }
+  if (gallery) {
+    const state = JSON.stringify(gallery.sections).replace(/</g, "\\u003c");
+    if (!html.includes("<!--entry-gallery-->")) {
+      html = html.replace("<!--photography-cover-->", "<main><!--entry-gallery--></main>");
+    }
+    html = html.replace("<!--entry-gallery-->", () => gallery.markup)
+      .replace("</body>", () => `<script>window.__photographyEntry.sections=${state}</script></body>`);
   }
   // The preload scanner needs the mobile viewport before choosing a cover.
   const metadata = [];
@@ -69,9 +79,10 @@ export default async function handler(request, response) {
     if (error.code === "ENOENT") return null;
     throw error;
   });
-  template ??= Promise.all([readFile(resolve("dist-ssr/photography.html"), "utf8"), configFile()])
+  template ??= Promise.all([readFile(resolve("dist-ssr/photography.html"), "utf8"), configFile(),
+    import(pathToFileURL(resolve("dist-ssr/archive.mjs")).href)])
     .catch(error => { template = undefined; throw error; });
-  const [shell, config] = await template;
+  const [shell, config, renderer] = await template;
   response.setHeader("Content-Type", "text/html; charset=utf-8");
   if (!config) {
     response.setHeader("Cache-Control", "no-store");
@@ -85,7 +96,7 @@ export default async function handler(request, response) {
     const result = await fetch(config.queryUrl, { signal: AbortSignal.timeout(2500) });
     if (!result.ok) throw new Error("Cover lookup unavailable");
     const { result: entry } = await result.json();
-    const document = withCover(html, config, entry);
+    const document = withCover(html, config, entry, renderer);
     recentCoverPage = entry?.hero ? { document, expires: Date.now() + 60_000 } : undefined;
     response.setHeader("Cache-Control", "public, max-age=0, must-revalidate");
     response.setHeader("Vercel-CDN-Cache-Control", "public, s-maxage=60, stale-while-revalidate=60");

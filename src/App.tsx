@@ -176,8 +176,9 @@ function App({ initialArchive, initialBalcony, initialMap, readingViews }: {
   const homeSubtitle = previewHome?.subtitle || content.heroSubtitle;
   const siteTitle = content.siteTitle || "Queenstown.top";
   const isPhotographyLoading = draftPageKey ? draftPage === undefined : content.isLoading || pageContentPreview.isLoading;
-  const publishedGallery = isPhotographyPage && !draftPageKey && (content.isLoading || content.error)
-    ? pageContentPreview.publishedHomeGallery
+  const documentEntry = isPhotographyPage && !draftPageKey && !studioPreview ? window.__photographyEntry : undefined;
+  const publishedGallery = isPhotographyPage && !draftPageKey && (isPhotographyLoading || content.error)
+    ? pageContentPreview.publishedHomeGallery ?? documentEntry?.sections
     : undefined;
   const isPhotographyGalleryLoading = isPhotographyLoading && !publishedGallery;
   const heroPhoto = useMemo(() => {
@@ -200,7 +201,6 @@ function App({ initialArchive, initialBalcony, initialMap, readingViews }: {
   const isPhotographyHeroLoading = !earlyPhotographyHero && (
     isPhotographyLoading || (isPhotographyPage && useSiteSettingsHero && isPublishedHeroLoading)
   );
-  const documentEntry = isPhotographyPage && !draftPageKey && !studioPreview ? window.__photographyEntry : undefined;
   const photographyHero = earlyPhotographyHero ?? (isPhotographyHeroLoading ? documentEntry?.hero : heroPhoto);
 
   const localCover = documentEntry?.mirror;

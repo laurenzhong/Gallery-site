@@ -606,6 +606,18 @@ const publishedStoryCoverIds = `array::unique(*[${cmsStoryPublicationFilter} && 
 
 export const cmsPublishedPagesQuery = `{"pages": ${publishedPageSelector} ${cmsPageContentFields(cmsPagePhotoFields, cmsPagePhotoFields + ', "lqip": image.asset->metadata.lqip')}, "storyCoverIds": ${publishedStoryCoverIds}}`;
 
+// Resolve category galleries in the published catalogue order. Project only
+// the homepage modules here, so the entry document needn't wait for other pages.
+const homeCategory = `, _type == "gallerySlot" && sourceMode == "category" => {
+  "sourceMode": "manual", "limit": coalesce(limit, 18),
+  "photos": *[${visiblePhotoFilter} && category._ref == ^.category._ref && defined(^.category._ref)
+    && length(title) > 0 && length(coalesce(sourceFilename, image.asset->originalFilename)) > 0]
+    | ${photoOrder}[0...48]{${cmsPagePhotoFields}}
+}`;
+export const cmsHomeEntryModules = `*[_id=="pageContent-home" && _type=="pageContent" && pageKey=="home"][0]{
+  "id": _id, pageKey, title, "photoModules": sections[isVisible != false][] ${cmsPageSectionFields(cmsPagePhotoFields, homeCategory)}
+}`;
+
 // The adapter displays at most 48 photos per category gallery. Resolve their
 // IDs in the same order as the full catalogue, including its visibility rules.
 const aboutReference = '"id": _id, isHidden, "categoryIsVisible": category->isVisible';

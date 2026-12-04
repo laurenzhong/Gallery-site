@@ -9,6 +9,7 @@ interface Window {
   __balconyDocument?: { pages: import("./lib/sanity").PublishedPages; mirror?: import("./lib/imageUrl").CoverMirror; galleryMirrors?: import("./lib/imageUrl").CoverMirror[] };
   __archiveDocument?: import("./lib/galleryContent").CatalogDocuments;
   __photographyEntry?: import("./lib/cmsQueries").HomeEntry & {
+    sections?: import("./lib/homepageLayout").HomepageContentSection[];
     formats?: Record<string, import("./lib/publishedPrints").HomePrint[]>;
     mirror?: { src: string; srcset: string };
     desktopMirror?: { src: string; srcset: string };
