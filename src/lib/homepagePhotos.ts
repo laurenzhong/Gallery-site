@@ -4,7 +4,7 @@ type Work = {
   visible: boolean;
   nearby: boolean;
   active: boolean;
-  reveal: (load: boolean) => void;
+  reveal: () => void;
 };
 
 const queue = new Map<HTMLImageElement, Work>();
@@ -26,22 +26,19 @@ function schedule() {
     const primary = waiting.filter(item => !item.rail);
     const active = items.filter(item => item.active);
 
-    // When a visitor scrolls past a slow transfer, let the visible photo use its slot.
-    for (const item of active) {
-      if (primary.length && !item.nearby) {
-        item.active = false;
-        item.reveal(false);
-      }
-    }
-    const mainCount = active.filter(item => item.active && !item.rail).length;
+    const activePhotos = active.filter(item => !item.rail);
     const start = (item: Work) => {
       item.active = true;
       item.image.fetchPriority = item.visible && !item.rail ? "high" : "low";
-      item.reveal(true);
+      item.reveal();
     };
     if (primary.length) {
-      primary.slice(0, Math.max(0, 2 - mainCount)).forEach(start);
-    } else if (!mainCount && !active.some(item => item.active)) {
+      const openSlots = Math.max(0, 2 - activePhotos.length);
+      // Keep transfers in progress. Reserve one extra slot for the new viewport
+      // when both regular slots are busy with photos the visitor has scrolled past.
+      const reserveSlot = activePhotos.length === 2 && activePhotos.every(item => !item.visible) ? 1 : 0;
+      primary.slice(0, openSlots + reserveSlot).forEach(start);
+    } else if (!active.length) {
       // A thumbnail can wait until active photos finish. Use idle time to look one image ahead.
       const next = waiting[0] ?? items.filter(item => !item.rail && !item.active && item.nearby)
         .sort((a, b) => distance(a) - distance(b))[0];
@@ -65,7 +62,7 @@ function observer(field: "visible" | "nearby", margin: string) {
 
 export function watchHomepagePhoto(image: HTMLImageElement, rail: boolean, reveal: Work["reveal"]) {
   if (!("IntersectionObserver" in window)) {
-    reveal(true);
+    reveal();
     return () => {};
   }
   viewport ??= observer("visible", "0px");

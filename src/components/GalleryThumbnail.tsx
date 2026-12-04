@@ -48,7 +48,7 @@ export function GalleryThumbnail({ src, srcSet, loading, style, railThumbnail = 
   useEffect(() => {
     const image = ref.current;
     if (homepage !== "interactive" || paused || !image || !src || (image.complete && image.naturalWidth)) return;
-    return watchHomepagePhoto(image, railThumbnail, setStarted);
+    return watchHomepagePhoto(image, railThumbnail, () => setStarted(true));
   }, [homepage, paused, railThumbnail, src, srcSet]);
 
   useEffect(() => {
