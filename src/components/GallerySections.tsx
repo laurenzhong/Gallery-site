@@ -225,13 +225,8 @@ function ReferencePhoto({
   const asset = previewFrame ? publishedAssetName(photo.src) : undefined;
   const bannerFrame = className === "plants-reference-banner" ? publishedAssetName(photo.src) : undefined;
   const prints = useContext(DocumentPrintFormats) ?? (typeof window !== "undefined" ? window.__photographyEntry?.formats : undefined);
-  const renditionAsset = asset ?? bannerFrame;
-  const formats = renditionAsset ? prints?.[renditionAsset] : undefined;
-  const modernSrcSet = renditionAsset && formats?.map(r => {
-    const path = "/" + homePrintPath(renditionAsset, r);
-    const url = typeof r !== "number" && r.origin ? path : photoDeliveryUrl(path);
-    return `${url} ${typeof r === "number" ? r : r.width}w`;
-  }).join(", ");
+  const formats = asset ? prints?.[asset] : undefined;
+  const modernSrcSet = asset && formats?.map(r => `${photoDeliveryUrl("/" + homePrintPath(asset, r))} ${typeof r === "number" ? r : r.width}w`).join(", ");
   const image = (
       <GalleryThumbnail
         homepageSlot={homepageSlot}

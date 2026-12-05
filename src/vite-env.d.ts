@@ -18,7 +18,6 @@ interface Window {
     formats?: Record<string, import("./lib/publishedPrints").HomePrint[]>;
     mirror?: { src: string; srcset: string };
     desktopMirror?: { src: string; srcset: string };
-    desktopOptimized?: import("./lib/imageUrl").CoverMirror;
   };
   __galleryBalconyPages?: Promise<import("./lib/sanity").PublishedPages | undefined>;
   __galleryHomeEntry?: { readPages: boolean; request: Promise<import("./lib/cmsQueries").HomeEntry | undefined> };
