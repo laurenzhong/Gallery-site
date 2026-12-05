@@ -59,7 +59,7 @@ function schedule() {
       // Keep earlier transfers alive. After scrolling settles, free one slot for
       // the current view when earlier photos still occupy most of the queue.
       const reserveSlot = (activePhotos.length === 2 && visibleTransfers === 0) ||
-        (activePhotos.length === 3 && visibleTransfers < 2 && hasSettled()) ? 1 : 0;
+        (openSlots === 0 && activePhotos.length < 4 && visibleTransfers < 2 && hasSettled()) ? 1 : 0;
       primary.slice(0, openSlots + reserveSlot).forEach(start);
     } else if (!active.length && waiting.length) {
       // Keep the visible carousel thumbnails behind the main photographs.
