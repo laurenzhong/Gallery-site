@@ -11,8 +11,16 @@ for (const image of document.querySelectorAll<HTMLImageElement>("#photography im
 }
 
 window.__releaseHomepagePhotos = () => {
-  const active = new Set([...document.querySelectorAll<HTMLImageElement>("#photography img[data-home-src][src]")]
-    .map(image => image.dataset.homeSrc!));
+  const active = new Map<string, HomepagePhotoSource>();
+  for (const image of document.querySelectorAll<HTMLImageElement>("#photography img[data-home-slot][src]")) {
+    const { homeSlot, homeSrc, homeSrcset } = image.dataset;
+    if (!homeSlot || !homeSrc) continue;
+    active.set(homeSlot, {
+      src: homeSrc,
+      srcSet: homeSrcset,
+      sizes: image.getAttribute("sizes") ?? undefined,
+    });
+  }
   stop.forEach(release => release());
   return active;
 };

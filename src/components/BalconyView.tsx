@@ -32,6 +32,7 @@ type BalconyCarouselProps = {
 type PhotoButtonProps = {
   photo: Photo;
   className: string;
+  homepageSlot?: string;
   sizes?: string;
   src?: string;
   srcSet?: string;
@@ -61,7 +62,10 @@ const configuredPhotos = (layout: PhotobalconyLayout | undefined, configured: Ph
 
 const galleryImages = createContext<ReadonlyMap<string, CoverMirror> | undefined>(undefined);
 
-function BalconyThumbnail({ photo, src, srcSet, ...props }: ImgHTMLAttributes<HTMLImageElement> & { photo: Photo }) {
+function BalconyThumbnail({ photo, src, srcSet, ...props }: ImgHTMLAttributes<HTMLImageElement> & {
+  photo: Photo;
+  homepageSlot?: string;
+}) {
   const mirror = useContext(galleryImages)?.get(photo.src);
   const [failed, setFailed] = useState(false);
   const local = !failed && mirror;
@@ -72,6 +76,7 @@ function BalconyThumbnail({ photo, src, srcSet, ...props }: ImgHTMLAttributes<HT
 function PhotoButton({
   photo,
   className,
+  homepageSlot,
   sizes = "(max-width: 700px) 92vw, 32vw",
   src = sizedImageUrl(photo.src, 900),
   srcSet = imageSrcSet(photo.src, [700, 1100]),
@@ -82,6 +87,7 @@ function PhotoButton({
     <button type="button" className={className} data-balcony-photo={photo.src} onClick={(event) => onOpen(photo, event.currentTarget)} aria-label={`Open ${photo.title}`}>
       <BalconyThumbnail
         photo={photo}
+        homepageSlot={homepageSlot}
         src={src}
         srcSet={srcSet}
         sizes={sizes}
@@ -355,8 +361,9 @@ export function BalconyView({ photos, layout, photoMeta, photoStories, storyCove
   );
 }
 
-export function BalconyPhotoGroup({ photos, presentation, title, onOpen }: Pick<BalconyGallery<Photo>, "photos" | "presentation"> & {
+export function BalconyPhotoGroup({ photos, presentation, title, homepageSection, onOpen }: Pick<BalconyGallery<Photo>, "photos" | "presentation"> & {
   title: string;
+  homepageSection?: string;
   onOpen: (photo: Photo, trigger: HTMLButtonElement) => void;
 }) {
   if (photos.length === 1 && presentation === "carousel") {
@@ -381,8 +388,9 @@ export function BalconyPhotoGroup({ photos, presentation, title, onOpen }: Pick<
   if (presentation === "portraitRail") {
     return (
       <div className="balcony-portrait-row" role="group" aria-label={`${title} portrait photos`}>
-        {photos.map((photo) => (
+        {photos.map((photo, index) => (
           <PhotoButton key={photo.id} photo={photo} className="balcony-portrait-photo"
+            homepageSlot={homepageSection ? `${homepageSection}:photo:${index}` : undefined}
             srcSet={imageSrcSet(photo.src, [320, 400, 480, 640, 800, 960, 1200])}
             sizes="auto, (max-width: 640px) max(245px, 78vw), (max-width: 1000px) max(230px, calc(25vw - 9px)), max(260px, calc(25vw - 9px))" onOpen={onOpen} />
         ))}
@@ -401,6 +409,7 @@ export function BalconyPhotoGroup({ photos, presentation, title, onOpen }: Pick<
               key={photo.id}
               photo={photo}
               className={`balcony-grid-photo${wide ? " balcony-grid-photo--wide" : ""}`}
+              homepageSlot={homepageSection ? `${homepageSection}:photo:${index}` : undefined}
               src={sizedImageUrl(photo.src, wide ? 1700 : 900, 82)}
               srcSet={imageSrcSet(photo.src, wide ? [480, 800, 1100, 1440, 1700, 2200] : [400, 640, 900, 1300], 82)}
               sizes={wide ? "100vw" : featured ? "50vw" : "(max-width: 700px) 100vw, 50vw"}

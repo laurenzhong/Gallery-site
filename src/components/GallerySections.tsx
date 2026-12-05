@@ -119,7 +119,7 @@ function GalleryRail({
         ref={railRef}
         className={`gallery-rail gallery-rail--${group.variant ?? "cinema"}${scrollWithVerticalInput ? " gallery-rail--vertical-input" : ""}`}
       >
-        {group.photos.map((photo) => (
+        {group.photos.map((photo, index) => (
           <button
             type="button"
             className="rail-photo"
@@ -128,6 +128,7 @@ function GalleryRail({
             aria-label={`Open ${group.title} ${photo.title}`}
           >
             <GalleryThumbnail
+              homepageSlot={`${group.id}:rail:${index}`}
               src={sizedImageUrl(photo.src, group.variant === "square" ? 720 : 980)}
               srcSet={imageSrcSet(photo.src, group.variant === "square" ? [420, 720, 960] : [640, 980, 1320])}
               sizes={group.variant === "square" ? "(max-width: 640px) 48vw, 25vw" : "(max-width: 640px) 82vw, 34vw"}
@@ -154,11 +155,13 @@ function GalleryRail({
 function BannerImage({
   photo,
   onOpen,
+  homepageSlot,
   href,
   label,
 }: {
   photo: Photo | undefined;
   onOpen: OpenGalleryPhoto;
+  homepageSlot?: string;
   href?: string;
   label?: string;
 }) {
@@ -167,6 +170,7 @@ function BannerImage({
 
   const image = (
       <GalleryThumbnail
+        homepageSlot={homepageSlot}
         src={sizedImageUrl(photo.src, 1800, 84)}
         srcSet={imageSrcSet(photo.src, [900, 1400, 2000], 84)}
         sizes="100vw"
@@ -202,6 +206,7 @@ function ReferencePhoto({
   lightboxPhotos = [photo],
   onOpen,
   className,
+  homepageSlot,
   loading = "lazy",
   href,
   label,
@@ -210,6 +215,7 @@ function ReferencePhoto({
   lightboxPhotos?: Photo[];
   onOpen: GallerySectionsProps["onOpen"];
   className: string;
+  homepageSlot?: string;
   loading?: "eager" | "lazy";
   href?: string;
   label?: string;
@@ -223,6 +229,7 @@ function ReferencePhoto({
   const modernSrcSet = asset && formats?.map(r => `${photoDeliveryUrl("/" + homePrintPath(asset, r))} ${typeof r === "number" ? r : r.width}w`).join(", ");
   const image = (
       <GalleryThumbnail
+        homepageSlot={homepageSlot}
         src={sizedImageUrl(photo.src, width)}
         srcSet={modernSrcSet || imageSrcSet(photo.src, widths)}
         sizes={sizes}
@@ -339,7 +346,7 @@ function SectionTitle({ title, description }: { title?: string; description?: st
   );
 }
 
-function FeatureCardImage({ photo, title }: { photo: Photo; title: string }) {
+function FeatureCardImage({ photo, title, homepageSlot }: { photo: Photo; title: string; homepageSlot?: string }) {
   const [loaded, setLoaded] = useState(false);
 
   // Production uses Sanity and does not include the local source photos.
@@ -347,6 +354,7 @@ function FeatureCardImage({ photo, title }: { photo: Photo; title: string }) {
 
   return (
     <GalleryThumbnail
+      homepageSlot={homepageSlot}
       src={sizedImageUrl(photo.src, 900, 82)}
       srcSet={imageSrcSet(photo.src, [520, 820, 1100], 82)}
       sizes="(max-width: 640px) 100vw, 33vw"
@@ -375,7 +383,8 @@ function HomepageBanner({ section, onOpen }: {
     return (
       <section className="plants-reference" id={section.id} aria-label={`${section.title ?? "Harbor"} gallery`}>
         <SectionTitle title={section.title} description={section.description} />
-        <ReferencePhoto photo={section.photo} onOpen={onOpen} className="plants-reference-banner" href={section.href} label={section.linkLabel} />
+        <ReferencePhoto photo={section.photo} onOpen={onOpen} className="plants-reference-banner"
+          homepageSlot={`${section.id}:banner`} href={section.href} label={section.linkLabel} />
       </section>
     );
   }
@@ -383,7 +392,7 @@ function HomepageBanner({ section, onOpen }: {
   return (
     <section id={section.id} aria-label={section.title ?? "Banner"}>
       <SectionTitle title={section.title} description={section.description} />
-      <BannerImage photo={section.photo} onOpen={onOpen} href={section.href} label={section.linkLabel} />
+      <BannerImage photo={section.photo} onOpen={onOpen} homepageSlot={`${section.id}:banner`} href={section.href} label={section.linkLabel} />
     </section>
   );
 }
@@ -408,10 +417,10 @@ export function PageSections({
           return (
             <section id={section.id} aria-label={section.title ?? "Featured photography groups"} key={section.id}>
               <SectionTitle title={section.id === "content-home-featured" && section.title === "Featured photography groups" ? undefined : section.title} description={section.description} />
-              <div className="feature-grid" data-card-count={section.cards.length}>{section.cards.map((card) => {
+              <div className="feature-grid" data-card-count={section.cards.length}>{section.cards.map((card, cardIndex) => {
                 const cardContent = (
                   <>
-                    <FeatureCardImage key={card.photo.src} photo={card.photo} title={card.title} />
+                    <FeatureCardImage key={card.photo.src} photo={card.photo} title={card.title} homepageSlot={`${section.id}:card:${cardIndex}`} />
                     <span>{card.title}{card.href && card.linkLabel && <small>{card.linkLabel}</small>}</span>
                   </>
                 );
@@ -478,7 +487,8 @@ export function PageSections({
             <section className="balcony-gallery page-module-balcony-gallery" id={section.id} key={section.id} aria-label={section.title ?? "Photo gallery"}>
               <SectionTitle title={section.title} description={section.description} />
               <Suspense fallback={null}>
-                <PhotoGroup title={section.title ?? "Gallery"} presentation={section.presentation} photos={section.photos} onOpen={(photo) => onOpen(photo, section.photos)} />
+                <PhotoGroup title={section.title ?? "Gallery"} presentation={section.presentation}
+                  homepageSection={home ? section.id : undefined} photos={section.photos} onOpen={(photo) => onOpen(photo, section.photos)} />
               </Suspense>
             </section>
           );
@@ -489,7 +499,7 @@ export function PageSections({
             <section className="plants-reference" id={section.id} key={section.id} aria-label={`${section.title ?? "Gallery"} stack`}>
               <SectionTitle title={section.title} description={section.description} />
               <div className="plants-reference-stack">
-                {section.photos.map((photo) => {
+                {section.photos.map((photo, photoIndex) => {
                   const ratio = photo.width / photo.height;
                   const sizeClass =
                     ratio < 0.82
@@ -501,6 +511,7 @@ export function PageSections({
                     <ReferencePhoto
                       key={`${section.id}-${photo.id}`}
                       photo={photo}
+                      homepageSlot={`${section.id}:stack:${photoIndex}`}
                       lightboxPhotos={section.photos}
                       onOpen={onOpen}
                       className={`plants-reference-full ${sizeClass}`}
@@ -516,10 +527,11 @@ export function PageSections({
           <section className="plants-reference" id={section.id} key={section.id} aria-label={`${section.title ?? "Gallery"} square gallery`}>
             <SectionTitle title={section.title} description={section.description} />
             <div className="plants-reference-squares">
-              {section.photos.map((photo) => (
+              {section.photos.map((photo, photoIndex) => (
                 <ReferencePhoto
                   key={`${section.id}-${photo.id}`}
                   photo={photo}
+                  homepageSlot={`${section.id}:square:${photoIndex}`}
                   lightboxPhotos={section.photos}
                   onOpen={onOpen}
                   className="plants-reference-square"

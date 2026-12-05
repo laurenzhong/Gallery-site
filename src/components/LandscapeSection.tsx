@@ -278,6 +278,7 @@ export function LandscapeSection({
           ) : null}
           <GalleryThumbnail
             key={`${activeIndex}-${active.id}`}
+            homepageSlot={`${id}:main`}
             className={`landscape-image landscape-image--active${previous && activeImageReady ? ` landscape-image--${transitionDirection}` : ""}`}
             src={sizedImageUrl(active.src, 1800, 84)}
             srcSet={imageSrcSet(active.src, IMAGE_WIDTHS, 84)}
@@ -347,6 +348,7 @@ export function LandscapeSection({
             >
               <GalleryThumbnail
                 key={showSelectedThumbnail ? photo.src : undefined}
+                homepageSlot={`${id}:thumb:${index}`}
                 railThumbnail
                 fetchPriority="low"
                 src={sizedImageUrl(photo.src, 420, 76)}

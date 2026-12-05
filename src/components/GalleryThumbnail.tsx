@@ -35,15 +35,20 @@ function watchThumbnail(image: HTMLImageElement, reveal: () => void, lookAhead: 
   };
 }
 
-export function GalleryThumbnail({ src, srcSet, loading, style, railThumbnail = false, ...props }: ImgHTMLAttributes<HTMLImageElement> & { railThumbnail?: boolean }) {
+export function GalleryThumbnail({ src, srcSet, loading, style, homepageSlot, railThumbnail = false, ...props }: ImgHTMLAttributes<HTMLImageElement> & {
+  homepageSlot?: string;
+  railThumbnail?: boolean;
+}) {
   const homepage = useContext(HomepagePhotoLoading);
   const paused = useContext(pauseContext);
   const lookAhead = useContext(lookAheadContext);
   const scheduled = useContext(scheduledContext);
   const ref = useRef<HTMLImageElement>(null);
-  const [started, setStarted] = useState(() => homepage
-    ? homepage === "interactive" && !!src && !!window.__homepageStartedPhotos?.has(src)
-    : !scheduled && !paused && loading === "eager");
+  const [started, setStarted] = useState(() => {
+    if (!homepage) return !scheduled && !paused && loading === "eager";
+    const active = homepage === "interactive" && homepageSlot ? window.__homepageStartedPhotos?.get(homepageSlot) : undefined;
+    return Boolean(active && active.src === src && active.srcSet === srcSet && active.sizes === props.sizes);
+  });
 
   useEffect(() => {
     const image = ref.current;
@@ -69,6 +74,7 @@ export function GalleryThumbnail({ src, srcSet, loading, style, railThumbnail = 
   if (homepage) {
     return <img {...props} ref={ref} style={style} src={started ? src : undefined} srcSet={started ? srcSet : undefined}
       loading={started ? "eager" : "lazy"} fetchPriority={railThumbnail ? "low" : undefined}
+      data-home-slot={homepage === "document" ? homepageSlot : undefined}
       data-home-src={homepage === "document" ? src : undefined}
       data-home-srcset={homepage === "document" ? srcSet : undefined}
       data-home-rail={homepage === "document" && railThumbnail ? "" : undefined} />;

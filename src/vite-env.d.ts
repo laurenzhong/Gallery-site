@@ -3,9 +3,11 @@
 declare const __ARCHIVE_CAPTURE_DATES__: Readonly<Record<string, string | undefined>>;
 declare const __LAST_UPDATE__: string;
 
+type HomepagePhotoSource = { src: string; srcSet?: string; sizes?: string };
+
 interface Window {
-  __homepageStartedPhotos?: Set<string>;
-  __releaseHomepagePhotos?: () => Set<string>;
+  __homepageStartedPhotos?: ReadonlyMap<string, HomepagePhotoSource>;
+  __releaseHomepagePhotos?: () => ReadonlyMap<string, HomepagePhotoSource>;
   __galleryHomePublication?: Promise<import("./lib/cmsQueries").HomePublication | undefined>;
   __readingDocument?: import("./lib/galleryContent").CmsGalleryDocuments;
   __balconyDocument?: { pages: import("./lib/sanity").PublishedPages; mirror?: import("./lib/imageUrl").CoverMirror; galleryMirrors?: import("./lib/imageUrl").CoverMirror[] };
