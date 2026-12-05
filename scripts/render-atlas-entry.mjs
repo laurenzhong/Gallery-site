@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import * as renderer from "../dist-ssr/archive.mjs";
 import { atlasOverview } from "./atlas-cover-links.mjs";
 import { renderPhotographyEntry } from "./render-photography-entry.mjs";
+import { archiveDocumentBody, hasArchivePublication } from "../server/archive-publication.mjs";
 
 const file = "dist/atlas-entry.html";
 const shell = await readFile(file, "utf8");
@@ -77,8 +78,28 @@ if (config) {
     publicationPath = `/assets/home-publication-${revision}.json`;
     await Promise.all([writeFile("dist" + publicationPath, json), writeFile("dist/home-publication.json", json)]);
   }
-  const doc = renderPhotographyEntry(photographyShell, config, entry, renderer, photoScript, publicationPath);
+  const doc = renderPhotographyEntry(photographyShell, config, entry, renderer, photoScript, publicationPath, { deferApplication: true });
   await writeFile("dist/home-public.html", doc);
 } else {
   await writeFile("dist/home-public.html", photographyShell);
+}
+
+if (renderer.queryUrl) {
+  const source = new URL(renderer.queryUrl);
+  const query = source.searchParams.get("query");
+  if (!query) throw new Error("Published archive query is missing");
+  const [documents, shell, rows] = await Promise.all([
+    readPublished(source, query),
+    readFile("dist-ssr/entry.html", "utf8"),
+    readFile("dist-ssr/rows.js", "utf8"),
+  ]);
+  if (!hasArchivePublication(documents) || !shell.includes(emptyRoot)) {
+    throw new Error("Published archive entry is incomplete");
+  }
+  const body = archiveDocumentBody(renderer, rows, documents, null, null);
+  const html = shell.replace(emptyRoot, () => '<div id="root">' + renderer.archiveHeader + body);
+  await Promise.all([
+    writeFile("dist/archive-public.html", html),
+    writeFile("dist-ssr/archive-publication.json", JSON.stringify(documents)),
+  ]);
 }

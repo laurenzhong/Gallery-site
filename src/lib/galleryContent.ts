@@ -811,13 +811,18 @@ export function useGalleryContent({
     : loadHome ? CMS_HOME_CACHE_KEY : CMS_CONTENT_CACHE_KEY;
   const [catalogResult, setCatalogResult] = useState<{ page: CatalogPage; content: GalleryContent }>();
   const initialReading = loadJournal ? window.__readingDocument : undefined;
-  const [content, setContent] = useState<GalleryContent>(() => initialReading ? validateGalleryContent(initialReading) : ({
-    ...(!catalogPage && !useStudioDocuments && isSanityConfigured()
+  const [content, setContent] = useState<GalleryContent>(() => {
+    if (initialReading) return validateGalleryContent(initialReading);
+    const cached = (!catalogPage && !useStudioDocuments && isSanityConfigured()
       ? readCachedCmsContent(useCacheInDevelopment, cacheKey) ??
         (loadJournal || loadHome ? readCachedCmsContent(useCacheInDevelopment, CMS_CONTENT_CACHE_KEY) : undefined) ?? staticContent
-      : staticContent),
-    isLoading: isSanityConfigured(),
-  }));
+      : staticContent);
+    const photo = loadJournal && window.__photoEntry?.photo;
+    const photos = !photo ? cached.photos : cached.source === "static" ? [photo] : cached.photos.some(item => item.id === photo.id)
+      ? cached.photos.map(item => item.id === photo.id ? photo : item)
+      : [photo, ...cached.photos];
+    return { ...cached, photos, isLoading: isSanityConfigured() };
+  });
   const [publishedHero, setPublishedHero] = useState<HomeHeroResult>();
   const [journalPages, setJournalPages] = useState<CmsPageContent[] | undefined>(() => initialReading?.pageContent ?? undefined);
 

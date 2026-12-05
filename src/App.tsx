@@ -215,6 +215,7 @@ function App({ initialArchive, initialBalcony, initialMap, readingViews }: {
   }, [photoRouteSlug, photos]);
 
   const activePhoto = photos[activePhotoIndex];
+  const photoEntry = activePhoto && !draftPageKey && !studioPreview && !showPreview ? window.__photoEntry : undefined;
 
   const activeStory = useMemo(() => storyRouteSlug ? findPublishedStory(photos, photoStories, storyRouteSlug) : undefined,
     [photoStories, photos, storyRouteSlug]);
@@ -633,6 +634,7 @@ function App({ initialArchive, initialBalcony, initialMap, readingViews }: {
 
       {activeLightbox && (
         <AdvancedPhotoLightbox
+          entry={photoEntry}
           usePilotImages={!galleryImageCdnEnabled && (isPhotographyPage || Boolean(photoRouteSlug)) && !draftPageKey && !studioPreview}
           photos={activeLightbox.photos}
           index={activeLightbox.index}

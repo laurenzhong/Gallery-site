@@ -12,6 +12,7 @@ interface Window {
   __readingDocument?: import("./lib/galleryContent").CmsGalleryDocuments;
   __balconyDocument?: { pages: import("./lib/sanity").PublishedPages; mirror?: import("./lib/imageUrl").CoverMirror; galleryMirrors?: import("./lib/imageUrl").CoverMirror[] };
   __archiveDocument?: import("./lib/galleryContent").CatalogDocuments;
+  __photoEntry?: import("./photoEntry").PhotoEntry;
   __photographyEntry?: import("./lib/cmsQueries").HomeEntry & {
     sections?: import("./lib/homepageLayout").HomepageContentSection[];
     formats?: Record<string, import("./lib/publishedPrints").HomePrint[]>;
