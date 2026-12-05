@@ -1,6 +1,21 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { contentPageKey, type ContentPageKey } from "../lib/pageContentPages";
 import { siteNavLinks } from "../lib/siteNavigation";
+
+function returnToPreviousHomepage(event: MouseEvent<HTMLAnchorElement>) {
+  if (event.defaultPrevented || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  if (contentPageKey(window.location.pathname) === "home" || contentPageKey(event.currentTarget.pathname) !== "home") return;
+  const navigation = window.navigation;
+  const currentEntry = navigation?.currentEntry;
+  if (!navigation?.canGoBack || !currentEntry) return;
+  const previous = navigation.entries().find(entry => entry.index === currentEntry.index - 1);
+  if (!previous?.url) return;
+  const url = new URL(previous.url);
+  if (url.origin !== window.location.origin || url.search || url.hash || contentPageKey(url.pathname) !== "home") return;
+  event.preventDefault();
+  // A history traversal lets the browser restore the existing document and scroll position.
+  window.history.back();
+}
 
 export function Header({
   currentSection,
@@ -62,7 +77,10 @@ export function Header({
   }, []);
 
   const links = siteNavLinks.map((item) => (
-    <a key={item.label} href={item.href} aria-current={contentPageKey(item.href) === currentSection ? "page" : undefined} onClick={() => setMenuOpen(false)}>
+    <a key={item.label} href={item.href} aria-current={contentPageKey(item.href) === currentSection ? "page" : undefined} onClick={event => {
+      setMenuOpen(false);
+      returnToPreviousHomepage(event);
+    }}>
       {item.label}
     </a>
   ));
@@ -75,7 +93,7 @@ export function Header({
         aria-label="Site header"
       >
         {pageTitle ? <h1 className={pageTitleClassName}>{pageTitle}</h1> : (
-        <a className="brand-lockup" href="/" aria-label="Queenstown home">
+        <a className="brand-lockup" href="/" aria-label="Queenstown home" onClick={returnToPreviousHomepage}>
           <span className="brand-mark" aria-hidden="true">
             <svg className="brand-mark-svg" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
               <path
