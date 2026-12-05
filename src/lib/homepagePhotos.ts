@@ -23,6 +23,16 @@ function afterScroll() {
   schedule();
 }
 
+function hasSettled() {
+  const remaining = IDLE_DELAY_MS - (performance.now() - lastScroll);
+  if (remaining <= 0) return true;
+  idleTimer ??= window.setTimeout(() => {
+    idleTimer = undefined;
+    schedule();
+  }, remaining);
+  return false;
+}
+
 function schedule() {
   if (frame) return;
   frame = requestAnimationFrame(() => {
@@ -45,27 +55,21 @@ function schedule() {
     };
     if (primary.length) {
       const openSlots = Math.max(0, 2 - activePhotos.length);
-      // Keep transfers in progress. Reserve one extra slot for the new viewport
-      // when both regular slots are busy with photos the visitor has scrolled past.
-      const reserveSlot = activePhotos.length === 2 && activePhotos.every(item => !item.visible) ? 1 : 0;
+      const visibleTransfers = activePhotos.filter(item => item.visible).length;
+      // Keep earlier transfers alive. After scrolling settles, free one slot for
+      // the current view when earlier photos still occupy most of the queue.
+      const reserveSlot = (activePhotos.length === 2 && visibleTransfers === 0) ||
+        (activePhotos.length === 3 && visibleTransfers < 2 && hasSettled()) ? 1 : 0;
       primary.slice(0, openSlots + reserveSlot).forEach(start);
     } else if (!active.length && waiting.length) {
       // Keep the visible carousel thumbnails behind the main photographs.
       start(waiting[0]);
     } else if (!active.length && !warmed) {
       const next = items.filter(item => item.nearby).sort((a, b) => distance(a) - distance(b))[0];
-      if (!next) return;
-      const remaining = IDLE_DELAY_MS - (performance.now() - lastScroll);
-      if (remaining > 0) {
-        idleTimer ??= window.setTimeout(() => {
-          idleTimer = undefined;
-          schedule();
-        }, remaining);
-      } else {
-        // Warm one nearby image after scrolling stops, at low priority.
-        warmed = true;
-        start(next);
-      }
+      if (!next || !hasSettled()) return;
+      // Warm one nearby image after scrolling stops, at low priority.
+      warmed = true;
+      start(next);
     }
   });
 }
