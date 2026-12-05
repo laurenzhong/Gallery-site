@@ -32,6 +32,7 @@ const emptyRoot = '<div id="root"></div>';
 if (!homeShell.includes(emptyRoot)) throw new Error("Photography entry is missing its root");
 const photographyShell = homeShell.replace(emptyRoot, () =>
   '<div id="root">' + renderer.photographyHeader + '<!--photography-cover--></div>');
+await writeFile(homeFile, photographyShell);
 const config = await readFile("dist/photography-entry.json", "utf8").then(JSON.parse).catch(error => {
   if (error.code === "ENOENT") return;
   throw error;

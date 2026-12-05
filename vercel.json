@@ -2,6 +2,7 @@
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
   "functions": {
+    "api/home-speed-baseline.mjs": { "includeFiles": "{dist-ssr/photography.html,dist-ssr/archive.mjs,dist-ssr/homepage-photos.js,dist/photography-entry.json}" },
     "api/balcony.mjs": { "includeFiles": "{dist/index.html,dist-ssr/balcony-images.json,dist-ssr/entry.html,dist-ssr/archive.mjs}" },
     "api/reading.mjs": { "includeFiles": "{dist/index.html,dist/assets/prints-v1/*/160.webp,dist-ssr/entry.html,dist-ssr/archive.mjs}" },
     "api/archive.mjs": { "includeFiles": "dist-ssr/{entry.html,archive.mjs,rows.js}" }
@@ -89,6 +90,12 @@
         }
       ],
       "dest": "/api/archive"
+    },
+    {
+      "src": "/(?:photography/?)?",
+      "methods": ["GET", "HEAD"],
+      "has": [{ "type": "query", "key": "home-speed", "value": "previous" }],
+      "dest": "/api/home-speed-baseline"
     },
     {
       "src": "/(?:photography/?)?",
