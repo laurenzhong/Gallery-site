@@ -1,6 +1,7 @@
 type Work = {
   image: HTMLImageElement;
   rail: boolean;
+  strip: Element | null;
   visible: boolean;
   nearby: boolean;
   active: boolean;
@@ -33,6 +34,47 @@ function hasSettled() {
   return false;
 }
 
+function orderVisiblePhotos(items: Work[], center: number) {
+  const waiting = items.filter(item => item.visible && !item.active).map(item => {
+    const rect = item.image.getBoundingClientRect();
+    return { item, rect, distance: Math.max(0, rect.top - center, center - rect.bottom) };
+  }).sort((a, b) => a.distance - b.distance);
+  const stripPositions = new Map<Element, number[]>();
+
+  waiting.forEach(({ item }, index) => {
+    if (!item.strip) return;
+    const positions = stripPositions.get(item.strip);
+    if (positions) positions.push(index);
+    else stripPositions.set(item.strip, [index]);
+  });
+
+  // Keep each strip's places in the vertical order and rank only its own photos.
+  for (const [strip, positions] of stripPositions) {
+    if (positions.length < 2) continue;
+    const bounds = strip.getBoundingClientRect();
+    const left = Math.max(0, bounds.left);
+    const right = Math.min(innerWidth, bounds.right);
+    const top = Math.max(0, bounds.top);
+    const bottom = Math.min(innerHeight, bounds.bottom);
+    const stripCenter = (left + right) / 2;
+    const ranked = positions.map(index => {
+      const candidate = waiting[index];
+      const { rect } = candidate;
+      const width = Math.max(0, Math.min(right, rect.right) - Math.max(left, rect.left));
+      const height = Math.max(0, Math.min(bottom, rect.bottom) - Math.max(top, rect.top));
+      return {
+        candidate,
+        visibleShare: width * height / (rect.width * rect.height || 1),
+        horizontalDistance: Math.abs((rect.left + rect.right) / 2 - stripCenter),
+      };
+    }).sort((a, b) => b.visibleShare - a.visibleShare || a.horizontalDistance - b.horizontalDistance);
+
+    positions.forEach((index, rank) => { waiting[index] = ranked[rank].candidate; });
+  }
+
+  return waiting.map(({ item }) => item);
+}
+
 function schedule() {
   if (frame) return;
   frame = requestAnimationFrame(() => {
@@ -43,7 +85,7 @@ function schedule() {
       const rect = image.getBoundingClientRect();
       return Math.max(0, rect.top - center, center - rect.bottom);
     };
-    const waiting = items.filter(item => item.visible && !item.active).sort((a, b) => distance(a) - distance(b));
+    const waiting = orderVisiblePhotos(items, center);
     const primary = waiting.filter(item => !item.rail);
     const active = items.filter(item => item.active);
 
@@ -119,7 +161,10 @@ export function watchHomepagePhoto(image: HTMLImageElement, rail: boolean, revea
   const done = (event: Event) => {
     if (!event.cancelBubble && queue.get(image)?.active) cleanup();
   };
-  queue.set(image, { image, rail, active: image.hasAttribute("src"), visible: false, nearby: false, reveal });
+  queue.set(image, {
+    image, rail, strip: rail ? null : image.closest(".gallery-rail"),
+    active: image.hasAttribute("src"), visible: false, nearby: false, reveal,
+  });
   image.addEventListener("load", done);
   image.addEventListener("error", done);
   viewport.observe(image);
