@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { returnToPreviousHomepage } from "../lib/siteNavigation";
 import "./privacyNotice.css";
 
 const notices = {
@@ -39,7 +40,7 @@ export function PrivacyNotice() {
   return (
     <div className="privacy-page">
       <header className="privacy-page__header">
-        <a className="privacy-page__brand" href="/" aria-label={isChinese ? "Queenstown.top 首页" : "Queenstown.top home"}>Queenstown.top</a>
+        <a className="privacy-page__brand" href="/" aria-label={isChinese ? "Queenstown.top 首页" : "Queenstown.top home"} onClick={returnToPreviousHomepage}>Queenstown.top</a>
         <a href={isChinese ? "?lang=en" : "?lang=zh"} hrefLang={isChinese ? "en" : "zh-CN"} lang={isChinese ? "en" : "zh-CN"}>
           {isChinese ? "English" : "中文"}
         </a>
