@@ -1,16 +1,11 @@
-import { readFile } from "node:fs/promises";
-import { resolve } from "node:path";
-import { pathToFileURL } from "node:url";
-
-const built = name => readFile(resolve("dist", name), "utf8");
-let template;
-let recentCoverPage;
-
 function escapeHtml(text) {
   return String(text).replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
 }
 
-function withCover(html, config, entry, renderer, photoScript) {
+export function renderPhotographyEntry(shell, config, entry, renderer, photoScript, publicationPath) {
+  // Allow the first carousel slide to paint progressive scans as they arrive.
+  const firstSlide = '#photography .landscape-main:not(:has(.landscape-image-unavailable)) > .landscape-image--active[data-ready="false"]:first-child{opacity:1;background:transparent;color:transparent}';
+  let html = shell.replace("</head>", () => `<style>${config.fonts}${firstSlide}</style></head>`);
   const { printSections, homePage, ...publicEntry } = entry;
   const sections = homePage && renderer.photographySections(homePage);
   const { hero } = publicEntry;
@@ -34,15 +29,14 @@ function withCover(html, config, entry, renderer, photoScript) {
   let head = `<script>window.__photographyEntry=${initial}</script>`;
   if (sections) head += '<noscript><style>#photography img[data-home-src]{display:none}</style></noscript>';
   if (config.imageOrigin) head = `<link rel="preconnect" href="${config.imageOrigin}">` + head;
-  if (config.homePublication) {
-    // This public document already identifies the cover. Start its single catalogue read
-    // here instead of parsing the bootstrap and query strings for every other route.
+  if (publicationPath) {
+    // The versioned catalogue and this document are built and deployed together.
     html = html.replace(/<script id="gallery-cms-preload"[^>]*>[\s\S]*?<\/script>/, "");
     head += `<script>
       if (window.top === window.self && !window.opener && !new URLSearchParams(location.search).has('studio-preview')) {
         document.documentElement.dataset.entryRoute = 'home';
         window.__galleryHomeEntry = {readPages:true, request:Promise.resolve(window.__photographyEntry)};
-        window.__galleryHomePublication = fetch('/api/home-publication', {priority:'low'})
+        window.__galleryHomePublication = fetch(${JSON.stringify(publicationPath)}, {priority:'low'})
           .then(r => r.ok ? r.json() : undefined).then(body => body?.result).catch(() => undefined);
         window.__galleryBalconyPages = window.__galleryHomePublication.then(data => data?.publication);
       }
@@ -82,39 +76,4 @@ function withCover(html, config, entry, renderer, photoScript) {
   const metadata = [];
   html = html.replace(/<meta (?:charset=|name="viewport")[^>]*>/gi, tag => { metadata.push(tag); return ""; });
   return html.replace("<head>", () => "<head>" + metadata.join("") + head);
-}
-
-export default async function handler(request, response) {
-  const configFile = () => built("photography-entry.json").then(JSON.parse).catch(error => {
-    if (error.code === "ENOENT") return null;
-    throw error;
-  });
-  template ??= Promise.all([readFile(resolve("dist-ssr/photography.html"), "utf8"), configFile(),
-    import(pathToFileURL(resolve("dist-ssr/archive.mjs")).href),
-    readFile(resolve("dist-ssr/homepage-photos.js"), "utf8")])
-    .catch(error => { template = undefined; throw error; });
-  const [shell, config, renderer, photoScript] = await template;
-  response.setHeader("Content-Type", "text/html; charset=utf-8");
-  if (!config) {
-    response.setHeader("Cache-Control", "no-store");
-    return response.status(200).send(shell);
-  }
-  // On the first slide the browser can paint progressive scans as they arrive.
-  // Keep the old photo visible during a transition and preserve the error message.
-  const firstSlide = '#photography .landscape-main:not(:has(.landscape-image-unavailable)) > .landscape-image--active[data-ready="false"]:first-child{opacity:1;background:transparent;color:transparent}';
-  const html = shell.replace("</head>", () => `<style>${config.fonts}${firstSlide}</style></head>`);
-  try {
-    const result = await fetch(config.queryUrl, { signal: AbortSignal.timeout(2500) });
-    if (!result.ok) throw new Error("Cover lookup unavailable");
-    const { result: entry } = await result.json();
-    const document = withCover(html, config, entry, renderer, photoScript);
-    recentCoverPage = entry?.hero ? { document, expires: Date.now() + 60_000 } : undefined;
-    response.setHeader("Cache-Control", "public, max-age=0, must-revalidate");
-    response.setHeader("Vercel-CDN-Cache-Control", "public, s-maxage=60, stale-while-revalidate=60");
-    response.status(200).send(document);
-  } catch {
-    // Bridge a brief CMS timeout with a recent successful read on this instance.
-    response.setHeader("Cache-Control", "no-store");
-    response.status(200).send(recentCoverPage?.expires > Date.now() ? recentCoverPage.document : html);
-  }
 }
