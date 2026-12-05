@@ -1,21 +1,6 @@
-import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { contentPageKey, type ContentPageKey } from "../lib/pageContentPages";
-import { siteNavLinks } from "../lib/siteNavigation";
-
-function returnToPreviousHomepage(event: MouseEvent<HTMLAnchorElement>) {
-  if (event.defaultPrevented || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-  if (contentPageKey(window.location.pathname) === "home" || contentPageKey(event.currentTarget.pathname) !== "home") return;
-  const navigation = window.navigation;
-  const currentEntry = navigation?.currentEntry;
-  if (!navigation?.canGoBack || !currentEntry) return;
-  const previous = navigation.entries().find(entry => entry.index === currentEntry.index - 1);
-  if (!previous?.url) return;
-  const url = new URL(previous.url);
-  if (url.origin !== window.location.origin || url.search || url.hash || contentPageKey(url.pathname) !== "home") return;
-  event.preventDefault();
-  // A history traversal lets the browser restore the existing document and scroll position.
-  window.history.back();
-}
+import { returnToPreviousHomepage, siteNavLinks } from "../lib/siteNavigation";
 
 export function Header({
   currentSection,
