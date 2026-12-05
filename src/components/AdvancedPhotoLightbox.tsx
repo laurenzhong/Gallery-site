@@ -7,8 +7,9 @@ import {
   type PhotoMeta,
   type PhotoStory,
 } from "../data/stories";
-import { imageSrcSet, loadedLightboxImages, sizedImageUrl } from "../lib/imageUrl";
+import { lightboxImageSources, loadedLightboxImages } from "../lib/imageUrl";
 import { pilotLightboxUrl } from "../lib/lightboxPilot";
+import type { PhotoEntry } from "../photoEntry";
 import { LightboxFilmstrip } from "./LightboxFilmstrip";
 import { LivePhotoPlayer } from "./LivePhotoPlayer";
 
@@ -25,6 +26,7 @@ type AdvancedPhotoLightboxProps = {
   usePilotImages?: boolean;
   shareUrl?: string;
   openingPreview?: { photoId: string; src: string };
+  entry?: PhotoEntry;
 };
 
 function MetaRow({ label, value }: { label: string; value?: string | number }) {
@@ -40,15 +42,13 @@ function MetaRow({ label, value }: { label: string; value?: string | number }) {
 
 type PhotoFrame = { width: number; height: number; pixelRatio: number; loaded: string[] };
 
-function LightboxPhoto({ photo, active, preview, frame, onReady, usePilotImages }: {
+function LightboxPhoto({ photo, active, preview, frame, onReady, usePilotImages, entryImage }: {
   photo: Photo; active: boolean; preview?: string; frame: PhotoFrame; onReady?: (photo: Photo) => void;
   usePilotImages: boolean;
+  entryImage?: PhotoEntry["image"];
 }) {
   const [status, setStatus] = useState<"loading" | "loaded" | "error">("loading");
-  const isCdnImage = photo.src.includes("cdn.sanity.io");
-  const srcSet = isCdnImage
-    ? imageSrcSet(photo.src, [480, 768, 960, 1200, 1400, 2200, 3000], width => width > 1200 ? 90 : 82)
-    : undefined;
+  const standardImage = lightboxImageSources(photo.src);
   const displayWidth = photo.width > 0 && photo.height > 0
     ? Math.min(frame.width, frame.height * photo.width / photo.height)
     : frame.width;
@@ -64,7 +64,7 @@ function LightboxPhoto({ photo, active, preview, frame, onReady, usePilotImages 
     : reusable.find((image) => image.width >= requiredWidth && image.quality >= quality)?.src;
   const pilot = usePilotImages && !cached && !pilotFailed
     ? pilotLightboxUrl(photo.src, requiredWidth, photo.width) : undefined;
-  const source = cached ?? pilot;
+  const source = entryImage ? undefined : cached ?? pilot;
   const openingImage = preview ?? reusable.at(-1)?.src;
 
   useEffect(() => {
@@ -75,9 +75,9 @@ function LightboxPhoto({ photo, active, preview, frame, onReady, usePilotImages 
     <div hidden={!active}>
       {active && openingImage && status !== "loaded" && <img src={openingImage} alt={photo.altText || photo.title} />}
       <img
-        src={source ?? sizedImageUrl(photo.src, 2200, 90)}
-        srcSet={source ? undefined : srcSet}
-        sizes={`${displayWidth}px`}
+        src={entryImage?.src ?? source ?? standardImage.src}
+        srcSet={source ? undefined : entryImage?.srcSet ?? standardImage.srcSet}
+        sizes={entryImage?.sizes ?? `${displayWidth}px`}
         alt={photo.altText || `${photo.category} ${photo.title}`}
         width={photo.width}
         height={photo.height}
@@ -122,6 +122,7 @@ export function AdvancedPhotoLightbox({
   prioritizeCurrentPhoto = true,
   usePilotImages = false,
   openingPreview,
+  entry,
 }: AdvancedPhotoLightboxProps) {
   const [copyState, setCopyState] = useState<"idle" | "copied">("idle");
   const [touchStart, setTouchStart] = useState<{ x: number; y: number } | null>(null);
@@ -135,7 +136,7 @@ export function AdvancedPhotoLightbox({
   const meta = photo ? photoMeta[photo.filename] : undefined;
   const story = photo ? photoStories[photo.filename]?.[0] : undefined;
   // Fix the column choice before this photo appears, even if its story arrives later.
-  const hasStory = Boolean(story || (photo && storyCoverIds?.includes(photo.id)));
+  const hasStory = Boolean(story || (photo && (storyCoverIds?.includes(photo.id) || (entry?.photo.id === photo.id && entry.hasStory))));
   const [layout, setLayout] = useState({ id: photo?.id, withStory: hasStory });
   if (layout.id !== photo?.id) setLayout({ id: photo?.id, withStory: hasStory });
   const canGoPrev = index > 0;
@@ -300,8 +301,10 @@ export function AdvancedPhotoLightbox({
                 const candidate = photos[photoIndex];
                 const active = photoIndex === index;
                 if (!candidate || (!active && !candidate.src.includes("cdn.sanity.io"))) return null;
+                const entryImage = entry?.photo.id === candidate.id && entry.photo.src === candidate.src ? entry.image : undefined;
                 return (
-                  <LightboxPhoto key={`${photoIndex}:${candidate.id}:${candidate.src}`} photo={candidate} active={active}
+                  <LightboxPhoto key={`${entryImage ? "entry" : photoIndex}:${candidate.id}:${candidate.src}`} photo={candidate} active={active}
+                    entryImage={entryImage}
                     frame={frame} usePilotImages={usePilotImages} onReady={prioritizeCurrentPhoto ? setReadyPhoto : undefined}
                     preview={openingPreview?.photoId === candidate.id ? openingPreview.src : undefined} />
                 );

@@ -200,6 +200,10 @@ await writeFile(path.join(outputDir, "robots.txt"), robots, "utf8");
 if (built) {
   const shell = await readFile(path.join(outputDir, "index.html"), "utf8");
   const entryConfig = await readFile(path.join(outputDir, "photography-entry.json"), "utf8").then(JSON.parse).catch(() => null);
+  const publication = await readFile(path.join(outputDir, "home-publication.json"), "utf8").then(JSON.parse).catch(error => {
+    if (error.code !== "ENOENT") throw error;
+  });
+  const photoEntries = publication && (await import("../dist-ssr/archive.mjs")).photoDocumentEntries(publication.result);
   const directory = path.join(outputDir, "photo-pages");
   await mkdir(directory, { recursive: true });
   const seen = new Set();
@@ -217,7 +221,18 @@ if (built) {
       }
     }
     const url = xmlEscape(new URL("/photos/" + slug, siteUrl).href);
-    const html = shell
+    const entry = photoEntries?.get(slug);
+    const preload = entry && entry.photo.id === photo.id ? (
+      '<link rel="preload" as="image" fetchpriority="high" ' + (entry.image.srcSet
+        ? `imagesrcset="${xmlEscape(entry.image.srcSet)}" imagesizes="${xmlEscape(entry.image.sizes)}"`
+        : `href="${xmlEscape(entry.image.src)}"`) +
+      '><script>window.__photoEntry=' + JSON.stringify(entry).replaceAll("<", "\\u003c") + '</script>'
+    ) : "";
+    const viewport = shell.match(/<meta\b[^>]*name="viewport"[^>]*>/)?.[0];
+    const entryShell = preload && viewport
+      ? shell.replace(viewport, "").replace("<head>", () => "<head>" + viewport + preload)
+      : shell;
+    const html = entryShell
       .replace(/<title>.*?<\/title>/s, () => `<title>${title}</title>`)
       .replace(/(<meta\s+property="og:title"\s+content=")[^"]*/i, (_, prefix) => prefix + title)
       .replace(/(<meta\s+(?:property="og:description"|name="description")\s+content=")[^"]*/gi, (_, prefix) => prefix + description)

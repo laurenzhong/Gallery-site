@@ -428,7 +428,7 @@ export type HomeEntry = {
   hero: { src: string; width: number; height: number } | null;
 };
 
-export type HomePrintSection = { square: boolean; assets: (string | null)[]; previewOnly?: boolean };
+export type HomePrintSection = { square: boolean; assets: (string | null)[]; previewOnly?: boolean; banner?: boolean };
 export const cmsHomePrintSections = `*[_id=="pageContent-home" && _type=="pageContent"][0].sections[
   _type=="gallerySlot" && isVisible!=false && sourceMode!="category" &&
   (presentation in ["stack","squareGrid"] || (!defined(presentation) && slotKey in ["harborStack","harborSquare"]))

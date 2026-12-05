@@ -205,7 +205,9 @@ function App({ initialArchive, initialBalcony, initialMap, readingViews }: {
 
   const localCover = documentEntry?.mirror;
   const desktopCover = documentEntry?.desktopMirror;
+  const desktopOptimized = documentEntry?.desktopOptimized;
   const [failedCover, setFailedCover] = useState<string>();
+  const [failedDesktopOptimized, setFailedDesktopOptimized] = useState<string>();
   const coverAsset = photographyHero?.src.split("?")[0];
   const useCoverMirror = Boolean(coverAsset && localCover?.src === coverAsset && failedCover !== coverAsset);
 
@@ -215,6 +217,7 @@ function App({ initialArchive, initialBalcony, initialMap, readingViews }: {
   }, [photoRouteSlug, photos]);
 
   const activePhoto = photos[activePhotoIndex];
+  const photoEntry = activePhoto && !draftPageKey && !studioPreview && !showPreview ? window.__photoEntry : undefined;
 
   const activeStory = useMemo(() => storyRouteSlug ? findPublishedStory(photos, photoStories, storyRouteSlug) : undefined,
     [photoStories, photos, storyRouteSlug]);
@@ -568,6 +571,9 @@ function App({ initialArchive, initialBalcony, initialMap, readingViews }: {
               <section className="hero" aria-label="Featured photograph" aria-busy={isPhotographyHeroLoading}>
                 {photographyHero ? (
                   <picture>
+                    {useCoverMirror && desktopOptimized && desktopOptimized.src === coverAsset && failedDesktopOptimized !== coverAsset && (
+                      <source type="image/avif" media="(min-width: 960px)" srcSet={desktopOptimized.srcset} sizes={homeHeroImage.sizes} />
+                    )}
                     {useCoverMirror && desktopCover && desktopCover.src === coverAsset && (
                       <source type="image/jpeg" media="(min-width: 960px)" srcSet={desktopCover.srcset} sizes={homeHeroImage.sizes} />
                     )}
@@ -577,7 +583,12 @@ function App({ initialArchive, initialBalcony, initialMap, readingViews }: {
                     <img
                       className="hero-image"
                       data-entry-cover={coverAsset && documentEntry?.hero?.src === coverAsset ? "" : undefined}
-                      onError={useCoverMirror ? () => setFailedCover(coverAsset) : undefined}
+                      onError={useCoverMirror ? (event) => {
+                        if (desktopOptimized?.src === coverAsset && failedDesktopOptimized !== coverAsset &&
+                          /\/assets\/cover-\d+-[a-f0-9]{12}\.avif$/.test(event.currentTarget.currentSrc)) {
+                          setFailedDesktopOptimized(coverAsset);
+                        } else setFailedCover(coverAsset);
+                      } : undefined}
                       src={sizedImageUrl(photographyHero.src, homeHeroImage.fallbackWidth, homeHeroImage.quality)}
                       srcSet={imageSrcSet(photographyHero.src, homeHeroImage.widths, homeHeroImage.quality)}
                       sizes={homeHeroImage.sizes}
@@ -633,6 +644,7 @@ function App({ initialArchive, initialBalcony, initialMap, readingViews }: {
 
       {activeLightbox && (
         <AdvancedPhotoLightbox
+          entry={photoEntry}
           usePilotImages={!galleryImageCdnEnabled && (isPhotographyPage || Boolean(photoRouteSlug)) && !draftPageKey && !studioPreview}
           photos={activeLightbox.photos}
           index={activeLightbox.index}

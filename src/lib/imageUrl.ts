@@ -60,6 +60,13 @@ export function imageSrcSet(src: string, widths: number[], quality: number | ((w
   return Array.from(candidates, ([width, url]) => `${url} ${width}w`).join(", ");
 }
 
+export function lightboxImageSources(src: string) {
+  return {
+    src: sizedImageUrl(src, 2200, 90),
+    srcSet: imageSrcSet(src, [480, 768, 960, 1200, 1400, 2200, 3000], width => width > 1200 ? 90 : 82),
+  };
+}
+
 // A lightbox may reuse only an already loaded rendition with the same image
 // transforms. Keep its original URL so the browser can reuse the resource.
 export function loadedLightboxImages(src: string, loaded: string[], origin: string) {

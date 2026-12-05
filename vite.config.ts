@@ -147,6 +147,7 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
         : `{...(${entryQuery}), "printSections": ${cmsHomePrintSections}, "homePage": ${cmsHomeEntryModules}}`.replace(/\s+/g, ' '))
       const assetBase = 'https://cdn.sanity.io/images/' + projectId + '/' + dataset + '/'
       let coverFrame: { src: string; image: string } | undefined
+      let desktopOptimized: import("./src/lib/imageUrl.ts").CoverMirror | undefined
       const mirrorCover = async (hero: { src: string; width: number } | null | undefined, spec: Pick<typeof homeHeroImage, "widths" | "quality">, format: "webp" | "pjpg" = "webp") => {
         if (!hero?.src?.startsWith(assetBase) || !(hero.width > 0)) return
         const widths = [...new Set(spec.widths.map(width => Math.min(width, hero.width)))]
@@ -166,6 +167,19 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
           images.push(...await Promise.all(widths.slice(start, start + 3).map(width => download(width).catch(() => download(width)))))
         }
         for (const { source, fileName } of images) this.emitFile({ type: 'asset', fileName, source })
+        if (format === "pjpg") {
+          const optimized = [];
+          for (const { width, source } of images) {
+            const bytes = await sharp(source).avif({ quality: 68, effort: 5 }).toBuffer()
+            const hash = createHash('sha256').update(bytes).digest('hex').slice(0, 12)
+            optimized.push({ width, bytes, path: `/assets/cover-${width}-${hash}.avif`, smaller: bytes.length <= source.length * 0.95 })
+          }
+          if (optimized.length && optimized.every(image => image.smaller)) {
+            for (const { path, bytes } of optimized) this.emitFile({ type: 'asset', fileName: path.slice(1), source: bytes })
+            desktopOptimized = { src: hero.src, type: 'image/avif',
+              srcset: optimized.map(image => `${image.path} ${image.width}w`).join(', '), fallback: optimized.at(-1)!.path }
+          }
+        }
         if (format === "webp") {
           const frame = images.findLast(i => i.width >= Math.min(640, hero.width) && i.width <= 960 && i.source.length <= 64 * 1024)
           if (frame) {
@@ -213,6 +227,8 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
         const printSections = result?.printSections ?? []
         if (result?.homePage) {
           const sections = adaptPageContent(result.homePage, []).sections ?? []
+          const banners = sections.flatMap(section => section.kind === "banner" && section.slotKey === "harbor" ? [section.photo.src] : [])
+          if (banners.length) printSections.push({ square: false, assets: banners, banner: true })
           printSections.push({ square: false, assets: homeSectionFrames(sections), previewOnly: true })
         }
         const home = await homePrintPreviews(printSections, assetBase,
@@ -251,7 +267,7 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
         + 'body:has(main>.hero) .brand-word em{font-family:GallerySuffix,Poppins,Arial,sans-serif}'
       const suffix = (width: number) => new URL(sanityRenditionUrl('https://cdn.sanity.io/', width, homeHeroImage.quality)).search
       this.emitFile({ type: 'asset', fileName: 'photography-entry.json', source: JSON.stringify({
-        queryUrl, homePublication: pageContentMode !== 'stable' ? { query: cmsHomePublicationQuery, url: sanityReadQueryUrl(projectId, dataset, '') } : undefined, assetBase, mediaBase: assetBase === galleryAssetBase ? publicMediaBase : assetBase, mirror, desktopMirror, coverFrame, printPreviews, homeFormats,
+        queryUrl, homePublication: pageContentMode !== 'stable' ? { query: cmsHomePublicationQuery, url: sanityReadQueryUrl(projectId, dataset, '') } : undefined, assetBase, mediaBase: assetBase === galleryAssetBase ? publicMediaBase : assetBase, mirror, desktopMirror, desktopOptimized, coverFrame, printPreviews, homeFormats,
         fallback: suffix(homeHeroImage.fallbackWidth),
         candidates: homeHeroImage.widths.map(width => suffix(width) + ' ' + width + 'w'),
         fonts, imageOrigin: useImageCdn ? photoCdnBase : undefined,

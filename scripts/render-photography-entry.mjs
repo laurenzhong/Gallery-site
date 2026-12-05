@@ -11,6 +11,7 @@ export function renderPhotographyEntry(shell, config, entry, renderer, photoScri
   const { hero } = publicEntry;
   const mirror = config.mirror?.src === hero?.src ? config.mirror : undefined;
   const desktopMirror = mirror && config.desktopMirror?.src === hero.src ? config.desktopMirror : undefined;
+  const desktopOptimized = desktopMirror && config.desktopOptimized?.src === hero.src ? config.desktopOptimized : undefined;
   const formats = {};
   const frames = [];
   const visible = new Set(printSections?.flatMap(section => section.assets));
@@ -21,11 +22,12 @@ export function renderPhotographyEntry(shell, config, entry, renderer, photoScri
       frames.push(`.plants-reference-photo[data-print="${asset}"]{background:center/cover no-repeat url(data:image/avif;base64,${bytes})}`);
     }
     if (mainFrames.has(config.assetBase + asset)) {
+      if (config.homeFormats?.[asset]?.length) formats[asset] = config.homeFormats[asset];
       frames.push(`#photography [data-home-frame="${asset}"]{background-image:url(data:image/avif;base64,${bytes});background-position:center;background-repeat:no-repeat;background-size:cover}#photography .landscape-main[data-home-frame="${asset}"]{background-size:contain}`);
     }
   }
   if (frames.length) html = html.replace("</body>", () => "<style>" + frames.join("") + "</style></body>");
-  const initial = JSON.stringify({ ...publicEntry, mirror, desktopMirror, formats }).replace(/</g, "\\u003c");
+  const initial = JSON.stringify({ ...publicEntry, mirror, desktopMirror, desktopOptimized, formats }).replace(/</g, "\\u003c");
   let head = `<script>window.__photographyEntry=${initial}</script>`;
   if (sections) head += '<noscript><style>#photography img[data-home-src]{display:none}</style></noscript>';
   if (config.imageOrigin) head = `<link rel="preconnect" href="${config.imageOrigin}">` + head;
@@ -50,11 +52,13 @@ export function renderPhotographyEntry(shell, config, entry, renderer, photoScri
     const preload = mirror ? `type="image/webp" href="${mirror.fallback}" imagesrcset="${mirror.srcset}"` : `href="${src}" imagesrcset="${srcset}"`;
     const narrow = desktopMirror ? 'media="(width < 960px)"' : '';
     head = `<link rel="preload" as="image" fetchpriority="high" ${narrow} ${preload} imagesizes="100vw">` + head;
-    if (desktopMirror) head = `<link rel="preload" as="image" fetchpriority="high" media="(min-width: 960px)" type="image/jpeg" href="${desktopMirror.fallback}" imagesrcset="${desktopMirror.srcset}" imagesizes="100vw">` + head;
+    const desktopPreload = desktopOptimized ?? desktopMirror;
+    if (desktopPreload) head = `<link rel="preload" as="image" fetchpriority="high" media="(min-width: 960px)" type="${desktopOptimized ? 'image/avif' : 'image/jpeg'}" href="${desktopPreload.fallback}" imagesrcset="${desktopPreload.srcset}" imagesizes="100vw">` + head;
     const title = escapeHtml(entry.pageTitle?.trim() || "Photography");
     const photo = `<img class="hero-image" data-entry-cover ${responsive} src="${src}" width="${Number(hero.width)}" height="${Number(hero.height)}" alt="" fetchpriority="high">`;
     const desktop = desktopMirror ? `<source media="(min-width: 960px)" type="image/jpeg" srcset="${desktopMirror.srcset}" sizes="100vw">` : '';
-    const picture = mirror ? `<picture>${desktop}<source type="image/webp" srcset="${mirror.srcset}" sizes="100vw">${photo}</picture>` : photo;
+    const avif = desktopOptimized ? `<source media="(min-width: 960px)" type="image/avif" srcset="${desktopOptimized.srcset}" sizes="100vw">` : '';
+    const picture = mirror ? `<picture>${avif}${desktop}<source type="image/webp" srcset="${mirror.srcset}" sizes="100vw">${photo}</picture>` : photo;
     const firstScreen = `<main><section class="page-title-band"><h1>${title}</h1></section><section class="hero">${picture}</section><!--entry-gallery--></main>`;
     const coverStyle = config.coverFrame?.src === hero.src
       ? '<style>.hero-image[data-entry-cover]{background-image:url(data:image/webp;base64,' + config.coverFrame.image + ')}</style>' : '';

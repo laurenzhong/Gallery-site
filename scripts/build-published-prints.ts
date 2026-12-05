@@ -128,6 +128,24 @@ export async function homePrintPreviews(sections: HomePrintSection[], base: stri
         const frame = image.resize({ width: 180, withoutEnlargement: true });
         previews[asset] = (await frame.avif({ quality: 32, effort: 4 }).toBuffer()).toString("base64");
         if (section.previewOnly) continue;
+        if (section.banner) {
+          const displayWidths = widths.filter(width => width >= 480);
+          const optimized = [];
+          for (const width of displayWidths) {
+            const input = await readFile(join(cache, printPath(asset, width)));
+            const bytes = await sharp(input).avif({ quality: 68, effort: 5 }).toBuffer();
+            const hash = createHash("sha256").update(bytes).digest("hex").slice(0, 12);
+            const rendition = { width, hash, origin: true as const };
+            optimized.push({ rendition, bytes, smaller: bytes.length <= input.length });
+          }
+          if (optimized.length && optimized.every(image => image.smaller)) {
+            formats[asset] = optimized.map(({ rendition, bytes }) => {
+              emit(homePrintPath(asset, rendition), bytes);
+              return rendition;
+            });
+          }
+          continue;
+        }
         const full = join(cache, printPath(asset, widths.at(-1)!));
         const sizes = [...new Set([240, 480, 640, 960, 1400, 1920, 2340].map(w => Math.min(w, widths.at(-1)!)))];
         formats[asset] = [];
