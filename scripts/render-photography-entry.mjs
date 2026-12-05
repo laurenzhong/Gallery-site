@@ -2,13 +2,14 @@ function escapeHtml(text) {
   return String(text).replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
 }
 
-export function renderPhotographyEntry(shell, config, entry, renderer, photoScript, publicationPath) {
+export function renderPhotographyEntry(shell, config, entry, renderer, photoScript, publicationPath, { deferApplication = false } = {}) {
   // Allow the first carousel slide to paint progressive scans as they arrive.
   const firstSlide = '#photography .landscape-main:not(:has(.landscape-image-unavailable)) > .landscape-image--active[data-ready="false"]:first-child{opacity:1;background:transparent;color:transparent}';
   let html = shell.replace("</head>", () => `<style>${config.fonts}${firstSlide}</style></head>`);
   const { printSections, homePage, ...publicEntry } = entry;
   const sections = homePage && renderer.photographySections(homePage);
   const { hero } = publicEntry;
+  const hasCover = hero?.src?.startsWith(config.assetBase) && hero.width > 0 && hero.height > 0;
   const mirror = config.mirror?.src === hero?.src ? config.mirror : undefined;
   const desktopMirror = mirror && config.desktopMirror?.src === hero.src ? config.desktopMirror : undefined;
   const formats = {};
@@ -32,17 +33,72 @@ export function renderPhotographyEntry(shell, config, entry, renderer, photoScri
   if (publicationPath) {
     // The versioned catalogue and this document are built and deployed together.
     html = html.replace(/<script id="gallery-cms-preload"[^>]*>[\s\S]*?<\/script>/, "");
+    const application = deferApplication && hasCover && sections &&
+      /<script\b(?=[^>]*\btype="module")(?=[^>]*\bsrc="([^"]+)")[^>]*><\/script>/.exec(html);
+    const modulePreload = /<link\b(?=[^>]*\brel="modulepreload")(?=[^>]*\bhref="([^"]+)")[^>]*>/g;
+    const preloads = application && [...html.matchAll(modulePreload)].map(([, href]) => href);
+    if (application) html = html.replace(application[0], "").replace(modulePreload, "");
     head += `<script>
-      if (window.top === window.self && !window.opener && !new URLSearchParams(location.search).has('studio-preview')) {
-        document.documentElement.dataset.entryRoute = 'home';
-        window.__galleryHomeEntry = {readPages:true, request:Promise.resolve(window.__photographyEntry)};
-        window.__galleryHomePublication = fetch(${JSON.stringify(publicationPath)}, {priority:'low'})
-          .then(r => r.ok ? r.json() : undefined).then(body => body?.result).catch(() => undefined);
-        window.__galleryBalconyPages = window.__galleryHomePublication.then(data => data?.publication);
+      {
+        const isPublicHome = window.top === window.self && !window.opener && !new URLSearchParams(location.search).has('studio-preview');
+        if (isPublicHome) {
+          document.documentElement.dataset.entryRoute = 'home';
+          window.__galleryHomeEntry = {readPages:true, request:Promise.resolve(window.__photographyEntry)};
+        }
+        const loadPublication = () => {
+          if (!isPublicHome) return;
+          window.__galleryHomePublication = fetch(${JSON.stringify(publicationPath)}, {priority:'low'})
+            .then(r => r.ok ? r.json() : undefined).then(body => body?.result).catch(() => undefined);
+          window.__galleryBalconyPages = window.__galleryHomePublication.then(data => data?.publication);
+        };
+        ${application ? `
+        const gate = new AbortController();
+        const boot = () => {
+          if (gate.signal.aborted) return;
+          gate.abort();
+          clearTimeout(deadline);
+          loadPublication();
+          for (const href of ${JSON.stringify(preloads)}) {
+            const link = document.createElement('link');
+            link.rel = 'modulepreload';
+            link.crossOrigin = 'anonymous';
+            link.href = href;
+            document.head.append(link);
+          }
+          const mount = () => {
+            const script = document.createElement('script');
+            script.type = 'module';
+            script.src = ${JSON.stringify(application[1])};
+            script.crossOrigin = 'anonymous';
+            document.head.append(script);
+          };
+          if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount, {once:true});
+          else mount();
+        };
+        const deadline = setTimeout(boot, Math.max(0, 3200 - performance.now()));
+        const options = {capture:true, passive:true, signal:gate.signal};
+        const coverSettled = event => {
+          const image = event.target;
+          if (!(image instanceof HTMLImageElement) || !image.hasAttribute('data-entry-cover')) return;
+          if (event.type === 'error') {
+            boot();
+            return;
+          }
+          const afterPaint = () => requestAnimationFrame(() => requestAnimationFrame(boot));
+          if (typeof image.decode === 'function') image.decode().then(afterPaint, boot);
+          else afterPaint();
+        };
+        document.addEventListener('load', coverSettled, options);
+        document.addEventListener('error', coverSettled, options);
+        for (const event of ['pointerdown', 'click', 'keydown', 'wheel', 'touchstart', 'scroll']) {
+          window.addEventListener(event, boot, options);
+        }
+        if (!isPublicHome || location.hash || window.scrollY > 0) boot();
+        ` : 'loadPublication();'}
       }
     </script>`;
   }
-  if (hero?.src?.startsWith(config.assetBase) && hero.width > 0 && hero.height > 0) {
+  if (hasCover) {
     const photoUrl = (config.mediaBase ?? config.assetBase) + hero.src.slice(config.assetBase.length);
     const src = escapeHtml(photoUrl + config.fallback);
     const srcset = escapeHtml(config.candidates.map(candidate => photoUrl + candidate).join(", "));

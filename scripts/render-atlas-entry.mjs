@@ -77,7 +77,7 @@ if (config) {
     publicationPath = `/assets/home-publication-${revision}.json`;
     await Promise.all([writeFile("dist" + publicationPath, json), writeFile("dist/home-publication.json", json)]);
   }
-  const doc = renderPhotographyEntry(photographyShell, config, entry, renderer, photoScript, publicationPath);
+  const doc = renderPhotographyEntry(photographyShell, config, entry, renderer, photoScript, publicationPath, { deferApplication: true });
   await writeFile("dist/home-public.html", doc);
 } else {
   await writeFile("dist/home-public.html", photographyShell);
