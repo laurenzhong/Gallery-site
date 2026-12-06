@@ -30,7 +30,7 @@ export default async function handler(_request, response) {
         if (entry) {
           const state = JSON.stringify({ pages, mirror: entry.mirror, galleryMirrors: entry.galleryMirrors }).replace(/</g, "\\u003c");
           const html = shell.replace("<style>", () => entry.preload + "<style>")
-            .replace('<div id="root"></div>', () => '<div id="root">' + entry.markup + '</div><style id="balcony-photo-frames">' + entry.baseStyles + '</style><script>window.__balconyDocument=' + state + '</script>');
+            .replace('<div id="root"></div>', () => '<div id="root">' + entry.markup + '</div><script>window.__balconyDocument=' + state + '</script>');
           response.setHeader("Cache-Control", "public, max-age=0, must-revalidate");
           response.setHeader("Vercel-CDN-Cache-Control", "public, s-maxage=30, stale-while-revalidate=30");
           return response.end(html);

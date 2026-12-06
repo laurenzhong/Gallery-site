@@ -3,7 +3,7 @@ import type { PointerEvent as ReactPointerEvent } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { Photo } from "../data/photos";
 import type { PhotoMeta, PhotoStory } from "../data/stories";
-import { balconyHeroImage, type CoverMirror, galleryOriginalSource, imageSrcSet, sizedImageUrl } from "../lib/imageUrl";
+import { balconyHeroImage, type BalconyChapterImage, type CoverMirror, galleryOriginalSource, imageSrcSet, sizedImageUrl } from "../lib/imageUrl";
 import { chaptersFromLegacyBalcony, type BalconyGallery, type PhotobalconyLayout, type PhotobalconyPeriod } from "../lib/photobalconyLayout";
 import { photoPath } from "../lib/routes";
 import { GalleryThumbnail, GalleryThumbnailLookAhead, GalleryThumbnailsPaused } from "./GalleryThumbnail";
@@ -13,7 +13,7 @@ type BalconyViewProps = {
   storyCoverIds?: string[];
   coverMirror?: CoverMirror;
   firstFrame?: { src: string; image: string };
-  galleryMirrors?: CoverMirror[];
+  galleryMirrors?: BalconyChapterImage[];
   serverDocument?: boolean;
   photos: Photo[];
   layout?: PhotobalconyLayout;
@@ -60,13 +60,28 @@ const byFilenames = (photos: Photo[], filenames: string[]) =>
 const configuredPhotos = (layout: PhotobalconyLayout | undefined, configured: Photo[] | undefined, fallback: Photo[]) =>
   layout ? (configured ?? []) : fallback;
 
-const galleryImages = createContext<ReadonlyMap<string, CoverMirror> | undefined>(undefined);
+const galleryImages = createContext<ReadonlyMap<string, BalconyChapterImage> | undefined>(undefined);
+
+function useBalconyImage(photo: Photo) {
+  return useContext(galleryImages)?.get(galleryOriginalSource(photo.src));
+}
+
+function placeholderStyle(image?: BalconyChapterImage) {
+  return image?.placeholder ? { backgroundImage: `url("${image.placeholder}")` } : undefined;
+}
+
+function BalconyPreview({ photo, image }: { photo: Photo; image?: BalconyChapterImage }) {
+  const src = image?.firstFrameUrl;
+  if (!src) return null;
+  return <img className="balcony-chapter-preview" src={src} alt="" aria-hidden="true"
+    width={photo.width} height={photo.height} loading="lazy" decoding="async" fetchPriority="low" />;
+}
 
 function BalconyThumbnail({ photo, src, srcSet, ...props }: ImgHTMLAttributes<HTMLImageElement> & {
   photo: Photo;
   homepageSlot?: string;
 }) {
-  const mirror = useContext(galleryImages)?.get(galleryOriginalSource(photo.src));
+  const mirror = useBalconyImage(photo);
   const [failed, setFailed] = useState(false);
   const local = !failed && mirror;
   return <GalleryThumbnail {...props} src={local ? local.fallback : src} srcSet={local ? local.srcset : srcSet}
@@ -83,8 +98,11 @@ function PhotoButton({
   loading = "lazy",
   onOpen,
 }: PhotoButtonProps) {
+  const image = useBalconyImage(photo);
   return (
-    <button type="button" className={className} data-balcony-photo={galleryOriginalSource(photo.src)} onClick={(event) => onOpen(photo, event.currentTarget)} aria-label={`Open ${photo.title}`}>
+    <button type="button" className={className} data-balcony-photo={galleryOriginalSource(photo.src)}
+      style={placeholderStyle(image)} onClick={(event) => onOpen(photo, event.currentTarget)} aria-label={`Open ${photo.title}`}>
+      <BalconyPreview photo={photo} image={image} />
       <BalconyThumbnail
         photo={photo}
         homepageSlot={homepageSlot}
@@ -132,6 +150,7 @@ function BalconyCarousel({ title, photos, onOpen }: BalconyCarouselProps) {
   const ignoreNextClickRef = useRef(false);
   const activeIndex = Math.max(0, photos.findIndex((photo) => photo.id === activeId));
   const active = photos[activeIndex];
+  const image = useBalconyImage(active);
 
   useEffect(() => {
     if (!transition) return;
@@ -196,6 +215,7 @@ function BalconyCarousel({ title, photos, onOpen }: BalconyCarouselProps) {
         type="button"
         className="balcony-carousel-main"
         data-balcony-photo={galleryOriginalSource(active.src)}
+        style={placeholderStyle(image)}
         onClick={handleOpen}
         onPointerDown={handlePointerDown}
         onPointerUp={handlePointerUp}
@@ -204,6 +224,7 @@ function BalconyCarousel({ title, photos, onOpen }: BalconyCarouselProps) {
         }}
         aria-label={`Open ${active.title}`}
       >
+        <BalconyPreview photo={active} image={image} />
         {transition ? (
           <BalconyThumbnail photo={transition.previous} loading="eager"
             key={`previous-${transition.previous.id}`}

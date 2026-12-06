@@ -117,11 +117,12 @@ export function loadedLightboxImages(src: string, loaded: string[], origin: stri
 }
 
 export type CoverMirror = { type: "image/webp" | "image/avif"; src: string; srcset: string; fallback: string };
+export type BalconyChapterImage = CoverMirror & { firstFrameUrl: string; placeholder: string };
 
 export type BalconyImages = {
   hero?: CoverMirror;
   firstFrame?: { src: string; image: string };
-  photos: (CoverMirror & { firstFrame: string; firstFrameUrl: string })[];
+  photos: BalconyChapterImage[];
 };
 
 export const homeHeroImage = {

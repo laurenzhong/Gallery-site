@@ -11,7 +11,7 @@ interface Window {
   __galleryHomePublication?: Promise<import("./lib/cmsQueries").HomePublication | undefined>;
   __readingDocument?: import("./lib/galleryContent").CmsGalleryDocuments;
   __storyDocument?: import("./lib/galleryContent").CmsStoryDocument;
-  __balconyDocument?: { pages: import("./lib/sanity").PublishedPages; mirror?: import("./lib/imageUrl").CoverMirror; galleryMirrors?: import("./lib/imageUrl").CoverMirror[] };
+  __balconyDocument?: { pages: import("./lib/sanity").PublishedPages; mirror?: import("./lib/imageUrl").CoverMirror; galleryMirrors?: import("./lib/imageUrl").BalconyChapterImage[] };
   __archiveDocument?: import("./lib/galleryContent").CatalogDocuments;
   __photographyEntry?: import("./lib/cmsQueries").HomeEntry & {
     sections?: import("./lib/homepageLayout").HomepageContentSection[];
