@@ -2,7 +2,9 @@ import { printDirectory, printPath } from "./publishedPrints.ts";
 import { originalPhotoUrl, photoDeliveryUrl } from "./photoDelivery.ts";
 
 declare const __PUBLISHED_PRINTS__: Record<string, number[]>;
+declare const __HOME_DESKTOP_JPEGS__: Record<string, number[]>;
 const published: Record<string, number[]> = typeof __PUBLISHED_PRINTS__ === "undefined" ? {} : __PUBLISHED_PRINTS__;
+const homeDesktopJpegs: Record<string, number[]> = typeof __HOME_DESKTOP_JPEGS__ === "undefined" ? {} : __HOME_DESKTOP_JPEGS__;
 export const galleryAssetBase = "https://cdn.sanity.io/images/zj2ik922/production/";
 export const galleryMediaBase = "/gallery-media/";
 
@@ -49,7 +51,7 @@ export function sanityRenditionUrl(src: string, width: number, quality = 82) {
   }
 }
 
-export function imageSrcSet(src: string, widths: number[], quality: number | ((width: number) => number) = 82) {
+export function imageSrcSet(src: string, widths: number[], quality: number | ((width: number) => number) = 82, desktopJpegWidth?: number) {
   if (!src.includes("cdn.sanity.io")) return undefined;
   const candidates = new Map<number, string>();
   for (const width of widths) {
@@ -57,7 +59,11 @@ export function imageSrcSet(src: string, widths: number[], quality: number | ((w
     const print = publishedSize(src, width, q);
     candidates.set(print?.width ?? width, print ? photoDeliveryUrl(print.url) : galleryImageUrl(sanityRenditionUrl(src, width, q)));
   }
-  return Array.from(candidates, ([width, url]) => `${url} ${width}w`).join(", ");
+  const asset = desktopJpegWidth === undefined ? undefined : publishedAssetName(src);
+  if (asset && desktopJpegWidth !== undefined && homeDesktopJpegs[asset]?.includes(desktopJpegWidth)) {
+    candidates.set(desktopJpegWidth, photoDeliveryUrl("/" + printPath(asset, desktopJpegWidth)));
+  }
+  return Array.from(candidates).sort(([a], [b]) => a - b).map(([width, url]) => `${url} ${width}w`).join(", ");
 }
 
 // A lightbox may reuse only an already loaded rendition with the same image
