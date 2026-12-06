@@ -4,15 +4,15 @@ import { createHash, randomUUID } from "node:crypto";
 import sharp from "sharp";
 import { cmsHomeEntryModules, cmsPublicAssetUrlsQuery, sanityReadQueryUrl } from "../src/lib/cmsQueries.ts";
 import { adaptPageContent } from "../src/lib/pageContentAdapter.ts";
-import { homeDesktopJpegWidths, homePrintPath, printDirectory, printPath, printWidths, type HomePrint } from "../src/lib/publishedPrints.ts";
+import { homeGalleryJpegWidths, homePrintPath, printDirectory, printPath, printWidths, type HomePrint, type PrintFormat } from "../src/lib/publishedPrints.ts";
 import type { CmsPageContent, HomePrintSection } from "../src/lib/cmsQueries.ts";
 
 const cache = "node_modules/.cache/gallery";
 const clientIndex = "node_modules/.tmp/published-prints.json";
-const homeDesktopIndex = "node_modules/.tmp/home-desktop-jpegs.json";
+const homeGalleryIndex = "node_modules/.tmp/home-gallery-jpegs.json";
 
 type Prepared = Record<string, number[]>;
-type PreparedPrints = { prints: Prepared; homeDesktopJpegs: Prepared };
+type PreparedPrints = { prints: Prepared; homeGalleryJpegs: Prepared };
 
 async function readSource<T>(url: URL | string, read: (response: Response) => Promise<T>, headers?: Record<string, string>, timeout = 30000): Promise<T> {
   for (let attempt = 0; ; attempt++) {
@@ -26,23 +26,23 @@ async function readSource<T>(url: URL | string, read: (response: Response) => Pr
   }
 }
 
-function homeDesktopWidths(page: CmsPageContent | null, base: string) {
+function homeGalleryWidths(page: CmsPageContent | null, base: string) {
   const byAsset = new Map<string, Set<number>>();
   if (!page) return byAsset;
   const sections = adaptPageContent(page, []).sections ?? [];
-  const add = (src: string, width: number) => {
+  const add = (src: string, sizes: readonly number[]) => {
     if (!src.startsWith(base)) return;
     const asset = src.slice(base.length).split("?")[0];
     const widths = byAsset.get(asset) ?? new Set<number>();
-    widths.add(width);
+    for (const width of sizes) widths.add(width);
     byAsset.set(asset, widths);
   };
   for (const section of sections) {
     if (section.kind === "gallery" && section.slotKey === "city" && section.presentation === "landscapeCarousel") {
-      for (const photo of section.photos) add(photo.src, homeDesktopJpegWidths.city);
+      for (const photo of section.photos) add(photo.src, homeGalleryJpegWidths.city);
     }
     if (section.kind === "banner" && section.slotKey === "harbor") {
-      add(section.photo.src, homeDesktopJpegWidths.harbor);
+      add(section.photo.src, homeGalleryJpegWidths.harbor);
     }
   }
   return byAsset;
@@ -57,35 +57,35 @@ async function printInput(base: string, asset: string) {
   });
 }
 
-async function writePrint(input: Buffer, asset: string, width: number) {
+async function writePrint(input: Buffer, asset: string, width: number, format?: PrintFormat) {
   const image = sharp(input).resize({ width, withoutEnlargement: true });
-  const output = width >= 960 ? image.jpeg({ quality: 90, progressive: true }) : image.webp({ quality: 84 });
-  const file = join(cache, printPath(asset, width));
+  const file = join(cache, printPath(asset, width, format));
+  const output = file.endsWith(".jpg") ? image.jpeg({ quality: 90, progressive: true }) : image.webp({ quality: 84 });
   const temp = file + "." + randomUUID() + ".part";
   await output.toFile(temp);
   await rename(temp, file);
 }
 
-async function hasPrint(asset: string, width: number) {
-  return Boolean(await stat(join(cache, printPath(asset, width))).then(file => file.size).catch(() => 0));
+async function hasPrint(asset: string, width: number, format?: PrintFormat) {
+  return Boolean(await stat(join(cache, printPath(asset, width, format))).then(file => file.size).catch(() => 0));
 }
 
 export async function preparePrints(project: string, dataset: string, ssr: boolean): Promise<PreparedPrints> {
   if (ssr) {
-    const [prints, homeDesktopJpegs] = await Promise.all([
+    const [prints, homeGalleryJpegs] = await Promise.all([
       readFile(clientIndex, "utf8").then(JSON.parse),
-      readFile(homeDesktopIndex, "utf8").then(JSON.parse).catch(error => {
+      readFile(homeGalleryIndex, "utf8").then(JSON.parse).catch(error => {
         if (error.code === "ENOENT") return {};
         throw error;
       }),
     ]);
-    return { prints, homeDesktopJpegs };
+    return { prints, homeGalleryJpegs };
   }
   const base = `https://cdn.sanity.io/images/${project}/${dataset}/`;
   const ready: Prepared = {};
-  const homeDesktopJpegs: Prepared = {};
+  const homeGalleryJpegs: Prepared = {};
   let assets: string[] = [];
-  let desktopWidths = new Map<string, Set<number>>();
+  let galleryWidths = new Map<string, Set<number>>();
   const [catalogue, page] = await Promise.allSettled([
     readSource(sanityReadQueryUrl(project, dataset, cmsPublicAssetUrlsQuery), res => res.json()),
     readSource(sanityReadQueryUrl(project, dataset, cmsHomeEntryModules), res => res.json(), undefined, 8000),
@@ -100,7 +100,7 @@ export async function preparePrints(project: string, dataset: string, ssr: boole
   }
   try {
     if (page.status === "rejected") throw page.reason;
-    desktopWidths = homeDesktopWidths((page.value as { result: CmsPageContent | null }).result, base);
+    galleryWidths = homeGalleryWidths((page.value as { result: CmsPageContent | null }).result, base);
   } catch (error) {
     console.warn("Homepage JPEG sizes unavailable; using the existing responsive images.", String(error));
   }
@@ -125,11 +125,11 @@ export async function preparePrints(project: string, dataset: string, ssr: boole
           await rename(tempMarker, marker);
         }
         ready[asset] = widths;
-        for (const width of desktopWidths.get(asset) ?? []) {
+        for (const width of galleryWidths.get(asset) ?? []) {
           if (width > widths.at(-1)!) continue;
           try {
-            if (!await hasPrint(asset, width)) await writePrint(input ??= await printInput(base, asset), asset, width);
-            (homeDesktopJpegs[asset] ??= []).push(width);
+            if (!await hasPrint(asset, width, "jpg")) await writePrint(input ??= await printInput(base, asset), asset, width, "jpg");
+            (homeGalleryJpegs[asset] ??= []).push(width);
           } catch (error) {
             console.warn(`Using existing homepage sizes for ${asset} at ${width}w`, String(error));
           }
@@ -143,20 +143,18 @@ export async function preparePrints(project: string, dataset: string, ssr: boole
   await mkdir("node_modules/.tmp", { recursive: true });
   await Promise.all([
     writeFile(clientIndex, JSON.stringify(ready)),
-    writeFile(homeDesktopIndex, JSON.stringify(homeDesktopJpegs)),
+    writeFile(homeGalleryIndex, JSON.stringify(homeGalleryJpegs)),
   ]);
   console.log(`Prepared static photographs: ${Object.keys(ready).length}/${assets.length}`);
-  return { prints: ready, homeDesktopJpegs };
+  return { prints: ready, homeGalleryJpegs };
 }
 
-export async function copyPrints({ prints, homeDesktopJpegs }: PreparedPrints, destination: string) {
+export async function copyPrints({ prints, homeGalleryJpegs }: PreparedPrints, destination: string) {
   for (const [asset, widths] of Object.entries(prints)) {
     await mkdir(join(destination, printDirectory, asset), { recursive: true });
-    const candidates = new Set([...widths, ...(homeDesktopJpegs[asset] ?? [])]);
-    await Promise.all([...candidates].map(width => {
-      const path = printPath(asset, width);
-      return copyFile(join(cache, path), join(destination, path));
-    }));
+    const files = new Set(widths.map(width => printPath(asset, width)));
+    for (const width of homeGalleryJpegs[asset] ?? []) files.add(printPath(asset, width, "jpg"));
+    await Promise.all([...files].map(file => copyFile(join(cache, file), join(destination, file))));
   }
 }
 
