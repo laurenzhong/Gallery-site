@@ -55,4 +55,4 @@ export { atlasDocumentMarkup, atlasPinPreloads } from "./atlasDocument";
 export { atlasFitOptions, atlasZoomOptions, maxClusterRadius } from "./lib/photoMapMarker";
 export const mapQueryUrl = project && sanityReadQueryUrl(project, import.meta.env.VITE_SANITY_DATASET ?? "production",
   cmsCatalogQuery("map", import.meta.env.VITE_PAGE_CONTENT_MODE !== "stable"));
-export { readingMarkup, readingQueryUrl } from "./readingDocument";
+export { loadStoryDocument, readingMarkup, readingQueryUrl, storyMarkup } from "./readingDocument";
