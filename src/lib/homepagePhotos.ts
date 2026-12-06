@@ -90,6 +90,7 @@ function schedule() {
     const active = items.filter(item => item.active);
 
     const activePhotos = active.filter(item => !item.rail);
+    const visibleTransfers = activePhotos.filter(item => item.visible).length;
     const start = (item: Work) => {
       item.active = true;
       item.image.fetchPriority = item.visible && !item.rail ? "high" : "low";
@@ -97,15 +98,19 @@ function schedule() {
     };
     if (primary.length) {
       const openSlots = Math.max(0, 2 - activePhotos.length);
-      const visibleTransfers = activePhotos.filter(item => item.visible).length;
       // Keep earlier transfers alive. After scrolling settles, free one slot for
       // the current view when earlier photos still occupy most of the queue.
       const reserveSlot = (activePhotos.length === 2 && visibleTransfers === 0) ||
         (openSlots === 0 && activePhotos.length < 4 && visibleTransfers < 2 && hasSettled()) ? 1 : 0;
       primary.slice(0, openSlots + reserveSlot).forEach(start);
-    } else if (!active.length && waiting.length) {
-      // Keep the visible carousel thumbnails behind the main photographs.
-      start(waiting[0]);
+    }
+    if (waiting.length) {
+      if (!primary.length && !visibleTransfers) {
+        // Visible main photos go first. Offscreen transfers can finish while
+        // up to two visible gallery thumbnails load at low priority.
+        const railSlots = Math.max(0, 2 - (active.length - activePhotos.length));
+        waiting.filter(item => item.rail).slice(0, railSlots).forEach(start);
+      }
     } else if (!active.length && !warmed) {
       const next = items.filter(item => item.nearby).sort((a, b) => distance(a) - distance(b))[0];
       if (!next || !hasSettled()) return;
