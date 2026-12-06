@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Gallery Safari 测速</title>
+<style>
+  :root { color-scheme: light; font: 17px/1.55 system-ui,sans-serif; background: #f2f4f1; color: #1d2622; }
+  body { margin: 0 auto; padding: 38px 22px; max-width: 460px; }
+  h1 { font-size: 29px; margin: 0 0 12px; }
+  p { margin: 0 0 14px; }
+  form, #message { background: #fff; border: 1px solid #dce4de; border-radius: 12px; padding: 16px; margin: 15px 0; }
+  label { display: block; margin-bottom: 6px; }
+  input, button { box-sizing: border-box; border: 1px solid #a8b9ac; font: inherit; display: block; width: 100%; min-height: 47px; border-radius: 8px; padding: 8px 10px; }
+  button { background: #285941; color: white; border-color: #285941; text-align: center; margin-top: 9px; }
+  button:disabled { opacity: .6; }
+  .small { font-size: 15px; color: #47554c; }
+</style>
+<main>
+  <h1>Gallery Safari 测速</h1>
+  <p>请在 Safari 无痕标签页打开本页。开启后请保持同一标签页在前台，等它自动返回本页。</p>
+  <p class="small">测试首页、Archive、Map 和 Balcony。报告包含各区块的耗时和加载底色。</p>
+  <form id="pair">
+    <label for="code">电脑报告页上的八位配对码</label>
+    <input id="code" name="pairing" type="text" inputmode="numeric" autocomplete="off" maxlength="8" pattern="[0-9]{8}" required>
+    <button type="submit">开始线上测速</button>
+  </form>
+  <p id="message" role="status" hidden></p>
+  <button id="retry" hidden>重新发送报告</button>
+</main>
+<script src="/iphone.js" defer></script>
+</html>
