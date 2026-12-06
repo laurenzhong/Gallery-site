@@ -147,7 +147,7 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
         : `{...(${entryQuery}), "printSections": ${cmsHomePrintSections}, "homePage": ${cmsHomeEntryModules}}`.replace(/\s+/g, ' '))
       const assetBase = 'https://cdn.sanity.io/images/' + projectId + '/' + dataset + '/'
       let coverFrame: { src: string; image: string } | undefined
-      const mirrorCover = async (hero: { src: string; width: number } | null | undefined, spec: Pick<typeof homeHeroImage, "widths" | "quality">, format: "webp" | "pjpg" = "webp") => {
+      const mirrorCover = async (hero: { src: string; width: number } | null | undefined, spec: Pick<typeof homeHeroImage, "widths" | "quality">, format: "webp" | "pjpg" = "webp", optionalWidth?: number) => {
         if (!hero?.src?.startsWith(assetBase) || !(hero.width > 0)) return
         const widths = [...new Set(spec.widths.map(width => Math.min(width, hero.width)))]
         const type = format === 'pjpg' ? 'image/jpeg' : 'image/webp'
@@ -161,9 +161,21 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
           const hash = createHash('sha256').update(source).digest('hex').slice(0, 12)
           return { width, source, fileName: 'assets/cover-' + width + '-' + hash + (format === 'pjpg' ? '.jpg' : '.webp') }
         }
+        const downloadWithRetry = (width: number) => download(width).catch(() => download(width))
+        const extra = optionalWidth && optionalWidth < hero.width && !widths.includes(optionalWidth)
+          ? downloadWithRetry(optionalWidth).catch(error => {
+            this.warn('Skipping optional homepage cover rendition ' + optionalWidth + 'w: ' + String(error))
+            return undefined
+          })
+          : undefined
         const images = []
         for (let start = 0; start < widths.length; start += 3) {
-          images.push(...await Promise.all(widths.slice(start, start + 3).map(width => download(width).catch(() => download(width)))))
+          images.push(...await Promise.all(widths.slice(start, start + 3).map(downloadWithRetry)))
+        }
+        const added = await extra
+        if (added) {
+          images.push(added)
+          images.sort((a, b) => a.width - b.width)
         }
         for (const { source, fileName } of images) this.emitFile({ type: 'asset', fileName, source })
         if (format === "webp") {
@@ -220,7 +232,7 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
         printPreviews = home.previews
         homeFormats = home.formats
         mirror = await mirrorCover(result?.hero, homeHeroImage)
-        desktopMirror = await mirrorCover(result?.hero, { widths: homeHeroImage.widths.filter(w => w >= 960), quality: 79 }, 'pjpg')
+        desktopMirror = await mirrorCover(result?.hero, { widths: homeHeroImage.widths.filter(w => w >= 960), quality: 79 }, 'pjpg', 1600)
       } catch (error) {
         this.warn('Using the responsive Sanity CDN cover directly for this build: ' + String(error))
       }
