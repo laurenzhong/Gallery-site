@@ -2,6 +2,7 @@
 export const printDirectory = "assets/prints-v1";
 export const printWidths = [160, 320, 480, 640, 960, 1400, 1920, 2340];
 export const homeGalleryJpegWidths = { city: [720, 1120], harbor: [800, 1600] } as const;
+export type ArchiveGridWebps = Record<string, { width: number; path: string }[]>;
 
 export type HomePrint = number | { width: number; hash: string };
 

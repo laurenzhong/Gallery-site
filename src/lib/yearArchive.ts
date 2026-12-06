@@ -1,5 +1,10 @@
 import { photos as localPhotos, type Photo } from "../data/photos";
-import { imageSrcSet, sizedImageUrl } from "./imageUrl";
+import { imageSrcSet, publishedAssetName, sizedImageUrl } from "./imageUrl";
+import { photoDeliveryUrl } from "./photoDelivery";
+import type { ArchiveGridWebps } from "./publishedPrints";
+
+declare const __ARCHIVE_GRID_WEBPS__: ArchiveGridWebps;
+const archiveGridWebps = typeof __ARCHIVE_GRID_WEBPS__ === "undefined" ? {} : __ARCHIVE_GRID_WEBPS__;
 
 export type ArchivePhoto = Photo & { hash: string };
 type Month = { key: string; label: string; photos: ArchivePhoto[] };
@@ -10,8 +15,16 @@ type ArchiveRow<T extends Dimensions> = { photos: T[]; width: number; height: nu
 
 export const gridSizes = "(max-width: 640px) 54vw, (max-width: 1000px) 33vw, (max-width: 1680px) 22vw, 340px";
 export const singleSizes = "(max-width: 640px) min(66vw, 360px), (max-width: 1000px) min(36vw, 360px), 360px";
-export const gridWidths = [320, 640, 960];
-export const justifiedWidths = [320, 480, 640, 768, 960, 1200, 1440];
+const gridWidths = [320, 640, 960];
+const justifiedWidths = [320, 480, 640, 768, 960, 1200, 1440];
+
+export function archiveImageSrcSet(src: string, justified = true) {
+  const sources = imageSrcSet(src, justified ? justifiedWidths : gridWidths);
+  const asset = justified && publishedAssetName(src);
+  const variants = asset ? archiveGridWebps[asset] : undefined;
+  if (!sources || !variants?.length) return sources;
+  return [sources, ...variants.map(({ width, path }) => `${photoDeliveryUrl("/" + path)} ${width}w`)].join(", ");
+}
 
 export function photoRatio(photo: Dimensions) {
   const ratio = photo.width / photo.height;
@@ -118,7 +131,7 @@ export function prepareArchive(photos: Photo[]) {
       link.as = "image";
       link.fetchPriority = "high";
       link.imageSizes = `${Math.ceil(row.height * photoRatio(photo))}px`;
-      link.imageSrcset = imageSrcSet(photo.src, justifiedWidths) ?? "";
+      link.imageSrcset = archiveImageSrcSet(photo.src) ?? "";
       link.href = sizedImageUrl(photo.src, 640);
       document.head.append(link);
     }

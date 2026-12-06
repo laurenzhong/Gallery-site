@@ -3,8 +3,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperti
 import { type Photo } from "../data/photos";
 import type { PhotoMeta, PhotoStory } from "../data/stories";
 import { useCatalogPhotoDetail, type GalleryContent } from "../lib/galleryContent";
-import { imageSrcSet, sizedImageUrl } from "../lib/imageUrl";
-import { collectArchive, gridSizes, gridWidths, justifiedWidths, layoutRows, photoRatio, singleSizes, type ArchivePhoto, type GridSize } from "../lib/yearArchive";
+import { sizedImageUrl } from "../lib/imageUrl";
+import { archiveImageSrcSet, collectArchive, gridSizes, layoutRows, photoRatio, singleSizes, type ArchivePhoto, type GridSize } from "../lib/yearArchive";
 import { AdvancedPhotoLightbox } from "./AdvancedPhotoLightbox";
 import { GalleryThumbnail, GalleryThumbnailsPaused, ScheduleVisiblePhotos } from "./GalleryThumbnail";
 import { BackToTop } from "./BackToTop";
@@ -62,7 +62,7 @@ function ArchiveMonth({ id, eager, children }: {
 function ArchiveImage({ photo, eager, first, sizes, justified }: {
   photo: ArchivePhoto; eager: boolean; first: boolean; sizes: string; justified: boolean;
 }) {
-  const sources = useMemo(() => photo.previewSrc ? undefined : imageSrcSet(photo.src, justified ? justifiedWidths : gridWidths),
+  const sources = useMemo(() => photo.previewSrc ? undefined : archiveImageSrcSet(photo.src, justified),
     [photo.src, photo.previewSrc, justified]);
   return <ScheduleVisiblePhotos value={!eager}><GalleryThumbnail src={photo.previewSrc ?? sizedImageUrl(photo.src, 640)} srcSet={sources}
     sizes={(eager ? "" : "auto, ") + sizes} width={photo.width} height={photo.height}
@@ -189,7 +189,7 @@ export default function YearArchiveExperiment({ includeLocal, justifyRows, cmsPh
       return <a key={photo.hash} href={`?${params}`} className="chronicle-photo-link"
         style={{ "--photo-ratio": photoRatio(photo) } as CSSProperties} aria-label={`Open ${photo.title}`}>
         {eager && <img src={photo.previewSrc ?? sizedImageUrl(photo.src, 640)}
-          srcSet={photo.previewSrc ? undefined : imageSrcSet(photo.src, justifiedWidths)} sizes={"auto, " + sizes}
+          srcSet={photo.previewSrc ? undefined : archiveImageSrcSet(photo.src)} sizes={"auto, " + sizes}
           width={photo.width} height={photo.height} loading="lazy" fetchPriority={eagerPhotos[0] === photo ? "high" : undefined} alt="" />}
       </a>;
     }

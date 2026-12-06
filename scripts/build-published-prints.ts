@@ -4,15 +4,21 @@ import { createHash, randomUUID } from "node:crypto";
 import sharp from "sharp";
 import { cmsHomeEntryModules, cmsPublicAssetUrlsQuery, sanityReadQueryUrl } from "../src/lib/cmsQueries.ts";
 import { adaptPageContent } from "../src/lib/pageContentAdapter.ts";
-import { homeGalleryJpegWidths, homePrintPath, printDirectory, printPath, printWidths, type HomePrint, type PrintFormat } from "../src/lib/publishedPrints.ts";
+import { homeGalleryJpegWidths, homePrintPath, printDirectory, printPath, printWidths, type ArchiveGridWebps, type HomePrint, type PrintFormat } from "../src/lib/publishedPrints.ts";
 import type { CmsPageContent, HomePrintSection } from "../src/lib/cmsQueries.ts";
 
 const cache = "node_modules/.cache/gallery";
 const clientIndex = "node_modules/.tmp/published-prints.json";
 const homeGalleryIndex = "node_modules/.tmp/home-gallery-jpegs.json";
+const archiveGridIndex = "node_modules/.tmp/archive-grid-webps.json";
+const archiveGridPilotAssets = new Set([
+  "c9c9d112e60bc8e23fc684117fb6ba31b9cf509d-3984x2656.jpg",
+  "5e92adcdfd6bccd5fab535e4967df16a03b31222-3984x2656.jpg",
+]);
+const archiveGridWidths = [768, 1120];
 
 type Prepared = Record<string, number[]>;
-type PreparedPrints = { prints: Prepared; homeGalleryJpegs: Prepared };
+type PreparedPrints = { prints: Prepared; homeGalleryJpegs: Prepared; archiveGridWebps: ArchiveGridWebps };
 
 async function readSource<T>(url: URL | string, read: (response: Response) => Promise<T>, headers?: Record<string, string>, timeout = 30000): Promise<T> {
   for (let attempt = 0; ; attempt++) {
@@ -70,20 +76,33 @@ async function hasPrint(asset: string, width: number, format?: PrintFormat) {
   return Boolean(await stat(join(cache, printPath(asset, width, format))).then(file => file.size).catch(() => 0));
 }
 
+async function writeArchiveGridWebp(input: Buffer, asset: string, width: number) {
+  const bytes = await sharp(input).resize({ width, withoutEnlargement: true }).webp({ quality: 90 }).toBuffer();
+  const hash = createHash("sha256").update(bytes).digest("hex").slice(0, 12);
+  const path = `${printDirectory}/${asset}/${width}.${hash}.webp`;
+  const file = join(cache, path);
+  const temp = file + "." + randomUUID() + ".part";
+  await writeFile(temp, bytes);
+  await rename(temp, file);
+  return { width, path };
+}
+
 export async function preparePrints(project: string, dataset: string, ssr: boolean): Promise<PreparedPrints> {
   if (ssr) {
-    const [prints, homeGalleryJpegs] = await Promise.all([
+    const [prints, homeGalleryJpegs, archiveGridWebps] = await Promise.all([
       readFile(clientIndex, "utf8").then(JSON.parse),
       readFile(homeGalleryIndex, "utf8").then(JSON.parse).catch(error => {
         if (error.code === "ENOENT") return {};
         throw error;
       }),
+      readFile(archiveGridIndex, "utf8").then(JSON.parse),
     ]);
-    return { prints, homeGalleryJpegs };
+    return { prints, homeGalleryJpegs, archiveGridWebps };
   }
   const base = `https://cdn.sanity.io/images/${project}/${dataset}/`;
   const ready: Prepared = {};
   const homeGalleryJpegs: Prepared = {};
+  const archiveGridWebps: ArchiveGridWebps = {};
   let assets: string[] = [];
   let galleryWidths = new Map<string, Set<number>>();
   const [catalogue, page] = await Promise.allSettled([
@@ -134,6 +153,17 @@ export async function preparePrints(project: string, dataset: string, ssr: boole
             console.warn(`Using existing homepage sizes for ${asset} at ${width}w`, String(error));
           }
         }
+        if (archiveGridPilotAssets.has(asset)) {
+          try {
+            input ??= await printInput(base, asset);
+            for (const width of archiveGridWidths.filter(width => width <= widths.at(-1)!)) {
+              const variant = await writeArchiveGridWebp(input, asset, width);
+              (archiveGridWebps[asset] ??= []).push(variant);
+            }
+          } catch (error) {
+            console.warn(`Using existing Archive sizes for ${asset}`, String(error));
+          }
+        }
       } catch (error) {
         console.warn("Using gallery proxy for", asset, String(error));
       }
@@ -144,16 +174,18 @@ export async function preparePrints(project: string, dataset: string, ssr: boole
   await Promise.all([
     writeFile(clientIndex, JSON.stringify(ready)),
     writeFile(homeGalleryIndex, JSON.stringify(homeGalleryJpegs)),
+    writeFile(archiveGridIndex, JSON.stringify(archiveGridWebps)),
   ]);
   console.log(`Prepared static photographs: ${Object.keys(ready).length}/${assets.length}`);
-  return { prints: ready, homeGalleryJpegs };
+  return { prints: ready, homeGalleryJpegs, archiveGridWebps };
 }
 
-export async function copyPrints({ prints, homeGalleryJpegs }: PreparedPrints, destination: string) {
+export async function copyPrints({ prints, homeGalleryJpegs, archiveGridWebps }: PreparedPrints, destination: string) {
   for (const [asset, widths] of Object.entries(prints)) {
     await mkdir(join(destination, printDirectory, asset), { recursive: true });
     const files = new Set(widths.map(width => printPath(asset, width)));
     for (const width of homeGalleryJpegs[asset] ?? []) files.add(printPath(asset, width, "jpg"));
+    for (const variant of archiveGridWebps[asset] ?? []) files.add(variant.path);
     await Promise.all([...files].map(file => copyFile(join(cache, file), join(destination, file))));
   }
 }
