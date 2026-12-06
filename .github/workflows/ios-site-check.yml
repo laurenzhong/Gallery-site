@@ -1,0 +1,41 @@
+name: Build Gallery iPhone site check
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'ios/GallerySiteCheck/**'
+      - 'ios/GallerySiteCheck.xcodeproj/**'
+      - '.github/workflows/ios-site-check.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build for iPhone
+        run: |
+          xcodebuild -project ios/GallerySiteCheck.xcodeproj -target GallerySiteCheck \
+            -configuration Release -sdk iphoneos ARCHS=arm64 CODE_SIGNING_ALLOWED=NO \
+            CONFIGURATION_BUILD_DIR="$RUNNER_TEMP/product" build
+      - name: Package for personal signing
+        run: |
+          app="$RUNNER_TEMP/product/GallerySiteCheck.app"
+          plutil -lint "$app/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Print :NSLocalNetworkUsageDescription' "$app/Info.plist"
+          lipo "$app/GallerySiteCheck" -verify_arch arm64
+          test -s "$app/probe.js"
+          test -s "$app/plan.json"
+          mkdir -p "$RUNNER_TEMP/package/Payload"
+          ditto "$app" "$RUNNER_TEMP/package/Payload/GallerySiteCheck.app"
+          cd "$RUNNER_TEMP/package"
+          /usr/bin/zip -qry "$GITHUB_WORKSPACE/GallerySiteCheck.ipa" Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GallerySiteCheck-iPhone
+          path: GallerySiteCheck.ipa
+          if-no-files-found: error

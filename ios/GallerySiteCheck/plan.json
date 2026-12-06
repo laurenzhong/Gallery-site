@@ -1,0 +1,42 @@
+[
+  {
+    "path": "/",
+    "label": "首页",
+    "steps": [
+      {"label":"Hero 封面","target":".hero","images":".hero-image, .hero img","entry":true},
+      {"label":"精选相册","target":"#content-home-featured","images":"img"},
+      {"label":"Landscape 主图与缩略图","target":"#content-home-landscape","images":".landscape-image--active, .landscape-thumb img","scroll":".landscape-thumbs","carousel":true},
+      {"label":"Quiet Moments","target":"#content-home-quiet","images":"img"},
+      {"label":"横幅","target":"#content-home-banner","images":"img"},
+      {"label":"City 主图与缩略图","target":"#content-home-city","images":".landscape-image--active, .landscape-thumb img","scroll":".landscape-thumbs","carousel":true},
+      {"label":"Harbor 主图与缩略图","target":"#content-home-harbor-carousel","images":".landscape-image--active, .landscape-thumb img","scroll":".landscape-thumbs","carousel":true},
+      {"label":"Harbor 叠放照片","target":"#content-home-harbor-stack","images":"img"},
+      {"label":"Harbor 方形照片","target":"#content-home-harbor-square","images":"img"},
+      {"label":"首页页脚","target":"footer.site-footer"}
+    ]
+  },
+  {
+    "path": "/archive",
+    "label": "Archive",
+    "steps": [
+      {"label":"Archive 首屏","target":"main","entry":true,"ready":".chronicle-summary"},
+      {"label":"Archive 第一屏照片","target":".chronicle-grid:not(#archive-loading-track)","images":"img"}
+    ]
+  },
+  {
+    "path": "/map",
+    "label": "Map",
+    "steps": [
+      {"label":"Map 首屏","target":"main","entry":true,"ready":".map-hub-demo"},
+      {"label":"Map 地图与底图","target":".photo-map-experiment__map","images":".leaflet-tile-pane img"}
+    ]
+  },
+  {
+    "path": "/balcony",
+    "label": "Balcony",
+    "steps": [
+      {"label":"Balcony 首屏","target":"main","entry":true,"ready":".balcony-intro"},
+      {"label":"Balcony 开场照片","target":".balcony-page .balcony-hero, .balcony-page .balcony-gallery","images":"img"}
+    ]
+  }
+]
