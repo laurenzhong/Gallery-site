@@ -3,7 +3,7 @@ import { BalconyView } from "./components/BalconyView";
 import { PageSections } from "./components/GallerySections";
 import { Header } from "./components/Header";
 import { cmsPublishedPagesQuery, sanityReadQueryUrl } from "./lib/cmsQueries";
-import { balconyHeroImage, imageSrcSet, sizedImageUrl, type BalconyImages } from "./lib/imageUrl";
+import { balconyHeroImage, galleryOriginalSource, imageSrcSet, sizedImageUrl, type BalconyImages } from "./lib/imageUrl";
 import { adaptPublishedPages } from "./lib/pageContentAdapter";
 import type { PublishedPages } from "./lib/sanity";
 
@@ -16,10 +16,11 @@ export function balconyDocument(pages: PublishedPages, assets: BalconyImages | n
   const layout = page?.photobalconyLayout;
   const hero = layout?.heroPhoto;
   if (!hero || !page) return;
-  const mirror = assets?.hero?.src === hero.src ? assets.hero : undefined;
-  const firstFrame = assets?.firstFrame?.src === hero.src ? assets.firstFrame : undefined;
-  const sources = new Set(layout.chapters?.flatMap(chapter => chapter.galleries.flatMap(g => g.photos.map(p => p.src))));
-  const photos = new Map(assets?.photos.map(photo => [photo.src, photo]));
+  const heroSource = galleryOriginalSource(hero.src);
+  const mirror = assets?.hero && galleryOriginalSource(assets.hero.src) === heroSource ? assets.hero : undefined;
+  const firstFrame = assets?.firstFrame && galleryOriginalSource(assets.firstFrame.src) === heroSource ? assets.firstFrame : undefined;
+  const sources = new Set(layout.chapters?.flatMap(chapter => chapter.galleries.flatMap(g => g.photos.map(p => galleryOriginalSource(p.src)))));
+  const photos = new Map(assets?.photos.map(photo => [galleryOriginalSource(photo.src), photo]));
   const galleryMirrors = [];
   const rules = [];
   let inlineBudget = 320 * 1024;

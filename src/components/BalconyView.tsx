@@ -3,7 +3,7 @@ import type { PointerEvent as ReactPointerEvent } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { Photo } from "../data/photos";
 import type { PhotoMeta, PhotoStory } from "../data/stories";
-import { balconyHeroImage, type CoverMirror, imageSrcSet, sizedImageUrl } from "../lib/imageUrl";
+import { balconyHeroImage, type CoverMirror, galleryOriginalSource, imageSrcSet, sizedImageUrl } from "../lib/imageUrl";
 import { chaptersFromLegacyBalcony, type BalconyGallery, type PhotobalconyLayout, type PhotobalconyPeriod } from "../lib/photobalconyLayout";
 import { photoPath } from "../lib/routes";
 import { GalleryThumbnail, GalleryThumbnailLookAhead, GalleryThumbnailsPaused } from "./GalleryThumbnail";
@@ -66,7 +66,7 @@ function BalconyThumbnail({ photo, src, srcSet, ...props }: ImgHTMLAttributes<HT
   photo: Photo;
   homepageSlot?: string;
 }) {
-  const mirror = useContext(galleryImages)?.get(photo.src);
+  const mirror = useContext(galleryImages)?.get(galleryOriginalSource(photo.src));
   const [failed, setFailed] = useState(false);
   const local = !failed && mirror;
   return <GalleryThumbnail {...props} src={local ? local.fallback : src} srcSet={local ? local.srcset : srcSet}
@@ -84,7 +84,7 @@ function PhotoButton({
   onOpen,
 }: PhotoButtonProps) {
   return (
-    <button type="button" className={className} data-balcony-photo={photo.src} onClick={(event) => onOpen(photo, event.currentTarget)} aria-label={`Open ${photo.title}`}>
+    <button type="button" className={className} data-balcony-photo={galleryOriginalSource(photo.src)} onClick={(event) => onOpen(photo, event.currentTarget)} aria-label={`Open ${photo.title}`}>
       <BalconyThumbnail
         photo={photo}
         homepageSlot={homepageSlot}
@@ -103,9 +103,10 @@ function PhotoButton({
 
 function BalconyHero({ photo, mirror, firstFrame }: { photo: Photo; mirror?: CoverMirror; firstFrame?: string }) {
   const [mirrorFailed, setMirrorFailed] = useState(false);
-  const useMirror = !mirrorFailed && mirror?.src === photo.src;
+  const source = galleryOriginalSource(photo.src);
+  const useMirror = !mirrorFailed && mirror && galleryOriginalSource(mirror.src) === source;
   return (
-    <div className="balcony-hero" data-balcony-photo={photo.src}>
+    <div className="balcony-hero" data-balcony-photo={source}>
       <picture>
         {firstFrame && <source type="image/avif" srcSet={firstFrame} />}
         <img className="balcony-first-frame" src={sizedImageUrl(photo.src, 768, 52)}
@@ -194,7 +195,7 @@ function BalconyCarousel({ title, photos, onOpen }: BalconyCarouselProps) {
       <button
         type="button"
         className="balcony-carousel-main"
-        data-balcony-photo={active.src}
+        data-balcony-photo={galleryOriginalSource(active.src)}
         onClick={handleOpen}
         onPointerDown={handlePointerDown}
         onPointerUp={handlePointerUp}
@@ -245,7 +246,7 @@ function BalconyCarousel({ title, photos, onOpen }: BalconyCarouselProps) {
 
 export function BalconyView({ photos, layout, photoMeta, photoStories, storyCoverIds, coverMirror, firstFrame, galleryMirrors, serverDocument }: BalconyViewProps) {
   const [lightboxState, setLightboxState] = useState<{ photos: Photo[]; index: number } | null>(null);
-  const mirrors = useMemo(() => new Map(galleryMirrors?.map(photo => [photo.src, photo])), [galleryMirrors]);
+  const mirrors = useMemo(() => new Map(galleryMirrors?.map(photo => [galleryOriginalSource(photo.src), photo])), [galleryMirrors]);
   const pageRef = useRef<HTMLElement>(null);
   const openingPreview = useRef<{ photoId: string; src: string } | undefined>(undefined);
 
@@ -315,8 +316,8 @@ export function BalconyView({ photos, layout, photoMeta, photoStories, storyCove
 
   return (
     <article ref={pageRef} className="balcony-page" aria-labelledby="balcony-title">
-      {content.hero && <BalconyHero key={content.hero.src} photo={content.hero} mirror={coverMirror}
-        firstFrame={firstFrame?.src === content.hero.src ? firstFrame.image : undefined} />}
+      {content.hero && <BalconyHero key={galleryOriginalSource(content.hero.src)} photo={content.hero} mirror={coverMirror}
+        firstFrame={firstFrame && galleryOriginalSource(firstFrame.src) === galleryOriginalSource(content.hero.src) ? firstFrame.image : undefined} />}
 
       <header className="balcony-intro">
         <h1 id="balcony-title">{layout?.title?.trim() || DEFAULT_BALCONY_TITLE}</h1>

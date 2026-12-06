@@ -32,6 +32,7 @@ import {
   type PortableTextBlock,
 } from "./cmsQueries";
 import type { prepareArchive } from "./yearArchive";
+import { galleryDisplayQuery } from "./imageUrl";
 import type { HomepageLayout } from "./homepageLayout";
 import { adaptPublishedPages, galleryPhotoLimit, pagePhotoPlacements, sectionPhotoReferences } from "./pageContentAdapter";
 import { usesPublishedPageContent } from "./pageContentPages";
@@ -196,7 +197,7 @@ function toPhoto(photo: CmsPhoto): Photo | null {
   };
 }
 
-const IMAGE_CDN_PARAMS = "?w=2560&q=90&auto=format&fit=max";
+const IMAGE_CDN_PARAMS = galleryDisplayQuery;
 
 function resolvePhotoSrc(
   sanityUrl: string | undefined,
