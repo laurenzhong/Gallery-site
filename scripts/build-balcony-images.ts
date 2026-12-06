@@ -35,7 +35,7 @@ export async function buildBalconyImages(page: CmsPageContent, assetBase: string
       const candidates = [];
       for (const width of new Set(widths.map(w => Math.min(w, meta.width)))) {
         const pipeline = resize(width);
-        const bytes = format === "avif" ? await pipeline.avif({ quality: 57, effort: 4 }).toBuffer()
+        const bytes = format === "avif" ? await pipeline.avif({ quality: 54, effort: 4 }).toBuffer()
           : await pipeline.webp({ quality: 79, effort: 4 }).toBuffer();
         const hash = createHash("sha256").update(bytes).digest("hex").slice(0, 12);
         const file = "assets/cover-" + width + "-" + hash + "." + format;
