@@ -32,6 +32,7 @@ import {
   type PortableTextBlock,
 } from "./cmsQueries";
 import type { prepareArchive } from "./yearArchive";
+import { galleryDisplayQuery } from "./imageUrl";
 import type { HomepageLayout } from "./homepageLayout";
 import { adaptPublishedPages, galleryPhotoLimit, pagePhotoPlacements, sectionPhotoReferences } from "./pageContentAdapter";
 import { usesPublishedPageContent } from "./pageContentPages";
@@ -196,7 +197,7 @@ function toPhoto(photo: CmsPhoto): Photo | null {
   };
 }
 
-const IMAGE_CDN_PARAMS = "?w=2560&q=90&auto=format&fit=max";
+const IMAGE_CDN_PARAMS = galleryDisplayQuery;
 
 function resolvePhotoSrc(
   sanityUrl: string | undefined,
@@ -319,7 +320,7 @@ function collectPhotobalconyReferencedPhotos(layout: CmsPhotobalconyLayout | nul
   });
 }
 
-function toPhotoStories(stories: CmsStory[], photos: Photo[], placements: ReturnType<typeof pagePhotoPlacements>) {
+function toPhotoStories(stories: CmsStory[], photos: Photo[], placements: { has(id: string): boolean }) {
   const photosById = new Map(photos.map((photo) => [photo.id, photo]));
   return stories.reduce<Record<string, PhotoStory[]>>((storiesByFilename, story) => {
     const cover = story.coverPhoto;
@@ -491,6 +492,23 @@ export type CmsGalleryDocuments = {
   photobalconyLayout: CmsPhotobalconyLayout | null;
   pageContent?: CmsPageContent[] | null;
 };
+
+export type CmsStoryDocument = Pick<CmsGalleryDocuments, "photos" | "stories" | "siteSettings">;
+
+export function adaptStoryDocument(documents: CmsStoryDocument): GalleryContent {
+  const photos = documents.photos.map(toPhoto).filter((photo): photo is Photo => photo !== null);
+  const covers = new Set(documents.stories.flatMap(story => story.coverPhoto?.id ? [story.coverPhoto.id] : []));
+  return {
+    ...staticContent,
+    photos,
+    photoMeta: toPhotoMeta(documents.photos),
+    photoStories: toPhotoStories(documents.stories, photos, covers),
+    aboutData: toAboutData(documents.siteSettings),
+    siteTitle: documents.siteSettings?.siteTitle?.trim() || undefined,
+    source: "cms",
+    isLoading: false,
+  };
+}
 
 export function validateGalleryContent(documents: CmsGalleryDocuments, balconyPlacements = documents.photobalconyLayout) {
   const content = toGalleryContent(documents, balconyPlacements);
@@ -811,7 +829,8 @@ export function useGalleryContent({
     : loadHome ? CMS_HOME_CACHE_KEY : CMS_CONTENT_CACHE_KEY;
   const [catalogResult, setCatalogResult] = useState<{ page: CatalogPage; content: GalleryContent }>();
   const initialReading = loadJournal ? window.__readingDocument : undefined;
-  const [content, setContent] = useState<GalleryContent>(() => initialReading ? validateGalleryContent(initialReading) : ({
+  const initialStory = loadJournal ? window.__storyDocument : undefined;
+  const [content, setContent] = useState<GalleryContent>(() => initialStory ? adaptStoryDocument(initialStory) : initialReading ? validateGalleryContent(initialReading) : ({
     ...(!catalogPage && !useStudioDocuments && isSanityConfigured()
       ? readCachedCmsContent(useCacheInDevelopment, cacheKey) ??
         (loadJournal || loadHome ? readCachedCmsContent(useCacheInDevelopment, CMS_CONTENT_CACHE_KEY) : undefined) ?? staticContent
@@ -822,7 +841,7 @@ export function useGalleryContent({
   const [journalPages, setJournalPages] = useState<CmsPageContent[] | undefined>(() => initialReading?.pageContent ?? undefined);
 
   useEffect(() => {
-    if (initialReading || useStudioDocuments || !isSanityConfigured()) {
+    if (initialReading || initialStory || useStudioDocuments || !isSanityConfigured()) {
       return;
     }
 
@@ -870,7 +889,7 @@ export function useGalleryContent({
     return () => {
       isMounted = false;
     };
-  }, [cacheKey, loadAbout, catalogPage, loadHome, loadJournal, initialArchive, initialReading, useStudioDocuments]);
+  }, [cacheKey, loadAbout, catalogPage, loadHome, loadJournal, initialArchive, initialReading, initialStory, useStudioDocuments]);
 
   const previewContent = useMemo(() => {
     if (!studioPreview) return undefined;

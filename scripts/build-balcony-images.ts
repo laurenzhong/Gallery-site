@@ -53,11 +53,13 @@ export async function buildBalconyImages(page: CmsPageContent, assetBase: string
     if (gallery.has(src)) {
       const portrait = meta.height > meta.width;
       const base = await resize(portrait ? 320 : 480).avif({ quality: 38, effort: 4 }).toBuffer();
+      const placeholder = await resize(32).webp({ quality: 45 }).toBuffer();
       const photo = await renditions(portrait ? [400, 640, 800, 1200, 1600] : [480, 800, 1200, 1600, 2000, 2400], "webp");
       const hash = createHash("sha256").update(base).digest("hex").slice(0, 12);
       const frameFile = "assets/cover-" + (portrait ? 320 : 480) + "-" + hash + ".avif";
       emit(frameFile, base);
-      assets.photos.push({ ...photo, firstFrameUrl: photoDeliveryUrl("/" + frameFile, useCdn), firstFrame: "data:image/avif;base64," + base.toString("base64") });
+      assets.photos.push({ ...photo, firstFrameUrl: photoDeliveryUrl("/" + frameFile, useCdn),
+        placeholder: "data:image/webp;base64," + placeholder.toString("base64") });
     }
   }
   // Each worker decodes one source at a time, bounding build memory for large galleries.

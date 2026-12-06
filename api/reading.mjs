@@ -23,18 +23,20 @@ export default async function handler(request, response) {
   response.setHeader("Cache-Control", "no-store");
   if (renderer.readingQueryUrl) {
     try {
-      const query = await fetch(renderer.readingQueryUrl, { signal: AbortSignal.timeout(3000) });
-      if (query.ok) {
-        const { result } = await query.json();
-        const url = new URL(request.url, "https://localhost");
-        const match = /^\/stories\/([^/]+)\/?$/.exec(url.pathname);
-        const slug = match ? decodeURIComponent(match[1]) : url.searchParams.get("slug");
-        const markup = renderer.readingMarkup(result, slug);
+      const url = new URL(request.url, "https://localhost");
+      const match = /^\/stories\/([^/]+)\/?$/.exec(url.pathname);
+      const slug = match ? decodeURIComponent(match[1]) : url.searchParams.get("slug");
+      const result = slug ? await renderer.loadStoryDocument(slug) :
+        await fetch(renderer.readingQueryUrl, { signal: AbortSignal.timeout(3000) }).then(query =>
+          query.ok ? query.json().then(body => body.result) : undefined);
+      if (result) {
+        const markup = slug ? renderer.storyMarkup(result, slug) : renderer.readingMarkup(result);
         if (markup) {
           const state = JSON.stringify(result).replace(/</g, "\\u003c");
           const cover = await readingCoverStyle(markup);
+          const stateName = slug ? "__storyDocument" : "__readingDocument";
           const html = shell.replace('</head>', () => cover + '</head>').replace('<div id="root"></div>', () =>
-            '<div id="root">' + markup + '</div><script>window.__readingDocument=' + state + '</script>');
+            '<div id="root">' + markup + '</div><script>window.' + stateName + '=' + state + '</script>');
           response.setHeader("Cache-Control", "public, max-age=0, must-revalidate");
           response.setHeader("Vercel-CDN-Cache-Control", "public, s-maxage=30, stale-while-revalidate=30");
           return response.end(html);

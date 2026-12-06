@@ -725,6 +725,36 @@ export function cmsJournalQuery(readPages: boolean) {
   }`;
 }
 
+export function cmsStoryRouteIndexQuery(readPages: boolean) {
+  return `{
+    "photos": ${cmsVisiblePhotos} {
+      "id": _id, title, "slug": slug.current, "categoryId": category._ref, "category": category->title,
+      "src": image.asset->url, "filename": coalesce(sourceFilename, image.asset->originalFilename)
+    },
+    "stories": *[${cmsStoryPublicationFilter}] | order(coalesce(orderRank, "zzzzzz") asc, publishedAt desc) {
+      "id": _id, title, "slug": slug.current, "coverPhoto": coverPhoto->{"id": _id}
+    },
+    "siteSettings": *[_type == "siteSettings"] | order((_id == "siteSettings-main") desc, _id asc)[0] {
+      "heroPhoto": heroPhoto->{"id": _id}
+    },
+    ${cmsPlacementReferences(readPages)}
+  }`;
+}
+
+export function cmsStoryDetailQuery(match: "slug" | "id") {
+  const target = match === "slug" ? "slug.current" : "_id";
+  return `{
+    "target": *[${cmsStoryPublicationFilter} && ${target} == $match] | order(coalesce(orderRank, "zzzzzz") asc, publishedAt desc)[0] {
+      "id": _id, "photoIds": array::unique(array::compact([coverPhoto._ref] + coalesce(relatedPhotos[]._ref, [])))
+    },
+    "siteSettings": ${cmsSiteSettingsQuery}
+  }{
+    "id": target.id, siteSettings,
+    "photos": *[${visiblePhotoFilter} && _id in ^.target.photoIds] | ${photoOrder} ${cmsPhotoProjection},
+    "stories": ${cmsStoriesWithPhotoFields('"id": _id', " && coverPhoto._ref in ^.target.photoIds")}
+  }`;
+}
+
 export const cmsPageDraftQuery = `{
   "document": *[_type == "pageContent" && _id == $id][0] ${cmsPageContentFields()},
   "photos": ${cmsVisiblePhotos} {${cmsPagePhotoFields}}

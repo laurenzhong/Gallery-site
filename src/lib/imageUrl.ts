@@ -7,6 +7,12 @@ const published: Record<string, number[]> = typeof __PUBLISHED_PRINTS__ === "und
 const homeGalleryJpegs: Record<string, number[]> = typeof __HOME_GALLERY_JPEGS__ === "undefined" ? {} : __HOME_GALLERY_JPEGS__;
 export const galleryAssetBase = "https://cdn.sanity.io/images/zj2ik922/production/";
 export const galleryMediaBase = "/gallery-media/";
+export const galleryDisplayQuery = "?w=2560&q=90&auto=format&fit=max";
+
+export function galleryOriginalSource(src: string) {
+  return src.startsWith("https://cdn.sanity.io/images/") && src.endsWith(galleryDisplayQuery)
+    ? src.slice(0, -galleryDisplayQuery.length) : src;
+}
 
 export function galleryImageUrl(src: string) {
   return src.startsWith(galleryAssetBase) ? photoDeliveryUrl(galleryMediaBase + src.slice(galleryAssetBase.length)) : src;
@@ -21,7 +27,7 @@ export function sizedImageUrl(src: string, width: number, quality = 82) {
 export function publishedAssetName(src: string) {
   if (!src.startsWith(galleryAssetBase)) return;
   const [asset, query] = src.slice(galleryAssetBase.length).split("?");
-  if (published[asset] && (!query || query === "w=2560&q=90&auto=format&fit=max")) return asset;
+  if (published[asset] && (!query || "?" + query === galleryDisplayQuery)) return asset;
 }
 
 function publishedSize(src: string, width: number, quality: number) {
@@ -86,7 +92,7 @@ export function loadedLightboxImages(src: string, loaded: string[], origin: stri
       const width = Number(name.split(".")[0]);
       const filename = asset.slice(galleryAssetBase.length);
       if (Number.isInteger(width) && width > 0 && asset.startsWith(galleryAssetBase) &&
-          (!src.includes("?") || src === asset + "?w=2560&q=90&auto=format&fit=max") &&
+          (!src.includes("?") || src === asset + galleryDisplayQuery) &&
           /^\d+(?:\.[a-f0-9]{12})?\.avif$/.test(name) &&
           delivered === origin + "/" + printDirectory + "/" + filename + "/" + name) {
         candidates.push({ src: candidate, width, quality: 0 });
@@ -111,11 +117,12 @@ export function loadedLightboxImages(src: string, loaded: string[], origin: stri
 }
 
 export type CoverMirror = { type: "image/webp" | "image/avif"; src: string; srcset: string; fallback: string };
+export type BalconyChapterImage = CoverMirror & { firstFrameUrl: string; placeholder: string };
 
 export type BalconyImages = {
   hero?: CoverMirror;
   firstFrame?: { src: string; image: string };
-  photos: (CoverMirror & { firstFrame: string; firstFrameUrl: string })[];
+  photos: BalconyChapterImage[];
 };
 
 export const homeHeroImage = {

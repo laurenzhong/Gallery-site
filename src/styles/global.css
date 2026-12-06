@@ -1237,9 +1237,17 @@ html[data-entry-route="balcony"] #root:empty::before {
 }
 
 .balcony-page button[data-balcony-photo] {
+  isolation: isolate;
   background-position: center;
   background-repeat: no-repeat;
   background-size: cover;
+}
+
+.balcony-chapter-preview {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
 }
 
 .balcony-carousel-main {
