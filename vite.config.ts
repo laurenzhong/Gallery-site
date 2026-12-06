@@ -402,11 +402,12 @@ export default defineConfig(async ({ mode, command, isSsrBuild }): Promise<UserC
   const sanityProjectId = env.VITE_SANITY_PROJECT_ID || 'zj2ik922'
   const cmsProxy = env.SANITY_DEV_HTTPS_PROXY
   const prints = isPublishedGalleryBuild
-    ? await preparePrints(env.VITE_SANITY_PROJECT_ID, 'production', Boolean(isSsrBuild)) : {}
+    ? await preparePrints(env.VITE_SANITY_PROJECT_ID, 'production', Boolean(isSsrBuild)) : { prints: {}, homeDesktopJpegs: {} }
 
   return {
     define: {
-      __PUBLISHED_PRINTS__: JSON.stringify(prints),
+      __PUBLISHED_PRINTS__: JSON.stringify(prints.prints),
+      __HOME_DESKTOP_JPEGS__: JSON.stringify(prints.homeDesktopJpegs),
       __GALLERY_IMAGE_CDN__: JSON.stringify(useImageCdn),
       __ARCHIVE_CAPTURE_DATES__: JSON.stringify(Object.fromEntries(archiveSnapshot
         .filter(photo => photo.capturedAt)
@@ -448,7 +449,7 @@ export default defineConfig(async ({ mode, command, isSsrBuild }): Promise<UserC
       { name: 'published-photo-files', apply: 'build', async writeBundle(options) {
         const dist = options.dir ?? 'dist'
         await copyPrints(prints, dist)
-        if (useImageCdn) await writeGalleryImageManifest(dist, prints)
+        if (useImageCdn) await writeGalleryImageManifest(dist, prints.prints)
       } },
       {
         name: 'privacy-entry',
