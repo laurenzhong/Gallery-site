@@ -32,7 +32,7 @@
     ]
   },
   {
-    "path": "/balcony",
+    "path": "/photobalcony",
     "label": "Balcony",
     "steps": [
       {"label":"Balcony 首屏","target":"main","entry":true,"ready":".balcony-intro"},

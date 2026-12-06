@@ -68,7 +68,7 @@
     if (!step.images) return [];
     const tiles = step.target.includes("__map");
     return [...root.querySelectorAll(step.images)].filter(image => {
-      if (!tiles && !visible(image, image.closest(".landscape-thumbs"))) return false;
+      if (!tiles && !visible(image, image.closest(".landscape-thumbs, .gallery-rail, .plants-reference-squares"))) return false;
       if (image.matches(".landscape-image--previous, .balcony-carousel-image--previous")) return false;
       if (!tiles) return true;
       const rect = image.getBoundingClientRect();
@@ -135,18 +135,18 @@
             if (image.isConnected && (image.currentSrc || image.src) === url) item.decodedMs = elapsed();
           }).catch(() => { item.pending = false; });
         }
-        if (item.decodedMs === null) {
+        if (item.decodedMs === null && !image.naturalWidth) {
           const color = neutralBackground(image.parentElement || image, root);
           if (color) {
             const key = group + color.kind + color.color;
             waitingBackgrounds.add(key);
             if (!observedBackgrounds.has(key)) {
-              observedBackgrounds.set(key, {...color, group, firstMs: elapsed(), lastMs: elapsed(), maxSlots: 0});
+              observedBackgrounds.set(key, {...color, group, firstMs: elapsed(), lastMs: elapsed()});
             }
             observedBackgrounds.get(key).lastMs = elapsed();
           }
         }
-        return {index: index + 1, group, url, decodedMs: item.decodedMs,
+        return {index: index + 1, group, url, decodedMs: item.decodedMs, intrinsicWidth: image.naturalWidth || null,
           failed: Boolean(url && image.complete && !image.naturalWidth)};
       });
       if (!state.images.length && step.images) {
@@ -159,13 +159,10 @@
           observedBackgrounds.get(key).lastMs = elapsed();
         }
       }
-      state.placeholders = [...observedBackgrounds.values()].map(record => {
-        const {maxSlots, ...fields} = record;
-        return fields;
-      });
+      state.placeholders = [...observedBackgrounds.values()];
       if (waitingBackgrounds.size) state.lastPlaceholderMs = elapsed();
-      const first = state.images.find(image => image.decodedMs !== null);
-      if (first) state.firstPhotoMs ??= first.decodedMs;
+      const readyTimes = state.images.map(image => image.decodedMs).filter(value => value !== null);
+      if (readyTimes.length) state.firstPhotoMs ??= Math.min(...readyTimes);
       const main = state.images.find(image => image.group === "主图" && image.decodedMs !== null);
       if (main) state.mainPhotoMs ??= main.decodedMs;
       const thumbs = state.images.filter(image => image.group === "缩略图");

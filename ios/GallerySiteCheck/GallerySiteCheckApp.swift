@@ -49,7 +49,7 @@ struct GallerySiteCheckApp: App {
                 }
             }
         }
-        .onChange(of: scenePhase) { _, phase in
+        .onChange(of: scenePhase, initial: true) { _, phase in
             if phase == .active && check.hasPending && !check.running {
                 Task { await check.sendPending(receiver: receiver, code: code) }
             }
@@ -227,7 +227,8 @@ final class SiteCheck: ObservableObject {
     }
 
     private func request(_ base: URL, code: String, method: String, endpoint: String, body: Data? = nil) async throws {
-        var request = URLRequest(url: base.appending(path: endpoint))
+        let url = endpoint.split(separator: "/").reduce(base) { $0.appendingPathComponent(String($1)) }
+        var request = URLRequest(url: url)
         request.httpMethod = method
         request.setValue(code.trimmingCharacters(in: .whitespacesAndNewlines), forHTTPHeaderField: "X-Gallery-Pairing")
         if let body {
