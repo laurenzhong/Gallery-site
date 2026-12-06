@@ -42,7 +42,7 @@ type LandscapeSectionProps = {
   prioritizeFirst?: boolean;
   showSelectedThumbnail?: boolean;
   deferAutoplayUntilLoad?: boolean;
-  desktopJpegWidth?: number;
+  galleryJpegWidths?: readonly number[];
 };
 
 export function LandscapeSection({
@@ -57,7 +57,7 @@ export function LandscapeSection({
   prioritizeFirst = false,
   showSelectedThumbnail = false,
   deferAutoplayUntilLoad = false,
-  desktopJpegWidth,
+  galleryJpegWidths,
 }: LandscapeSectionProps) {
   const [activeIndex, setActiveIndex] = useState(0);
   const [previousIndex, setPreviousIndex] = useState<number | null>(null);
@@ -272,7 +272,7 @@ export function LandscapeSection({
               key={`${previousIndex}-${previous.id}`}
               className={`landscape-image landscape-image--previous${activeImageReady ? ` landscape-image--${transitionDirection}` : ""}`}
               src={sizedImageUrl(previous.src, 1800, 84)}
-              srcSet={imageSrcSet(previous.src, IMAGE_WIDTHS, 84, desktopJpegWidth)}
+              srcSet={imageSrcSet(previous.src, IMAGE_WIDTHS, 84, galleryJpegWidths)}
               sizes={mainImageSizes(previous)}
               alt=""
               decoding="async"
@@ -283,7 +283,7 @@ export function LandscapeSection({
             homepageSlot={`${id}:main`}
             className={`landscape-image landscape-image--active${previous && activeImageReady ? ` landscape-image--${transitionDirection}` : ""}`}
             src={sizedImageUrl(active.src, 1800, 84)}
-            srcSet={imageSrcSet(active.src, IMAGE_WIDTHS, 84, desktopJpegWidth)}
+            srcSet={imageSrcSet(active.src, IMAGE_WIDTHS, 84, galleryJpegWidths)}
             sizes={mainImageSizes(active)}
             alt={caption}
             loading={activeIndex > 0 ? "eager" : "lazy"}

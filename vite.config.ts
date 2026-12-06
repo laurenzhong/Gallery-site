@@ -402,12 +402,12 @@ export default defineConfig(async ({ mode, command, isSsrBuild }): Promise<UserC
   const sanityProjectId = env.VITE_SANITY_PROJECT_ID || 'zj2ik922'
   const cmsProxy = env.SANITY_DEV_HTTPS_PROXY
   const prints = isPublishedGalleryBuild
-    ? await preparePrints(env.VITE_SANITY_PROJECT_ID, 'production', Boolean(isSsrBuild)) : { prints: {}, homeDesktopJpegs: {} }
+    ? await preparePrints(env.VITE_SANITY_PROJECT_ID, 'production', Boolean(isSsrBuild)) : { prints: {}, homeGalleryJpegs: {} }
 
   return {
     define: {
       __PUBLISHED_PRINTS__: JSON.stringify(prints.prints),
-      __HOME_DESKTOP_JPEGS__: JSON.stringify(prints.homeDesktopJpegs),
+      __HOME_GALLERY_JPEGS__: JSON.stringify(prints.homeGalleryJpegs),
       __GALLERY_IMAGE_CDN__: JSON.stringify(useImageCdn),
       __ARCHIVE_CAPTURE_DATES__: JSON.stringify(Object.fromEntries(archiveSnapshot
         .filter(photo => photo.capturedAt)

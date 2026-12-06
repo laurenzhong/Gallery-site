@@ -2,7 +2,7 @@ import { createContext, lazy, Suspense, useContext, useEffect, useRef, useState 
 import type { ReactNode } from "react";
 import type { Photo } from "../data/photos";
 import type { HomepageContentSection, HomepageLayout } from "../lib/homepageLayout";
-import { homeDesktopJpegWidths, homePrintPath } from "../lib/publishedPrints";
+import { homeGalleryJpegWidths, homePrintPath } from "../lib/publishedPrints";
 import { photoDeliveryUrl } from "../lib/photoDelivery";
 import { publishedAssetName, imageSrcSet, sizedImageUrl } from "../lib/imageUrl";
 import { enablePinnedGalleryScroll } from "../lib/pinnedGalleryScroll";
@@ -210,7 +210,7 @@ function ReferencePhoto({
   loading = "lazy",
   href,
   label,
-  desktopJpegWidth,
+  galleryJpegWidths,
 }: {
   photo: Photo;
   lightboxPhotos?: Photo[];
@@ -220,7 +220,7 @@ function ReferencePhoto({
   loading?: "eager" | "lazy";
   href?: string;
   label?: string;
-  desktopJpegWidth?: number;
+  galleryJpegWidths?: readonly number[];
 }) {
   const { width, widths, sizes } = referenceImageLayout(className);
   const previewFrame = className.startsWith("plants-reference-full") || className === "plants-reference-square";
@@ -233,7 +233,7 @@ function ReferencePhoto({
       <GalleryThumbnail
         homepageSlot={homepageSlot}
         src={sizedImageUrl(photo.src, width)}
-        srcSet={modernSrcSet || imageSrcSet(photo.src, widths, 82, desktopJpegWidth)}
+        srcSet={modernSrcSet || imageSrcSet(photo.src, widths, 82, galleryJpegWidths)}
         sizes={sizes}
         alt={photo.altText || `${photo.category} ${photo.title}`}
         width={photo.width}
@@ -387,7 +387,7 @@ function HomepageBanner({ section, onOpen, home = false }: {
       <section className="plants-reference" id={section.id} aria-label={`${section.title ?? "Harbor"} gallery`}>
         <SectionTitle title={section.title} description={section.description} />
         <ReferencePhoto photo={section.photo} onOpen={onOpen} className="plants-reference-banner"
-          desktopJpegWidth={home ? homeDesktopJpegWidths.harbor : undefined}
+          galleryJpegWidths={home ? homeGalleryJpegWidths.harbor : undefined}
           homepageSlot={`${section.id}:banner`} href={section.href} label={section.linkLabel} />
       </section>
     );
@@ -458,7 +458,7 @@ export function PageSections({
               description={section.description}
               prioritizeFirst={section === firstCarousel}
               showSelectedThumbnail={home && section.slotKey === "city"}
-              desktopJpegWidth={home && section.slotKey === "city" ? homeDesktopJpegWidths.city : undefined}
+              galleryJpegWidths={home && section.slotKey === "city" ? homeGalleryJpegWidths.city : undefined}
               deferAutoplayUntilLoad={home}
               showTitle={Boolean(section.title && !(section.slotKey === "harborCarousel" && section.title === "carousel"))}
               filterLandscape={false}
