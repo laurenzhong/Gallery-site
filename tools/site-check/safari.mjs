@@ -63,10 +63,12 @@ async function suite(receiver) {
   // The fragment stays on the local handoff, and never becomes an HTTP query.
   history.replaceState(history.state, "", location.pathname + location.search);
   const route = plan[routeIndex];
+  const status = badge();
   const steps = [];
   let hidden = document.hidden;
   document.addEventListener("visibilitychange", () => { hidden ||= document.hidden; });
   for (const step of route.steps) {
+    status.then(node => { node.textContent = "测速中 · " + step.label; });
     try {
       steps.push(await measure(step));
     } catch (error) {
@@ -89,6 +91,7 @@ async function suite(receiver) {
   report.finished = new Date().toISOString();
   const destination = new URL("/iphone", receiver);
   destination.hash = await encodeReport(report);
+  (await status).textContent = "测量结束，正在返回电脑接收页…";
   location.replace(destination);
 }
 
