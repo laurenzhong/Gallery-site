@@ -1,12 +1,13 @@
 import { renderToStaticMarkup } from "react-dom/server";
+import { About } from "./components/About";
 import { Header } from "./components/Header";
 import YearArchiveExperiment from "./components/YearArchiveExperiment";
 import { DocumentPrintFormats, PageSections } from "./components/GallerySections";
 import { HomepagePhotoLoading } from "./components/GalleryThumbnail";
-import { adaptCatalog, type CatalogDocuments } from "./lib/galleryContent";
-import { cmsCatalogQuery, sanityReadQueryUrl } from "./lib/cmsQueries";
+import { adaptCatalog, toAboutData, type CatalogDocuments } from "./lib/galleryContent";
+import { cmsAboutQuery, cmsCatalogQuery, sanityReadQueryUrl } from "./lib/cmsQueries";
 import { adaptPageContent, adaptPublishedPages } from "./lib/pageContentAdapter";
-import type { CmsPageContent } from "./lib/cmsQueries";
+import type { CmsPageContent, CmsSiteSettings } from "./lib/cmsQueries";
 import { BalconyPhotoGroup } from "./components/BalconyView";
 
 const project = import.meta.env.VITE_SANITY_PROJECT_ID;
@@ -56,3 +57,27 @@ export { atlasFitOptions, atlasZoomOptions, maxClusterRadius } from "./lib/photo
 export const mapQueryUrl = project && sanityReadQueryUrl(project, import.meta.env.VITE_SANITY_DATASET ?? "production",
   cmsCatalogQuery("map", import.meta.env.VITE_PAGE_CONTENT_MODE !== "stable"));
 export { loadStoryDocument, readingMarkup, readingQueryUrl, storyMarkup } from "./readingDocument";
+
+export const aboutQueryUrl = project && sanityReadQueryUrl(project, import.meta.env.VITE_SANITY_DATASET ?? "production",
+  cmsAboutQuery);
+
+export function aboutDocument(settings: CmsSiteSettings | null | undefined) {
+  const aboutData = toAboutData(settings);
+  const markup = renderToStaticMarkup(
+    <>
+      <Header pageTitle="About" pageTitleClassName="site-header-page-title" />
+      <main>
+        <About aboutData={aboutData} />
+      </main>
+    </>,
+  );
+  const description = [aboutData.name, aboutData.location, aboutData.bio[0]]
+    .filter(Boolean)
+    .join(" · ")
+    .slice(0, 160);
+  return {
+    markup,
+    title: "About " + aboutData.name + " | Queenstown.top",
+    description,
+  };
+}

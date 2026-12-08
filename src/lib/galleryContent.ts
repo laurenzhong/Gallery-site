@@ -352,7 +352,7 @@ function toPhotoStories(stories: CmsStory[], photos: Photo[], placements: { has(
   }, {});
 }
 
-function toAboutData(settings: CmsSiteSettings | null | undefined): AboutData {
+export function toAboutData(settings: CmsSiteSettings | null | undefined): AboutData {
   if (!settings) {
     return staticAboutData;
   }

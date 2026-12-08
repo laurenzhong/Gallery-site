@@ -31,7 +31,7 @@
     "predev": "npm run sync:photos && npm run sync:archive",
     "dev": "vite",
     "prebuild": "npm run sync:photos && npm run sync:archive && npm run cms:build && node scripts/embed-studio.mjs",
-    "postbuild": "node scripts/render-atlas-entry.mjs && node scripts/generate-sitemap.mjs --built && node scripts/build-404.mjs",
+    "postbuild": "node scripts/render-atlas-entry.mjs && node scripts/generate-sitemap.mjs --built && node scripts/build-404.mjs && node scripts/render-about-entry.mjs",
     "build": "tsc -b && vite build && vite build --ssr src/archiveDocument.tsx",
     "lint": "oxlint",
     "preview": "vite preview"
