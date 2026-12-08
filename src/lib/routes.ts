@@ -85,3 +85,22 @@ export function findPublishedStory(photos: Photo[], stories: Record<string, Phot
     if (story) return { photo, story };
   }
 }
+
+const knownPagePaths = new Set([
+  "/",
+  "/photography",
+  "/photobalcony",
+  "/archive",
+  "/journal",
+  "/about",
+  "/map",
+  "/map/route",
+  "/photostory",
+  "/experiments",
+  "/footer-preview",
+  "/privacy",
+]);
+
+export function isKnownPagePath(pathname: string) {
+  return knownPagePaths.has(pathname) || pathname.startsWith("/experiments/");
+}

@@ -15,7 +15,7 @@ import { adaptPageContent, photosForPlacement } from "./lib/pageContentAdapter";
 import { contentPageKey, usesPublishedPageContent } from "./lib/pageContentPages";
 import { pageDraftParameter, usePageDraftPreview } from "./lib/pageDraftPreview";
 import { usePageContentPreview } from "./lib/pageContentPreview";
-import { findPublishedStory, matchesPhotoSlug, photoPath, referringStoryUrl } from "./lib/routes";
+import { findPublishedStory, isKnownPagePath, matchesPhotoSlug, photoPath, referringStoryUrl } from "./lib/routes";
 import { isStudioPreview, useStudioPreview } from "./lib/studioPreview";
 
 const About = lazy(() => import("./components/About").then((module) => ({ default: module.About })));
@@ -156,6 +156,7 @@ function App({ initialArchive, initialBalcony, initialMap, readingViews }: {
   const isGpxTrailDemoPage = pathname === "/experiments/trail-route-gpx-demo";
   const photoRouteSlug = detailSlug(pathname, "/photos/");
   const storyRouteSlug = detailSlug(pathname, "/stories/");
+  const isNotFoundPage = !isKnownPagePath(pathname) && !photoRouteSlug && !storyRouteSlug;
   const pageContentPreview = usePageContentPreview(
     showPageContentPreview,
     photos,
@@ -343,6 +344,8 @@ function App({ initialArchive, initialBalcony, initialMap, readingViews }: {
           ? "Map | Queenstown.top"
         : isMapRoutePage
           ? "Route story | Queenstown.top"
+        : isNotFoundPage
+          ? "Page not found | Queenstown.top"
         : isJourneyExperimentPage
           ? "Journey map experiment | Queenstown.top"
           : isLookButExperimentPage
@@ -397,6 +400,7 @@ function App({ initialArchive, initialBalcony, initialMap, readingViews }: {
     isJourneyExperimentPage,
     isMapPage,
     isMapRoutePage,
+    isNotFoundPage,
     isLookButExperimentPage,
     isLookButFvmExperimentPage,
     isMetroExperimentPage,
@@ -557,6 +561,16 @@ function App({ initialArchive, initialBalcony, initialMap, readingViews }: {
             <section className="footer-preview-stage" aria-labelledby="footer-preview-title">
               <p className="footer-preview-kicker">Design study</p>
               <h1 id="footer-preview-title">Footer Background</h1>
+            </section>
+          ) : isNotFoundPage ? (
+            <section className="detail-page detail-empty" aria-labelledby="not-found-title">
+              <p className="detail-kicker">404</p>
+              <h1 id="not-found-title">This page is not here.</h1>
+              <p>Check the address, or head back to the photography archive.</p>
+              <a className="detail-related-link" href="/">
+                <span>Back to Queenstown.top</span>
+                <small>Return to the photography archive</small>
+              </a>
             </section>
           ) : (
             <>

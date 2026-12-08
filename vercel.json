@@ -1,6 +1,7 @@
 {
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
+  "regions": ["sin1"],
   "functions": {
     "api/home-speed-baseline.mjs": { "includeFiles": "{dist-ssr/photography.html,dist-ssr/archive.mjs,dist-ssr/homepage-photos.js,dist/photography-entry.json}" },
     "api/balcony.mjs": { "includeFiles": "{dist/index.html,dist-ssr/balcony-images.json,dist-ssr/entry.html,dist-ssr/archive.mjs}" },
@@ -8,6 +9,15 @@
     "api/archive.mjs": { "includeFiles": "dist-ssr/{entry.html,archive.mjs,rows.js}" }
   },
   "routes": [
+    {
+      "src": "/(.*)",
+      "headers": {
+        "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Permissions-Policy": "camera=(), microphone=(), geolocation=()"
+      },
+      "continue": true
+    },
     {
       "src": "/gallery-media/([a-fA-F0-9]+-[0-9]+x[0-9]+\\.[a-zA-Z0-9]+)",
       "methods": ["GET", "HEAD"],
@@ -156,8 +166,13 @@
       "dest": "/index.html"
     },
     {
-      "src": "/((?!gallery-media/|gallery-data/|api/|assets/|hero/|footer/|photo-pages/|studio/|icons.svg|brand-mark.svg|favicon.svg|minimax-logo.png|archive-image.avif).*)",
+      "src": "/(?:photography|photobalcony|archive|journal|about|map/route|map|photostory|experiments/.*|experiments|footer-preview)?/?$",
       "dest": "/index.html"
+    },
+    {
+      "src": "/((?!gallery-media/|gallery-data/|api/|assets/|hero/|footer/|photo-pages/|studio/|privacy/|icons.svg|brand-mark.svg|favicon.svg|minimax-logo.png|archive-image.avif).*)",
+      "status": 404,
+      "dest": "/404.html"
     }
   ]
 }
