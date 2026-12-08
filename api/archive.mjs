@@ -19,7 +19,10 @@ export default async function handler(request, response) {
   const { before, after, rows, renderer } = await template;
   const params = new URL(request.url, "https://localhost").searchParams;
   response.setHeader("Content-Type", "text/html; charset=utf-8");
-  response.setHeader("Cache-Control", "no-store");
+  // The archive is a published snapshot, so cache it at the edge even when the
+  // catalogue read is slow enough to flush the shell before rendering.
+  response.setHeader("Cache-Control", "public, max-age=0, must-revalidate");
+  response.setHeader("Vercel-CDN-Cache-Control", "public, s-maxage=30, stale-while-revalidate=60");
 
   // On a slow catalogue read, let the browser paint the title and fetch styles immediately.
   const flush = setTimeout(() => response.write(before), 220);
@@ -41,9 +44,9 @@ export default async function handler(request, response) {
   } finally {
     clearTimeout(flush);
   }
-  if (!response.headersSent && rendered) {
-    response.setHeader("Cache-Control", "public, max-age=0, must-revalidate");
-    response.setHeader("Vercel-CDN-Cache-Control", "public, s-maxage=60");
+  if (!response.headersSent && !rendered) {
+    // Keep a failed catalogue read out of the edge cache.
+    response.setHeader("Vercel-CDN-Cache-Control", "no-store");
   }
   response.end((response.headersSent ? "" : before) + body + after);
 }
