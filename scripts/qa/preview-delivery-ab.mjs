@@ -43,8 +43,9 @@ async function measure(url) {
     await cdp.send("Network.emulateNetworkConditions", throttle);
     await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
     const started = Date.now();
-    const response = await page.reload({ waitUntil: "load", timeout: 180000 });
+    const response = await page.goto(url, { waitUntil: "load", timeout: 180000 });
     const wall = Date.now() - started;
+    await page.waitForTimeout(2000);
     const navigation = await page.evaluate(() => {
       const entry = performance.getEntriesByType("navigation")[0];
       return {
@@ -55,6 +56,7 @@ async function measure(url) {
         transferSize: entry.transferSize,
         encodedBodySize: entry.encodedBodySize,
         protocol: entry.nextHopProtocol,
+        fcp: Math.round(performance.getEntriesByName("first-contentful-paint")[0]?.startTime || 0),
         lcp: Math.round(window.__lcp || 0),
       };
     });
@@ -82,7 +84,7 @@ for (let round = 0; round < rounds; round++) {
       const sample = await measure(name === "preview" ? previewUrl : productionUrl);
       samples[name].push(sample);
       console.log(`${name} round ${round + 1}: status=${sample.status} wall=${sample.wall}ms ` +
-        `ttfb=${sample.responseStart}ms transfer=${sample.transferSize} lcp=${sample.lcp}ms ` +
+        `ttfb=${sample.responseStart}ms transfer=${sample.transferSize} fcp=${sample.fcp}ms lcp=${sample.lcp}ms ` +
         `cache="${sample.cacheControl}" vercel=${sample.vercelCache || "-"}`);
     } catch (error) {
       console.error(`${name} round ${round + 1} failed: ${error.message}`);
