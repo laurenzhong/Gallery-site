@@ -18,6 +18,8 @@ jobs:
   measure:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
     steps:
       - uses: actions/checkout@v4
 
@@ -50,23 +52,40 @@ jobs:
           echo "preview=$preview" >> "$GITHUB_OUTPUT"
           echo "Preview: $preview"
 
+      - name: Require deployment protection bypass
+        env:
+          PREVIEW: ${{ steps.preview.outputs.preview }}
+        run: |
+          if [ -z "${VERCEL_AUTOMATION_BYPASS_SECRET:-}" ]; then
+            echo "::error::VERCEL_AUTOMATION_BYPASS_SECRET is not set; preview requests would land on the Vercel SSO page."
+            exit 1
+          fi
+          code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 120 \
+            -H "x-vercel-protection-bypass: ${VERCEL_AUTOMATION_BYPASS_SECRET}" \
+            -H "x-vercel-set-bypass-cookie: true" "$PREVIEW/")
+          echo "bypass probe HTTP $code"
+          if [ "$code" != "200" ]; then echo "::error::Preview still not reachable with the bypass secret (HTTP $code)"; exit 1; fi
+
       - name: Inspect preview headers
         env:
           PREVIEW: ${{ steps.preview.outputs.preview }}
         run: |
           for attempt in 1 2 3; do
             echo "--- request $attempt"
-            curl -sS -o /dev/null -D - --max-time 120 "$PREVIEW/" || true
+            curl -sS -o /dev/null -D - --max-time 120 \
+              -H "x-vercel-protection-bypass: ${VERCEL_AUTOMATION_BYPASS_SECRET}" \
+              -H "x-vercel-set-bypass-cookie: true" "$PREVIEW/" || true
           done
 
       - name: Install measurement browser
         run: |
-          npm install --no-save --no-package-lock playwright-core@1.64.1
-          google-chrome --version || chromium-browser --version || true
+          npm install --prefix /tmp/pw --no-save --no-package-lock playwright-core@1.64.1
+          cp scripts/qa/preview-delivery-ab.mjs /tmp/pw/
+          google-chrome --version
 
       - name: Measure repeat navigation
         env:
           PREVIEW: ${{ steps.preview.outputs.preview }}
           AB_ROUNDS: 3
         run: |
-          node scripts/qa/preview-delivery-ab.mjs "$PREVIEW/" "https://www.queenstown.top/"
+          node /tmp/pw/preview-delivery-ab.mjs "$PREVIEW/" "https://www.queenstown.top/"

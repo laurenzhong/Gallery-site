@@ -8,6 +8,7 @@ if (!previewUrl || !productionUrl) {
 
 const executablePath = process.env.CHROME_PATH || "/usr/bin/google-chrome";
 const rounds = Number(process.env.AB_ROUNDS || 3);
+const bypass = process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
 const bandwidth = 1.5 * 1024 * 1024 / 8;
 const throttle = { offline: false, latency: 150, downloadThroughput: bandwidth, uploadThroughput: 750 * 1024 / 8, connectionType: "cellular3g" };
 
@@ -18,7 +19,12 @@ const browser = await chromium.launch({
 });
 
 async function measure(url) {
-  const context = await browser.newContext({ viewport: { width: 1536, height: 864 } });
+  const context = await browser.newContext({
+    viewport: { width: 1536, height: 864 },
+    extraHTTPHeaders: bypass
+      ? { "x-vercel-protection-bypass": bypass, "x-vercel-set-bypass-cookie": "true" }
+      : undefined,
+  });
   const page = await context.newPage();
   await page.addInitScript(() => {
     window.__lcp = 0;
@@ -28,6 +34,9 @@ async function measure(url) {
   });
   try {
     const first = await page.goto(url, { waitUntil: "load", timeout: 180000 });
+    if (!(await page.title()).includes("Queenstown")) {
+      throw new Error(`Unexpected page title "${await page.title()}" at ${page.url()} (protection or redirect?)`);
+    }
     await page.waitForTimeout(1500);
     const cdp = await context.newCDPSession(page);
     await cdp.send("Network.enable");
