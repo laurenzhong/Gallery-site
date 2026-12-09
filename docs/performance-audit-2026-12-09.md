@@ -43,6 +43,30 @@ Hero：LCP 元素为 `queenstown-gallery-assets.b-cdn.net/cover-1600-….jpg`，
 
 ## 进展
 
+### 第 1 项：JS boot 瘦身（2026-12-10，无收益，已回退）
+
+先尝试唯一可安全拆出的部分：把 `AdvancedPhotoLightbox`（连带 `LivePhotoPlayer`、
+`lightboxPilot`）改为 `React.lazy`，并在页面空闲时预取。初始 gallery chunk
+220,063 → 207,806 B（gzip 60,914 → 58,034 B，−2.9KB gzip），灯箱 chunk 11,096 B
+改为空闲加载。
+
+本地两份完整构建 A/B，390×844 / DPR 2，1.5Mbps / 150ms / CPU 4×，Chrome 158：
+
+| 指标 | 基线 | 候选 |
+|---|---:|---:|
+| FCP | 1212ms | 1180ms |
+| LCP | 1640ms | 1680ms |
+| TBT | 107ms | 102ms |
+| 首屏 script 请求 | 8 | 12 |
+| load | 11.7s | 11.8s |
+
+结论：启动 JS 的 TBT 只有约 100ms，FCP/LCP/TBT 的差异都在噪声内。首页“完全加载”
+约 12s，与 2.13MB 图片在 1.5Mbps 下的传输时间（≈11.4s）吻合，主要成本是图片字节，
+不是 JS boot。再拆 10–20KB 的模块不会改变指标，实验已回退。
+
+这也修正了本文件“结论 4”的归因：移动端 12.3s 不是 JS boot 造成的。要让 JS 方向
+产生可见收益，需要延迟 hydration 一类的大改动，但收益仍会被图片传输盖住。
+
 ### 第 2 项：服务链路（2026-12-09）
 
 #### HTML 文档缓存：实验 E（Preview 通过，生产不成立，已回退）
