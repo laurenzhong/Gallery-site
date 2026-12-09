@@ -47,8 +47,10 @@ Hero：LCP 元素为 `queenstown-gallery-assets.b-cdn.net/cover-1600-….jpg`，
 
 仓库侧改动：
 
-- `vercel.json` 顶层 `headers`：`/`、`/photography`、`/about`、`/privacy`、
-  `/photos/:slug` 返回 `Cache-Control: public, max-age=60, stale-while-revalidate=60`。
+- `vercel.json` 的 `routes[].headers`：`/`、`/photography`、`/about`、`/privacy`、
+  `/photos/*` 返回 `Cache-Control: public, max-age=60, stale-while-revalidate=60`。
+  顶层 `headers` 与现有 `routes` 混用时在正式部署上不生效（首轮生产验证发现），
+  因此沿用路由级写法。
 - `scripts/warm-home-hero.mjs`（`npm run warm:home`）：读取线上首页的两条 hero
   `<link rel="preload" as="image">`，把 `imagesrcset` 的全部候选各请求两次，
   报告 `MISS → HIT` 和 TTFB，任一条失败即退出非零。

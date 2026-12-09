@@ -2,28 +2,6 @@
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
   "regions": ["sin1"],
-  "headers": [
-    {
-      "source": "/",
-      "headers": [{ "key": "Cache-Control", "value": "public, max-age=60, stale-while-revalidate=60" }]
-    },
-    {
-      "source": "/photography",
-      "headers": [{ "key": "Cache-Control", "value": "public, max-age=60, stale-while-revalidate=60" }]
-    },
-    {
-      "source": "/about",
-      "headers": [{ "key": "Cache-Control", "value": "public, max-age=60, stale-while-revalidate=60" }]
-    },
-    {
-      "source": "/privacy",
-      "headers": [{ "key": "Cache-Control", "value": "public, max-age=60, stale-while-revalidate=60" }]
-    },
-    {
-      "source": "/photos/:slug",
-      "headers": [{ "key": "Cache-Control", "value": "public, max-age=60, stale-while-revalidate=60" }]
-    }
-  ],
   "functions": {
     "api/home-speed-baseline.mjs": { "includeFiles": "{dist-ssr/photography.html,dist-ssr/archive.mjs,dist-ssr/homepage-photos.js,dist/photography-entry.json}" },
     "api/balcony.mjs": { "includeFiles": "{dist/index.html,dist-ssr/balcony-images.json,dist-ssr/entry.html,dist-ssr/archive.mjs}" },
@@ -38,6 +16,30 @@
         "Referrer-Policy": "strict-origin-when-cross-origin",
         "Permissions-Policy": "camera=(), microphone=(), geolocation=()"
       },
+      "continue": true
+    },
+    {
+      "src": "/(?:photography/?)?",
+      "methods": ["GET", "HEAD"],
+      "headers": { "Cache-Control": "public, max-age=60, stale-while-revalidate=60" },
+      "continue": true
+    },
+    {
+      "src": "/about/?",
+      "methods": ["GET", "HEAD"],
+      "headers": { "Cache-Control": "public, max-age=60, stale-while-revalidate=60" },
+      "continue": true
+    },
+    {
+      "src": "/privacy/?",
+      "methods": ["GET", "HEAD"],
+      "headers": { "Cache-Control": "public, max-age=60, stale-while-revalidate=60" },
+      "continue": true
+    },
+    {
+      "src": "/photos/[^/]+/?",
+      "methods": ["GET", "HEAD"],
+      "headers": { "Cache-Control": "public, max-age=60, stale-while-revalidate=60" },
       "continue": true
     },
     {
