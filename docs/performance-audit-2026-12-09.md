@@ -40,3 +40,40 @@ Hero：LCP 元素为 `queenstown-gallery-assets.b-cdn.net/cover-1600-….jpg`，
 - 画质标准：视觉无差异优先（PSNR ≥ 38–40dB 且 1:1 无水眼差异）。
 - 每项改动必须先做 A/B，未达标不提交。
 - 生产发布流程：`gallery-dev` 分支 → 推送 master → Vercel 生产构建 → 正式域验收。
+
+## 进展
+
+### 第 2 项：服务链路（2026-12-09，Preview A/B 通过）
+
+仓库侧改动：
+
+- `vercel.json` 顶层 `headers`：`/`、`/photography`、`/about`、`/privacy`、
+  `/photos/:slug` 返回 `Cache-Control: public, max-age=60, stale-while-revalidate=60`。
+- `scripts/warm-home-hero.mjs`（`npm run warm:home`）：读取线上首页的两条 hero
+  `<link rel="preload" as="image">`，把 `imagesrcset` 的全部候选各请求两次，
+  报告 `MISS → HIT` 和 TTFB，任一条失败即退出非零。
+
+A/B 方法：Vercel Preview 与生产 `www.queenstown.top` 同一轮对比，Chrome 158 /
+1536×864 / 1.5Mbps / 150ms RTT / CPU 4×；每个 URL 先正常加载一次，再用普通导航
+（不是强制刷新，强制刷新会绕过 HTTP 缓存）回到首页，各 3 轮取中位数。
+
+| 指标 | 生产（`max-age=0`） | Preview（`max-age=60`） | 变化 |
+|---|---:|---:|---:|
+| 文档 TTFB | 152ms | 1ms | −151ms |
+| 文档传输 | 300B（304） | 0B（浏览器缓存） | −300B |
+| 导航完成 | 339ms | 170ms | −169ms |
+| FCP | 404ms | 220ms | −184ms |
+| LCP | 428ms | 360ms | −68ms |
+
+结论：重复导航省掉一次约 150ms 的 304 往返，首屏提前约 0.18s；首访 HTML 字节数
+不变，没有新增传输成本。代价是部署后浏览器最多可能持有约 2 分钟的旧文档，
+旧 HTML 引用的哈希资源在这段时间内可能短暂 404；站点是低频手动发布，接受该窗口。
+
+Hero 预热实测（2026-12-09 生产）：16 个 hero 候选中 12 个首次请求为 `MISS`，
+预热后全部 `HIT`；首轮 TTFB 0.17–2.37s，第二轮 0.16–1.27s。网络波动较大，
+该数据只用于确认缓存状态，不作为带宽结论。
+
+第 2 项剩余：合并 3 个 Bunny 分区需要控制台权限，操作步骤、验证命令和合并后的
+代码切换点见 [cdn-consolidation.md](cdn-consolidation.md)；等分区合并验证通过后
+再切换 `photoDelivery.ts` 的域名常量。
+
