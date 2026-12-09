@@ -5,6 +5,10 @@ on:
     branches:
       - codex/perf-delivery-ab
   workflow_dispatch:
+    inputs:
+      preview_url:
+        description: Existing preview URL to measure instead of waiting for a new deployment
+        required: false
 
 permissions:
   contents: read
@@ -33,7 +37,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          preview=""
+          preview="${{ inputs.preview_url }}"
+          if [ -n "$preview" ]; then
+            echo "preview=$preview" >> "$GITHUB_OUTPUT"
+            echo "Preview: $preview"
+            exit 0
+          fi
           for attempt in $(seq 1 60); do
             ids=$(gh api "repos/${GITHUB_REPOSITORY}/deployments?sha=${GITHUB_SHA}&per_page=20" \
               --jq '.[] | select(.environment | ascii_downcase == "preview") | .id')
@@ -60,10 +69,13 @@ jobs:
             echo "::error::VERCEL_AUTOMATION_BYPASS_SECRET is not set; preview requests would land on the Vercel SSO page."
             exit 1
           fi
-          code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 120 \
+          rm -f /tmp/vercel-cookies /tmp/vercel-headers
+          code=$(curl -sS -L -o /dev/null -w '%{http_code}' --max-time 120 \
+            -c /tmp/vercel-cookies -b /tmp/vercel-cookies -D /tmp/vercel-headers \
             -H "x-vercel-protection-bypass: ${VERCEL_AUTOMATION_BYPASS_SECRET}" \
             -H "x-vercel-set-bypass-cookie: true" "$PREVIEW/")
           echo "bypass probe HTTP $code"
+          head -n 40 /tmp/vercel-headers || true
           if [ "$code" != "200" ]; then echo "::error::Preview still not reachable with the bypass secret (HTTP $code)"; exit 1; fi
 
       - name: Inspect preview headers
@@ -72,7 +84,8 @@ jobs:
         run: |
           for attempt in 1 2 3; do
             echo "--- request $attempt"
-            curl -sS -o /dev/null -D - --max-time 120 \
+            curl -sS -L -o /dev/null -D - --max-time 120 \
+              -c /tmp/vercel-cookies -b /tmp/vercel-cookies \
               -H "x-vercel-protection-bypass: ${VERCEL_AUTOMATION_BYPASS_SECRET}" \
               -H "x-vercel-set-bypass-cookie: true" "$PREVIEW/" || true
           done
