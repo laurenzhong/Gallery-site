@@ -19,6 +19,30 @@
       "continue": true
     },
     {
+      "src": "/(?:photography/?)?",
+      "methods": ["GET", "HEAD"],
+      "headers": { "Cache-Control": "public, max-age=60, stale-while-revalidate=60" },
+      "continue": true
+    },
+    {
+      "src": "/about/?",
+      "methods": ["GET", "HEAD"],
+      "headers": { "Cache-Control": "public, max-age=60, stale-while-revalidate=60" },
+      "continue": true
+    },
+    {
+      "src": "/privacy/?",
+      "methods": ["GET", "HEAD"],
+      "headers": { "Cache-Control": "public, max-age=60, stale-while-revalidate=60" },
+      "continue": true
+    },
+    {
+      "src": "/photos/[^/]+/?",
+      "methods": ["GET", "HEAD"],
+      "headers": { "Cache-Control": "public, max-age=60, stale-while-revalidate=60" },
+      "continue": true
+    },
+    {
       "src": "/gallery-media/([a-fA-F0-9]+-[0-9]+x[0-9]+\\.[a-zA-Z0-9]+)",
       "methods": ["GET", "HEAD"],
       "headers": { "Content-Security-Policy": "sandbox; default-src 'none'", "X-Content-Type-Options": "nosniff" },

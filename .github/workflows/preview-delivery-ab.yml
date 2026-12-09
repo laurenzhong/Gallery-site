@@ -1,0 +1,72 @@
+name: Preview delivery A/B
+
+on:
+  push:
+    branches:
+      - codex/perf-delivery-ab
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  deployments: read
+
+concurrency:
+  group: preview-delivery-ab-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Wait for the Vercel preview
+        id: preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          preview=""
+          for attempt in $(seq 1 60); do
+            ids=$(gh api "repos/${GITHUB_REPOSITORY}/deployments?sha=${GITHUB_SHA}&per_page=20" \
+              --jq '.[] | select(.environment | ascii_downcase == "preview") | .id')
+            for id in $ids; do
+              state=$(gh api "repos/${GITHUB_REPOSITORY}/deployments/${id}/statuses" --jq '.[0].state // empty')
+              if [ "$state" = "success" ]; then
+                preview=$(gh api "repos/${GITHUB_REPOSITORY}/deployments/${id}/statuses" \
+                  --jq '.[0].environment_url // .[0].target_url // empty')
+                if [ -n "$preview" ]; then break 2; fi
+              fi
+            done
+            echo "waiting for preview (${attempt}/60)"
+            sleep 10
+          done
+          if [ -z "$preview" ]; then echo "No successful preview deployment found"; exit 1; fi
+          echo "preview=$preview" >> "$GITHUB_OUTPUT"
+          echo "Preview: $preview"
+
+      - name: Inspect preview headers
+        env:
+          PREVIEW: ${{ steps.preview.outputs.preview }}
+        run: |
+          for attempt in 1 2 3; do
+            echo "--- request $attempt"
+            curl -sS -o /dev/null -D - --max-time 120 "$PREVIEW/" || true
+          done
+
+      - name: Install measurement browser
+        run: |
+          npm install --no-save --no-package-lock playwright-core@1.64.1
+          google-chrome --version || chromium-browser --version || true
+
+      - name: Measure repeat navigation
+        env:
+          PREVIEW: ${{ steps.preview.outputs.preview }}
+          AB_ROUNDS: 3
+        run: |
+          node scripts/qa/preview-delivery-ab.mjs "$PREVIEW/" "https://www.queenstown.top/"

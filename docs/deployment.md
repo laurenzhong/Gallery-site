@@ -43,6 +43,31 @@ through the original website URLs, including responsive cover sources.
 Once the site build is live, run `node scripts/warm-gallery-images.mjs` to
 populate R2 and check the static photo bytes against the live build manifest.
 
+### Homepage HTML caching and hero warm-up
+
+The static page routes (`/`, `/photography`, `/about`, `/privacy`, `/photos/*`)
+send `Cache-Control: public, max-age=60, stale-while-revalidate=60`. A returning
+visitor can reuse the document for one minute without a conditional request; the
+edge keeps serving it while it refreshes. The trade-off is that a browser can
+hold a document for up to two minutes across a deploy, so its hashed asset URLs
+may briefly miss. Deploys are manual and infrequent, so the one-minute window is
+accepted; shorten `max-age` in `vercel.json` if that changes.
+
+Every deploy creates new content-hashed cover files, so the first visitor pays
+the CDN pull from origin. After the deployment is healthy, run:
+
+```bash
+npm run warm:home
+```
+
+The script reads the live homepage, finds both hero `<link rel="preload"
+as="image">` declarations, and requests every `imagesrcset` candidate twice. It
+reports the edge-cache state (`MISS -> HIT`) and TTFB for each rendition, and
+exits non-zero if a file fails. Use `--href-only` to fetch just the two primary
+candidates, or `--dry-run` to list the URLs without fetching. Run it from a
+network close to the audience so the same CDN point of presence is warmed.
+
+
 Builds use the main site by default. Set `VITE_GALLERY_IMAGE_CDN=1` and rebuild
 to opt in to the Worker. Clear the variable and redeploy to roll back the
 public photo URLs.
