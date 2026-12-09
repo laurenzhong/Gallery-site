@@ -5,6 +5,7 @@ type Work = {
   visible: boolean;
   nearby: boolean;
   active: boolean;
+  visibleSince: number;
   reveal: () => void;
 };
 
@@ -13,14 +14,25 @@ let viewport: IntersectionObserver | undefined;
 let lookAhead: IntersectionObserver | undefined;
 let frame = 0;
 let idleTimer: number | undefined;
+let settleTimer = 0;
+let dwellTimer = 0;
 let lastScroll = 0;
+let hasScrolled = false;
 let warmed = false;
 
 const IDLE_DELAY_MS = 450;
+const SCROLL_ACTIVE_MS = 160;
+const SCROLL_DWELL_MS = 220;
 
 function afterScroll() {
+  hasScrolled = true;
   lastScroll = performance.now();
   warmed = false;
+  window.clearTimeout(settleTimer);
+  settleTimer = window.setTimeout(() => {
+    settleTimer = 0;
+    schedule();
+  }, SCROLL_ACTIVE_MS);
   schedule();
 }
 
@@ -85,7 +97,23 @@ function schedule() {
       const rect = image.getBoundingClientRect();
       return Math.max(0, rect.top - center, center - rect.bottom);
     };
-    const waiting = orderVisiblePhotos(items, center);
+    const now = performance.now();
+    const scrolling = hasScrolled && now - lastScroll < SCROLL_ACTIVE_MS;
+    // A photo that only flashes through the viewport during a fast scroll should
+    // not take a transfer slot from the photograph the reader stops on.
+    const ready = (item: Work) => !scrolling || now - item.visibleSince >= SCROLL_DWELL_MS;
+    const waiting = orderVisiblePhotos(items, center).filter(ready);
+    if (scrolling && !dwellTimer) {
+      const pending = items
+        .filter(item => item.visible && !item.active && item.visibleSince && now - item.visibleSince < SCROLL_DWELL_MS)
+        .sort((a, b) => a.visibleSince - b.visibleSince)[0];
+      if (pending) {
+        dwellTimer = window.setTimeout(() => {
+          dwellTimer = 0;
+          schedule();
+        }, Math.max(16, SCROLL_DWELL_MS - (now - pending.visibleSince)));
+      }
+    }
     const primary = waiting.filter(item => !item.rail);
     const active = items.filter(item => item.active);
 
@@ -126,6 +154,10 @@ function observer(field: "visible" | "nearby", margin: string) {
     for (const entry of entries) {
       const item = queue.get(entry.target as HTMLImageElement);
       if (item) {
+        if (field === "visible") {
+          if (entry.isIntersecting && !item.visible) item.visibleSince = performance.now();
+          if (!entry.isIntersecting) item.visibleSince = 0;
+        }
         item[field] = entry.isIntersecting;
         if (field === "visible" && item.active && !item.rail) item.image.fetchPriority = item.visible ? "high" : "low";
       }
@@ -141,6 +173,7 @@ export function watchHomepagePhoto(image: HTMLImageElement, rail: boolean, revea
   }
   if (!queue.size) {
     lastScroll = performance.now();
+    hasScrolled = false;
     warmed = false;
     window.addEventListener("scroll", afterScroll, { passive: true });
   }
@@ -158,7 +191,11 @@ export function watchHomepagePhoto(image: HTMLImageElement, rail: boolean, revea
       viewport = lookAhead = undefined;
       window.removeEventListener("scroll", afterScroll);
       window.clearTimeout(idleTimer);
+      window.clearTimeout(settleTimer);
+      window.clearTimeout(dwellTimer);
       idleTimer = undefined;
+      settleTimer = 0;
+      dwellTimer = 0;
     }
     schedule();
   };
@@ -168,7 +205,7 @@ export function watchHomepagePhoto(image: HTMLImageElement, rail: boolean, revea
   };
   queue.set(image, {
     image, rail, strip: rail ? null : image.closest(".gallery-rail"),
-    active: image.hasAttribute("src"), visible: false, nearby: false, reveal,
+    active: image.hasAttribute("src"), visible: false, nearby: false, visibleSince: 0, reveal,
   });
   image.addEventListener("load", done);
   image.addEventListener("error", done);
