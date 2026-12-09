@@ -79,3 +79,11 @@ Hero 预热实测（2026-12-09 生产）：16 个 hero 候选中 12 个首次请
 代码切换点见 [cdn-consolidation.md](cdn-consolidation.md)；等分区合并验证通过后
 再切换 `photoDelivery.ts` 的域名常量。
 
+生产验收（2026-12-09 23:53，部署 `c98d0d6`）：
+
+- `/`、`/about`、`/privacy`、`/photos/dsc-0888` 均返回
+  `Cache-Control: public, max-age=60, stale-while-revalidate=60`。
+- `/journal` 仍为 `max-age=0`（函数动态页，不在本次范围）。
+- `npm run warm:home` 16/16 候选预热成功；首轮 12 个 `MISS`，第二轮全部 `HIT`。
+
+
