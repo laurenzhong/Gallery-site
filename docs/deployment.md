@@ -43,15 +43,7 @@ through the original website URLs, including responsive cover sources.
 Once the site build is live, run `node scripts/warm-gallery-images.mjs` to
 populate R2 and check the static photo bytes against the live build manifest.
 
-### Homepage HTML caching and hero warm-up
-
-The static page routes (`/`, `/photography`, `/about`, `/privacy`, `/photos/*`)
-send `Cache-Control: public, max-age=60, stale-while-revalidate=60`. A returning
-visitor can reuse the document for one minute without a conditional request; the
-edge keeps serving it while it refreshes. The trade-off is that a browser can
-hold a document for up to two minutes across a deploy, so its hashed asset URLs
-may briefly miss. Deploys are manual and infrequent, so the one-minute window is
-accepted; shorten `max-age` in `vercel.json` if that changes.
+### Homepage hero warm-up
 
 Every deploy creates new content-hashed cover files, so the first visitor pays
 the CDN pull from origin. After the deployment is healthy, run:

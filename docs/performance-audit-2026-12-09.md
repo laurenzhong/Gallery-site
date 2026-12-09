@@ -43,17 +43,11 @@ Hero：LCP 元素为 `queenstown-gallery-assets.b-cdn.net/cover-1600-….jpg`，
 
 ## 进展
 
-### 第 2 项：服务链路（2026-12-09，Preview A/B 通过）
+### 第 2 项：服务链路（2026-12-09）
 
-仓库侧改动：
+#### HTML 文档缓存：实验 E（Preview 通过，生产不成立，已回退）
 
-- `vercel.json` 的 `routes[].headers`：`/`、`/photography`、`/about`、`/privacy`、
-  `/photos/*` 返回 `Cache-Control: public, max-age=60, stale-while-revalidate=60`。
-  顶层 `headers` 与现有 `routes` 混用时在正式部署上不生效（首轮生产验证发现），
-  因此沿用路由级写法。
-- `scripts/warm-home-hero.mjs`（`npm run warm:home`）：读取线上首页的两条 hero
-  `<link rel="preload" as="image">`，把 `imagesrcset` 的全部候选各请求两次，
-  报告 `MISS → HIT` 和 TTFB，任一条失败即退出非零。
+尝试给静态文档加 `Cache-Control: public, max-age=60, stale-while-revalidate=60`。
 
 A/B 方法：Vercel Preview 与生产 `www.queenstown.top` 同一轮对比，Chrome 158 /
 1536×864 / 1.5Mbps / 150ms RTT / CPU 4×；每个 URL 先正常加载一次，再用普通导航
@@ -67,23 +61,32 @@ A/B 方法：Vercel Preview 与生产 `www.queenstown.top` 同一轮对比，Chr
 | FCP | 404ms | 220ms | −184ms |
 | LCP | 428ms | 360ms | −68ms |
 
-结论：重复导航省掉一次约 150ms 的 304 往返，首屏提前约 0.18s；首访 HTML 字节数
-不变，没有新增传输成本。代价是部署后浏览器最多可能持有约 2 分钟的旧文档，
-旧 HTML 引用的哈希资源在这段时间内可能短暂 404；站点是低频手动发布，接受该窗口。
+Preview 数字成立的前提是刚部署、边缘缓存 `Age: 0`。生产验收时响应头已是
+`max-age=60`，但 Vercel 边缘缓存条目的 `Age` 已增长到 114s；浏览器按
+`max-age - Age` 判定文档立即过期，每次普通导航仍然发条件请求，实测
+`transfer=300B`、TTFB 152ms，与基线一致。Vercel 的静态 HTML 会一直缓存到下次
+部署，`Age` 持续增长，60 秒的 `max-age` 永远追不上；把 `max-age` 加到足够大
+又会让部署后的旧文档（及其哈希资源）在浏览器里滞留更久。
 
-Hero 预热实测（2026-12-09 生产）：16 个 hero 候选中 12 个首次请求为 `MISS`，
-预热后全部 `HIT`；首轮 TTFB 0.17–2.37s，第二轮 0.16–1.27s。网络波动较大，
-该数据只用于确认缓存状态，不作为带宽结论。
+结论：该写法在 Vercel 静态 HTML 上不可用，已回退 `vercel.json` 的改动。若以后
+重启，需要把 HTML 放到能控制 `Age` 的函数/Edge 层，或给文档做版本化 URL；
+A/B 时也必须把边缘 `Age` 纳入前置条件，不能只在刚部署的 Preview 上测。
 
-第 2 项剩余：合并 3 个 Bunny 分区需要控制台权限，操作步骤、验证命令和合并后的
-代码切换点见 [cdn-consolidation.md](cdn-consolidation.md)；等分区合并验证通过后
-再切换 `photoDelivery.ts` 的域名常量。
+#### Hero 预热：已采纳
 
-生产验收（2026-12-09 23:53，部署 `c98d0d6`）：
+`scripts/warm-home-hero.mjs`（`npm run warm:home`）：读取线上首页的两条 hero
+`<link rel="preload" as="image">`，把 `imagesrcset` 的全部候选各请求两次，
+报告 `MISS → HIT` 和 TTFB，任一条失败即退出非零。
 
-- `/`、`/about`、`/privacy`、`/photos/dsc-0888` 均返回
-  `Cache-Control: public, max-age=60, stale-while-revalidate=60`。
-- `/journal` 仍为 `max-age=0`（函数动态页，不在本次范围）。
-- `npm run warm:home` 16/16 候选预热成功；首轮 12 个 `MISS`，第二轮全部 `HIT`。
+生产实测（2026-12-09）：16 个 hero 候选中 12 个首次请求为 `MISS`，预热后全部
+`HIT`；首轮 TTFB 0.17–2.37s，第二轮 0.16–1.27s。网络波动较大，该数据只用于
+确认缓存状态，不作为带宽结论。
+
+#### 剩余：合并 3 个 Bunny 分区
+
+需要控制台权限，操作步骤、验证命令和合并后的代码切换点见
+[cdn-consolidation.md](cdn-consolidation.md)；等分区合并验证通过后再切换
+`photoDelivery.ts` 的域名常量。
+
 
 
