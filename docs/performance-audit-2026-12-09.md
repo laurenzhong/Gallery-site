@@ -27,7 +27,10 @@ Hero：LCP 元素为 `queenstown-gallery-assets.b-cdn.net/cover-1600-….jpg`，
 1. 内联 CSS 是该站首访的最优解，拆分会推迟 Hero 绘制，LCP 反而变差。
 2. Hero 在"视觉无损"标准下已接近体积下限，换编码最多省 10%。
 3. 图片按 DPR 选档正确，滚动总量主要是"画质优先"的必然成本，压缩空间来自调度而非压缩。
-4. 移动端 12.3s 的完全加载主要花在 **JS boot**：首页直接加载 `siteNavigation`（189KB）与 `gallery`（219KB），合计约 120KB gzip；`mapRoutes`（209KB）已不在首页脚本列表。
+4. 移动端 12.3s 的完全加载与 2.13MB 图片在 1.5Mbps 下的传输时间（≈11.4s）吻合；
+   实测 JS boot 的 TBT 约 100ms（见第 1 项），不是主要成本。首页仍会加载
+   `siteNavigation`（189KB）与 `gallery`（219KB，合计约 120KB gzip），但继续拆分
+   对 FCP/LCP/TBT 没有可见影响。`mapRoutes`（209KB）已不在首页脚本列表。
 
 ## 下一步（每项单独 A/B）
 
