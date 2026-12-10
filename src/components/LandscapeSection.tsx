@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
 import type { Photo } from "../data/photos";
-import { imageSrcSet, publishedAssetName, sizedImageUrl } from "../lib/imageUrl";
+import { homeFormatSrcSet, imageSrcSet, publishedAssetName, sizedImageUrl } from "../lib/imageUrl";
+import { DocumentPrintFormats } from "../lib/printFormats";
 import { GalleryThumbnail } from "./GalleryThumbnail";
 
 const ARROW_PATH_NEXT = "m9 18 6-6-6-6";
@@ -87,6 +88,10 @@ export function LandscapeSection({
       ? landscapePhotos[previousIndex]
       : undefined;
   const showPreview = Boolean(showSelectedThumbnail && isInView && (!activeImageReady || previous));
+  const formats = useContext(DocumentPrintFormats) ??
+    (typeof window !== "undefined" ? window.__photographyEntry?.formats : undefined);
+  const activeSrcSet = active ? homeFormatSrcSet(active.src, formats) : undefined;
+  const previousSrcSet = previous ? homeFormatSrcSet(previous.src, formats) : undefined;
 
   useEffect(() => {
     if (showPreview) paintThumbnail(previewRef.current, trackRef.current?.children[selectedIndex]?.querySelector("img"));
@@ -272,7 +277,7 @@ export function LandscapeSection({
               key={`${previousIndex}-${previous.id}`}
               className={`landscape-image landscape-image--previous${activeImageReady ? ` landscape-image--${transitionDirection}` : ""}`}
               src={sizedImageUrl(previous.src, 1800, 84)}
-              srcSet={imageSrcSet(previous.src, IMAGE_WIDTHS, 84, galleryJpegWidths)}
+              srcSet={previousSrcSet ?? imageSrcSet(previous.src, IMAGE_WIDTHS, 84, galleryJpegWidths)}
               sizes={mainImageSizes(previous)}
               alt=""
               decoding="async"
@@ -283,7 +288,7 @@ export function LandscapeSection({
             homepageSlot={`${id}:main`}
             className={`landscape-image landscape-image--active${previous && activeImageReady ? ` landscape-image--${transitionDirection}` : ""}`}
             src={sizedImageUrl(active.src, 1800, 84)}
-            srcSet={imageSrcSet(active.src, IMAGE_WIDTHS, 84, galleryJpegWidths)}
+            srcSet={activeSrcSet ?? imageSrcSet(active.src, IMAGE_WIDTHS, 84, galleryJpegWidths)}
             sizes={mainImageSizes(active)}
             alt={caption}
             loading={activeIndex > 0 ? "eager" : "lazy"}

@@ -1,17 +1,17 @@
-import { createContext, lazy, Suspense, useContext, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useContext, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { Photo } from "../data/photos";
 import type { HomepageContentSection, HomepageLayout } from "../lib/homepageLayout";
-import { homeGalleryJpegWidths, homePrintPath } from "../lib/publishedPrints";
-import { photoDeliveryUrl } from "../lib/photoDelivery";
-import { publishedAssetName, imageSrcSet, sizedImageUrl } from "../lib/imageUrl";
+import { homeGalleryJpegWidths } from "../lib/publishedPrints";
+import { homeFormatSrcSet, publishedAssetName, imageSrcSet, sizedImageUrl } from "../lib/imageUrl";
+import { DocumentPrintFormats } from "../lib/printFormats";
 import { enablePinnedGalleryScroll } from "../lib/pinnedGalleryScroll";
 import { LandscapeSection } from "./LandscapeSection";
 import { GalleryThumbnail } from "./GalleryThumbnail";
 
 const BalconyPhotoGroup = lazy(() => import("./BalconyView").then((module) => ({ default: module.BalconyPhotoGroup })));
 
-export const DocumentPrintFormats = createContext<NonNullable<Window["__photographyEntry"]>["formats"]>(undefined);
+export { DocumentPrintFormats } from "../lib/printFormats";
 
 type OpenGalleryPhoto = (photo: Photo, lightboxPhotos: Photo[]) => void;
 
@@ -165,14 +165,17 @@ function BannerImage({
   href?: string;
   label?: string;
 }) {
+  const documentFormats = useContext(DocumentPrintFormats);
   if (!photo) return null;
   const frame = publishedAssetName(photo.src);
+  const formats = documentFormats ?? (typeof window !== "undefined" ? window.__photographyEntry?.formats : undefined);
+  const avifSrcSet = homeFormatSrcSet(photo.src, formats);
 
   const image = (
       <GalleryThumbnail
         homepageSlot={homepageSlot}
         src={sizedImageUrl(photo.src, 1800, 84)}
-        srcSet={imageSrcSet(photo.src, [900, 1400, 2000], 84)}
+        srcSet={avifSrcSet ?? imageSrcSet(photo.src, [900, 1400, 2000], 84)}
         sizes="100vw"
         alt={photo.altText || `${photo.category} ${photo.title}`}
         loading="lazy"
@@ -227,8 +230,7 @@ function ReferencePhoto({
   const asset = previewFrame ? publishedAssetName(photo.src) : undefined;
   const bannerFrame = className === "plants-reference-banner" ? publishedAssetName(photo.src) : undefined;
   const prints = useContext(DocumentPrintFormats) ?? (typeof window !== "undefined" ? window.__photographyEntry?.formats : undefined);
-  const formats = asset ? prints?.[asset] : undefined;
-  const modernSrcSet = asset && formats?.map(r => `${photoDeliveryUrl("/" + homePrintPath(asset, r))} ${typeof r === "number" ? r : r.width}w`).join(", ");
+  const modernSrcSet = homeFormatSrcSet(photo.src, prints);
   const image = (
       <GalleryThumbnail
         homepageSlot={homepageSlot}
@@ -350,6 +352,9 @@ function SectionTitle({ title, description }: { title?: string; description?: st
 
 function FeatureCardImage({ photo, title, homepageSlot }: { photo: Photo; title: string; homepageSlot?: string }) {
   const [loaded, setLoaded] = useState(false);
+  const documentFormats = useContext(DocumentPrintFormats);
+  const formats = documentFormats ?? (typeof window !== "undefined" ? window.__photographyEntry?.formats : undefined);
+  const avifSrcSet = homeFormatSrcSet(photo.src, formats);
 
   // Production uses Sanity and does not include the local source photos.
   if (import.meta.env.PROD && photo.src.startsWith("/photos/")) return null;
@@ -358,7 +363,7 @@ function FeatureCardImage({ photo, title, homepageSlot }: { photo: Photo; title:
     <GalleryThumbnail
       homepageSlot={homepageSlot}
       src={sizedImageUrl(photo.src, 900, 82)}
-      srcSet={imageSrcSet(photo.src, [520, 820, 1100], 82)}
+      srcSet={avifSrcSet ?? imageSrcSet(photo.src, [520, 820, 1100], 82)}
       sizes="(max-width: 640px) 100vw, 33vw"
       alt={photo.altText || `${title} ${photo.title}`}
         width={photo.width}

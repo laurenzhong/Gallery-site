@@ -436,10 +436,21 @@ export type HomeEntry = {
 
 export type HomePrintSection = { square: boolean; assets: (string | null)[]; previewOnly?: boolean };
 export const cmsHomePrintSections = `*[_id=="pageContent-home" && _type=="pageContent"][0].sections[
-  _type=="gallerySlot" && isVisible!=false && sourceMode!="category" &&
-  (presentation in ["stack","squareGrid"] || (!defined(presentation) && slotKey in ["harborStack","harborSquare"]))
-]{ "square": coalesce(presentation,slotKey) in ["squareGrid","harborSquare"],
-  "assets": photos[]->{ "src": select(isHidden!=true && category->isVisible!=false => image.asset->url) }.src }`;
+  isVisible!=false && (
+    (_type=="gallerySlot" && sourceMode!="category" &&
+      (presentation in ["stack","squareGrid","landscapeCarousel"] ||
+       (!defined(presentation) && slotKey in ["harborStack","harborSquare"]))) ||
+    _type in ["bannerSlot","heroSlot","featureCardsSlot"]
+  )
+]{
+  "square": coalesce(presentation,slotKey) in ["squareGrid","harborSquare"],
+  "assets": select(
+    _type=="gallerySlot" => photos[]->{ "src": select(isHidden!=true && category->isVisible!=false => image.asset->url) }.src,
+    _type=="featureCardsSlot" => cards[].photo->{ "src": select(isHidden!=true && category->isVisible!=false => image.asset->url) }.src,
+    _type=="bannerSlot" => [photo->{ "src": select(isHidden!=true && category->isVisible!=false => image.asset->url) }.src],
+    _type=="heroSlot" => [photo->{ "src": select(isHidden!=true && category->isVisible!=false => image.asset->url) }.src]
+  )
+}`;
 
 // Resolve the page override and site default on one published CMS snapshot.
 // An incomplete explicit override is left to the full page adapter.

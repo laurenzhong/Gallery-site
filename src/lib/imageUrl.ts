@@ -1,4 +1,4 @@
-import { printDirectory, printPath } from "./publishedPrints.ts";
+import { homePrintPath, printDirectory, printPath, type HomePrint } from "./publishedPrints.ts";
 import { originalPhotoUrl, photoDeliveryUrl } from "./photoDelivery.ts";
 
 declare const __PUBLISHED_PRINTS__: Record<string, number[]>;
@@ -28,6 +28,16 @@ export function publishedAssetName(src: string) {
   if (!src.startsWith(galleryAssetBase)) return;
   const [asset, query] = src.slice(galleryAssetBase.length).split("?");
   if (published[asset] && (!query || "?" + query === galleryDisplayQuery)) return asset;
+}
+
+export function homeFormatSrcSet(src: string, formats?: Record<string, HomePrint[]> | null) {
+  if (!src.startsWith(galleryAssetBase)) return undefined;
+  const asset = src.slice(galleryAssetBase.length).split("?")[0];
+  const renditions = formats?.[asset];
+  if (!asset || !renditions?.length) return undefined;
+  return renditions.map(rendition =>
+    `${photoDeliveryUrl("/" + homePrintPath(asset, rendition))} ${typeof rendition === "number" ? rendition : rendition.width}w`
+  ).join(", ");
 }
 
 function publishedSize(src: string, width: number, quality: number) {
