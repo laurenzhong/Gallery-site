@@ -1,4 +1,4 @@
-import { photos as localPhotos, type Photo } from "../data/photos";
+﻿import { photos as localPhotos, type Photo } from "../data/photos";
 import { imageSrcSet, publishedAssetName, sizedImageUrl } from "./imageUrl";
 import { photoDeliveryUrl } from "./photoDelivery";
 import type { ArchiveGridWebps } from "./publishedPrints";
@@ -26,7 +26,7 @@ export function archiveImageSrcSet(src: string, justified = true) {
   if (!sources) return sources;
   const originalWidth = Number(/-(\d+)x\d+\./.exec(asset ?? "")?.[1]) || 0;
   const avif = asset
-    ? [640, 960].filter(width => !originalWidth || width <= originalWidth)
+    ? [320, 480, 640, 960].filter(width => !originalWidth || width <= originalWidth)
       .map(width => `${photoDeliveryUrl("/" + printPath(asset, width, "avif"))} ${width}w`)
     : [];
   if (!avif.length && !variants?.length) return sources;
@@ -146,3 +146,4 @@ export function prepareArchive(photos: Photo[]) {
   }
   return { index, grid: grid || undefined };
 }
+
