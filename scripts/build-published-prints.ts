@@ -191,20 +191,20 @@ export async function copyPrints({ prints, homeGalleryJpegs, archiveGridWebps }:
 }
 
 async function originalHomeAvif(src: string, asset: string, width: number) {
-  const file = join(cache, printDirectory, asset, `sanity-q82-${width}.avif`);
+  const file = join(cache, printDirectory, asset, `sanity-q96-avif70-${width}.avif`);
   const cached = await readFile(file).catch(() => null);
   if (cached) return cached;
   const url = new URL(src);
-  url.search = `w=${width}&q=82&auto=format&fit=max`;
-  const bytes = await readSource(url, async response => {
-    if (response.headers.get("content-type")?.split(";")[0] !== "image/avif") {
+  url.search = `w=${width}&q=96&fm=jpg&fit=max`;
+  const source = await readSource(url, async response => {
+    if (!response.headers.get("content-type")?.startsWith("image/jpeg")) {
       await response.body?.cancel();
-      throw Error("AVIF unavailable");
+      throw Error("JPEG unavailable");
     }
-    const image = Buffer.from(await response.arrayBuffer());
-    if ((await sharp(image).metadata()).width !== width) throw Error("Unexpected rendition width");
-    return image;
-  }, { Accept: "image/avif" }, 15000);
+    return Buffer.from(await response.arrayBuffer());
+  }, { Accept: "image/jpeg" }, 15000);
+  if ((await sharp(source).metadata()).width !== width) throw Error("Unexpected rendition width");
+  const bytes = await sharp(source).avif({ quality: 70, effort: 3 }).toBuffer();
   const temp = file + "." + randomUUID();
   await writeFile(temp, bytes);
   await rename(temp, file);
@@ -236,12 +236,10 @@ export async function homePrintPreviews(sections: HomePrintSection[], base: stri
             width, original: await originalHomeAvif(src, asset, width).catch(() => null),
           })));
           for (const { width, original } of variants) {
-            let bytes = await sharp(full).resize({ width }).avif({ quality: 63, effort: 2 }).toBuffer();
-            let rendition: HomePrint = width;
-            if (original && original.length < bytes.length) {
-              bytes = original;
-              rendition = { width, hash: createHash("sha256").update(bytes).digest("hex").slice(0, 12) };
-            }
+            const bytes = original ?? await sharp(full).resize({ width }).avif({ quality: 70, effort: 3 }).toBuffer();
+            const rendition: HomePrint = original
+              ? { width, hash: createHash("sha256").update(bytes).digest("hex").slice(0, 12) }
+              : width;
             emit(homePrintPath(asset, rendition), bytes);
             formats[asset].push(rendition);
           }
