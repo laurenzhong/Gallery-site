@@ -152,4 +152,22 @@ const placements = adapter.pagePhotoPlacements(pages, pagePhotos, { home: { land
 if (placements.has("photo-hero") || placements.get("photo-two")?.has("home")) fail("hidden or superseded modules counted towards publication");
 if (!placements.get("photo-three")?.has("photobalcony") || !placements.get("photo-one")?.has("about")) fail("add-on or category placement did not count");
 
-console.log("Page content adapter verification passed: reusable modules, links, visibility, category placement, and legacy balcony content.");
+const panorama = { type: "gallerySlot", presentation: "panorama", sourceMode: "manual", photos: [reference("photo-one")] };
+const panoramaPage = adapter.adaptPageContent({
+  id: "pageContent-home",
+  pageKey: "home",
+  photoModules: [
+    { ...repeatGallery, id: "before" },
+    { ...panorama, id: "panorama" },
+    { ...repeatGallery, id: "after" },
+    { ...panorama, id: "category-panorama", sourceMode: "category" },
+    { ...panorama, id: "multi-photo-panorama", photos: [reference("photo-one"), reference("photo-one")] },
+    { ...panorama, id: "missing-panorama", photos: [reference("missing")] },
+  ],
+}, photos);
+if (panoramaPage.sections?.map(({ id }) => id).join(",") !== "before,panorama,after") fail("panorama order or single-photo validation was lost");
+const panoramaSection = panoramaPage.sections[1];
+if (panoramaSection.presentation !== "panorama" || panoramaSection.photos.map(({ id }) => id).join(",") !== "photo-one") fail("panorama lost its single photo");
+if (panoramaPage.warnings.length !== 3) fail("invalid panoramas did not produce warnings");
+
+console.log("Page content adapter verification passed: reusable modules, panorama, links, visibility, category placement, and legacy balcony content.");

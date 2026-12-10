@@ -629,7 +629,7 @@ const pageCategoryPhotos = (fields: string) => `*[${visiblePhotoFilter} && categ
     && length(title) > 0 && length(coalesce(sourceFilename, image.asset->originalFilename)) > 0]
     | ${photoOrder}[0...48]{${fields}}`;
 
-const homeCategory = `, _type == "gallerySlot" && sourceMode == "category" => {
+const homeCategory = `, _type == "gallerySlot" && sourceMode == "category" && coalesce(presentation, "") != "panorama" => {
   "sourceMode": "manual", "limit": coalesce(limit, 18),
   "photos": ${pageCategoryPhotos(cmsPagePhotoFields)}
 }`;

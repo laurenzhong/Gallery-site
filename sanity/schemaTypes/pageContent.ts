@@ -54,6 +54,8 @@ const sectionBaseFields = [
   }),
 ];
 
+type GallerySettings = { presentation?: string; sourceMode?: string; isVisible?: boolean };
+
 const heroSection = defineArrayMember({
   type: "object",
   name: "heroSlot",
@@ -137,6 +139,7 @@ const gallerySection = defineArrayMember({
       name: "presentation",
       title: "展示方式",
       type: "string",
+      description: "全景拼幅会把一张照片分成五幅连续竖图，建议使用横幅照片。",
       options: {
         list: Object.entries(galleryPresentations).map(([value, title]) => ({ title, value })),
       },
@@ -155,7 +158,11 @@ const gallerySection = defineArrayMember({
         layout: "radio",
       },
       initialValue: "manual",
-      validation: (Rule) => Rule.required(),
+      validation: (Rule) => Rule.required().custom((value, { parent }) => {
+        const gallery = parent as GallerySettings | undefined;
+        return gallery?.isVisible === false || gallery?.presentation !== "panorama" ||
+          value === "manual" || "全景拼幅的照片来源请选择「手动选择」。";
+      }),
     }),
     defineField({
       name: "photos",
@@ -163,8 +170,10 @@ const gallerySection = defineArrayMember({
       ...photoReferenceArray,
       hidden: ({ parent }) => parent?.sourceMode === "category",
       validation: (Rule) => Rule.max(48).custom((value, { parent }) => {
-        const gallery = parent as { sourceMode?: string; isVisible?: boolean };
-        return gallery?.isVisible === false || gallery?.sourceMode === "category" || !!value?.length || "请至少添加一张照片";
+        const gallery = parent as GallerySettings | undefined;
+        if (gallery?.isVisible === false || gallery?.sourceMode === "category") return true;
+        if (gallery?.presentation === "panorama") return value?.length === 1 || "全景拼幅请选择一张照片。";
+        return !!value?.length || "请至少添加一张照片";
       }),
     }),
     defineField({
@@ -183,6 +192,7 @@ const gallerySection = defineArrayMember({
       name: "limit",
       title: "最多显示照片数",
       type: "number",
+      hidden: ({ parent }) => parent?.presentation === "panorama",
       description: "留空时，手动选择最多显示 48 张，按分类最多显示 18 张。",
       validation: (Rule) => Rule.integer().min(1).max(48),
     }),

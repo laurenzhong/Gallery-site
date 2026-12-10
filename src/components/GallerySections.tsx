@@ -8,6 +8,7 @@ import { DocumentPrintFormats } from "../lib/printFormats";
 import { enablePinnedGalleryScroll } from "../lib/pinnedGalleryScroll";
 import { LandscapeSection } from "./LandscapeSection";
 import { GalleryThumbnail } from "./GalleryThumbnail";
+import { PanoramaGallery } from "./PanoramaGallery";
 
 const BalconyPhotoGroup = lazy(() => import("./BalconyView").then((module) => ({ default: module.BalconyPhotoGroup })));
 
@@ -451,6 +452,17 @@ export function PageSections({
         if (section.kind === "banner") {
           if (home && section.slotKey === "bannerOne" && isQuietRail(sections[index - 1])) return null;
           return <HomepageBanner section={section} onOpen={onOpen} home={home} key={section.id} />;
+        }
+
+        if (section.presentation === "panorama") {
+          const [photo] = section.photos;
+          if (!photo) return null;
+          return (
+            <section className="page-module-panorama" id={section.id} key={section.id} aria-label={section.title ?? "Panorama"}>
+              <SectionTitle title={section.title} description={section.description} />
+              <PanoramaGallery photo={photo} onOpen={() => onOpen(photo, [photo])} />
+            </section>
+          );
         }
 
         if (section.presentation === "landscapeCarousel") {

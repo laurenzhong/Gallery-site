@@ -5,6 +5,7 @@ export const galleryPresentations = {
   landscapeCarousel: "横向轮播",
   squareRail: "方形横向滚动",
   portraitRail: "阳台竖幅照片行",
+  panorama: "全景拼幅",
   stack: "纵向堆叠",
   squareGrid: "方格",
   grid: "阳台双列网格",

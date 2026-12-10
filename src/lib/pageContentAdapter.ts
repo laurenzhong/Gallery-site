@@ -124,6 +124,11 @@ function adaptSections(
     }
 
     if (section.type === "gallerySlot") {
+      const presentation = section.presentation ?? defaultPresentation(section.slotKey);
+      if (presentation === "panorama" && (section.sourceMode === "category" || section.photos?.length !== 1)) {
+        warnings.push(`${title || "全景拼幅"}：请手动选择一张照片。`);
+        continue;
+      }
       const category = section.category;
       const useCategory = section.sourceMode === "category";
       const limit = galleryPhotoLimit(section);
@@ -133,7 +138,6 @@ function adaptSections(
           : allPhotos.filter((photo) => category?.isVisible !== false && (category?.id ? photo.categoryId === category.id : category?.title === photo.category))
         : resolve.many(section.photos);
       const photos = selected.slice(0, limit);
-      const presentation = section.presentation ?? defaultPresentation(section.slotKey);
       if (!photos.length || !Object.hasOwn(galleryPresentations, presentation)) {
         warnings.push(`${title || "照片画廊"}：没有可用照片或版式无效。`);
         continue;

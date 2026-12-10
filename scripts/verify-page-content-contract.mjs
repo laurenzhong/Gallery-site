@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { execFile } from "node:child_process";
 import path from "node:path";
 import { promisify } from "node:util";
+import { galleryPresentations } from "../src/lib/homepageLayout.ts";
 
 const projectRoot = path.resolve(import.meta.dirname, "..");
 const requirePages = process.argv.includes("--require");
@@ -95,8 +96,11 @@ function validateSections(page, sections, photos, categories) {
     }
 
     if (section._type === "gallerySlot") {
-      if (!["landscapeCarousel", "squareRail", "portraitRail", "stack", "squareGrid", "grid", "leadGrid"].includes(section.presentation)) fail(`${context} 的 presentation 无效`);
+      if (!Object.hasOwn(galleryPresentations, section.presentation)) fail(`${context} 的 presentation 无效`);
       if (section.limit != null && (!Number.isInteger(section.limit) || section.limit < 1 || section.limit > 48)) fail(`${context} 的 limit 无效`);
+      if (section.presentation === "panorama" && (section.sourceMode === "category" || section.photoIds?.length !== 1)) {
+        fail(`${context} 的全景拼幅必须手动选择一张照片`);
+      }
       if (section.sourceMode === "category") {
         if (!section.categoryId || !categories.has(section.categoryId)) fail(`${context} 的分类来源无效`);
       } else {
