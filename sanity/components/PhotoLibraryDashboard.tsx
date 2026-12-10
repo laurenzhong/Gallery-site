@@ -4,7 +4,8 @@ import { useRouter } from "sanity/router";
 import { usePaneRouter } from "sanity/structure";
 import { photoConditionLabel, photoConditionOptions, photoSubjectLabel, photoSubjectOptions } from "../photoTaxonomy";
 import { addPhotoTags } from "./batchPhotoTags";
-import { photoCriteria, photoPageQuery, libraryFacetsQuery, libraryFields, photoDeletionReferenceQuery, orientationLabels, type Orientation, type PhotoCursor } from "./photoPageQuery";
+import { photoCriteria, photoPageQuery, libraryFacetsQuery, libraryFields, orientationLabels, type Orientation, type PhotoCursor } from "./photoPageQuery";
+import { photoReferenceSourcesQuery, referenceSourceLabel, type PhotoReferenceSource } from "./photoReferenceSources";
 import { usePhotoPages, useSearchTerm, type PhotoPage } from "./usePhotoPages";
 
 type PhotoCard = PhotoCursor & {
@@ -318,12 +319,13 @@ export function PhotoLibraryDashboard() {
     let writeStarted = false;
     setIsDeleting(true); setError(undefined); setMessage(undefined);
     try {
-      const blocking = await client.fetch<{ title?: string } | null>(photoDeletionReferenceQuery, { ids }, {
+      const blocking = await client.fetch<PhotoReferenceSource[]>(photoReferenceSourcesQuery, { ids }, {
         perspective: "raw", useCdn: false, signal: controller.signal,
       });
       if (controller.signal.aborted || view.current.selectionScope !== scope) return;
-      if (blocking) {
-        setError(`所选照片仍被${blocking.title ? `“${blocking.title}”` : "其他内容"}引用，请先移除引用后再删除。`);
+      if (blocking.length) {
+        const sources = [...new Set(blocking.map(referenceSourceLabel))];
+        setError(`所选照片仍被${sources.join("、")}引用，请先移除引用后再删除。`);
         return;
       }
       if (!window.confirm(`确定删除${label}吗？删除后照片文档将无法恢复。`)) {

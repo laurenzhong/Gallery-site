@@ -2,7 +2,8 @@ import type { StructureResolver } from "sanity/structure";
 import { orderableDocumentListDeskItem } from "@sanity/orderable-document-list";
 import { PhotoImportDashboard, PhotoLibraryDashboard, PhotoMapEditorDashboard } from "./components/DashboardPanes";
 import { PageDraftPreview } from "./components/PageDraftPreview";
-import { PagePhotoUsage } from "./components/PhotoUsageInput";
+import { PagePhotoUsage, PhotoUsageDetails } from "./components/PhotoUsageInput";
+import { hiddenReferencedPhotoFilter } from "./components/photoReferenceSources";
 import { contentPageKeys, contentPages } from "../src/lib/pageContentPages";
 
 const photoOrdering = [{ field: "sortOrder", direction: "asc" as const }];
@@ -173,8 +174,11 @@ export const galleryStructure = (previewOrigin: string): StructureResolver => (S
                   photoList(
                     S,
                     "已隐藏但仍有文档引用",
-                    '_type == "photo" && isHidden == true && count(*[_type in ["pageContent", "homepageLayout", "photobalconyLayout", "siteSettings", "story", "mapRoute"] && references(^._id)]) > 0',
-                  ),
+                    hiddenReferencedPhotoFilter,
+                  ).child((id) => pageDocument(S, "photo", id, "照片").views([
+                    S.view.component(PhotoUsageDetails).id("references").title("引用来源"),
+                    S.view.form(),
+                  ])),
                 ),
               li(S, "publishing.visible-stories-missing-cover")
                 .title("公开手记缺少封面")

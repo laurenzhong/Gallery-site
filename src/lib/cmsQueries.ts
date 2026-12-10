@@ -193,6 +193,7 @@ export type CmsPageSection =
       presentation?: GalleryPresentation;
       sourceMode?: "manual" | "category";
       photos?: CmsStoryPhoto[];
+      categoryPhotos?: CmsStoryPhoto[];
       category?: { id?: string; title?: string; isVisible?: boolean };
       limit?: number;
     })
@@ -573,7 +574,7 @@ const cmsPageSectionFields = (photoFields: string, overrides = "") => `{
     }${overrides}
 }`;
 
-const cmsPageContentFields = (photoFields = cmsPagePhotoFields, heroFields = photoFields) => `{
+const cmsPageContentFields = (photoFields = cmsPagePhotoFields, heroFields = photoFields, moduleOverrides = "") => `{
   "id": _id,
   pageKey,
   title,
@@ -596,7 +597,7 @@ const cmsPageContentFields = (photoFields = cmsPagePhotoFields, heroFields = pho
     "photo": photo->{${photoFields}},
     "photos": photos[]->{${photoFields}}
   }),
-  "photoModules": select(pageKey == "photobalcony" => extraSections, sections)[] ${cmsPageSectionFields(photoFields)}
+  "photoModules": select(pageKey == "photobalcony" => extraSections, sections)[] ${cmsPageSectionFields(photoFields, moduleOverrides)}
 }`;
 
 const publishedPageSelector = `*[_type == "pageContent" && _id in ${JSON.stringify(contentPageKeys.map((key) => `pageContent-${key}`))}]`;
@@ -608,11 +609,16 @@ export const cmsPublishedPagesQuery = `{"pages": ${publishedPageSelector} ${cmsP
 
 // Resolve category galleries in the published catalogue order. Project only
 // the homepage modules here, so the entry document needn't wait for other pages.
+const pageCategoryPhotos = (fields: string) => `*[${visiblePhotoFilter} && category._ref == ^.category._ref && defined(^.category._ref)
+    && length(title) > 0 && length(coalesce(sourceFilename, image.asset->originalFilename)) > 0]
+    | ${photoOrder}[0...48]{${fields}}`;
+
 const homeCategory = `, _type == "gallerySlot" && sourceMode == "category" => {
   "sourceMode": "manual", "limit": coalesce(limit, 18),
-  "photos": *[${visiblePhotoFilter} && category._ref == ^.category._ref && defined(^.category._ref)
-    && length(title) > 0 && length(coalesce(sourceFilename, image.asset->originalFilename)) > 0]
-    | ${photoOrder}[0...48]{${cmsPagePhotoFields}}
+  "photos": ${pageCategoryPhotos(cmsPagePhotoFields)}
+}`;
+const resolvedCategoryPhotos = (photoFields: string) => `, _type == "gallerySlot" && isVisible != false && sourceMode == "category" => {
+  "categoryPhotos": ${pageCategoryPhotos(photoFields)}
 }`;
 export const cmsHomeEntryModules = `*[_id=="pageContent-home" && _type=="pageContent" && pageKey=="home"][0]{
   "id": _id, pageKey, title, "photoModules": sections[isVisible != false][] ${cmsPageSectionFields(cmsPagePhotoFields, homeCategory)}
@@ -685,9 +691,7 @@ export const cmsHomeStoriesQuery = `{
   "balconyPlacements": ${cmsBalconyPlacementIds}
 }`;
 
-export function cmsPlacementReferences(readPages: boolean) {
-  const pageReferences = cmsPageContentFields(aboutReference);
-  return `"homepageLayout": *[_type == "homepageLayout"][0] {
+const cmsHomePlacementIds = `*[_type == "homepageLayout"][0] {
       featureCards[]{"photoId": photo->_id},
       "landscapePhotoIds": landscapePhotos[]->_id,
       "quietPhotoIds": quietPhotos[]->_id,
@@ -698,7 +702,11 @@ export function cmsPlacementReferences(readPages: boolean) {
       "plantsFeaturePhotoId": plantsFeaturePhoto->_id,
       "plantsStackPhotoIds": plantsStackPhotos[]->_id,
       "plantsSquarePhotoIds": plantsSquarePhotos[]->_id
-    },
+    }`;
+
+export function cmsPlacementReferences(readPages: boolean) {
+  const pageReferences = cmsPageContentFields(aboutReference);
+  return `"homepageLayout": ${cmsHomePlacementIds},
     "photobalconyLayout": ${cmsBalconyPlacementIds},
     "pageContent": ${readPages ? `${publishedPageSelector} ${pageReferences}` : "[]"}`;
 }
@@ -756,11 +764,29 @@ export function cmsStoryDetailQuery(match: "slug" | "id") {
 }
 
 export const cmsPageDraftQuery = `{
-  "document": *[_type == "pageContent" && _id == $id][0] ${cmsPageContentFields()},
-  "photos": ${cmsVisiblePhotos} {${cmsPagePhotoFields}}
+  "document": *[_type == "pageContent" && _id == $id][0]
+    ${cmsPageContentFields(cmsPagePhotoFields, cmsPagePhotoFields, resolvedCategoryPhotos(cmsPagePhotoFields))},
+  "photos": []
 }`;
 
 export type CmsPageDraft = { document: CmsPageContent | null; photos: CmsPhoto[] };
+
+// The placement adapter only needs image availability and titles for module
+// references. Full image metadata is used by the preview, not the usage pane.
+const usagePhotoFields = `${aboutReference}, title, "src": image.asset->url`;
+const usagePageFields = cmsPageContentFields(usagePhotoFields, usagePhotoFields, resolvedCategoryPhotos(usagePhotoFields));
+export const cmsSinglePhotoUsageQuery = `{
+  "stories": *[_type == "story" && references($id)]{title, "coverId": coverPhoto._ref, "ready": ${cmsStoryPublicationFilter}},
+  "pages": ${publishedPageSelector} ${usagePageFields},
+  "home": ${cmsHomePlacementIds},
+  "balcony": ${cmsBalconyPlacementIds},
+  "settings": *[_type == "siteSettings"] | order((_id == "siteSettings-main") desc, _id asc)[0]{"heroPhoto": heroPhoto->{"id": _id}}
+}{
+  ...,
+  "photos": *[${visiblePhotoFilter} && (_id == $id || _id in ^.stories[].coverId)]{
+    ${usagePhotoFields}, "filename": coalesce(sourceFilename, image.asset->originalFilename)
+  }
+}`;
 
 export const cmsPlacementQueryFields = `
   "photos": ${cmsPhotosQuery},

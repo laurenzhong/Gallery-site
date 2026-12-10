@@ -128,7 +128,9 @@ function adaptSections(
       const useCategory = section.sourceMode === "category";
       const limit = galleryPhotoLimit(section);
       const selected = useCategory
-        ? allPhotos.filter((photo) => category?.isVisible !== false && (category?.id ? photo.categoryId === category.id : category?.title === photo.category)).slice(0, limit)
+        ? section.categoryPhotos
+          ? resolve.many(section.categoryPhotos)
+          : allPhotos.filter((photo) => category?.isVisible !== false && (category?.id ? photo.categoryId === category.id : category?.title === photo.category))
         : resolve.many(section.photos);
       const photos = selected.slice(0, limit);
       const presentation = section.presentation ?? defaultPresentation(section.slotKey);

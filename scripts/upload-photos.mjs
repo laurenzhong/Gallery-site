@@ -6,6 +6,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import exifr from "exifr";
 import { ProxyAgent, setGlobalDispatcher } from "undici";
+import { captureDate } from "../src/lib/captureTime.ts";
 
 const projectRoot = path.resolve(import.meta.dirname, "..");
 const reportDir = path.join(projectRoot, "sanity", "seed", "generated");
@@ -241,19 +242,6 @@ function cleanExifString(value) {
   return cleaned || undefined;
 }
 
-function formatDate(value) {
-  if (value instanceof Date && !Number.isNaN(value.getTime())) {
-    return value.toISOString().slice(0, 10);
-  }
-
-  if (typeof value === "string") {
-    const match = value.match(/^(\d{4})[:/-](\d{2})[:/-](\d{2})/);
-    if (match) return `${match[1]}-${match[2]}-${match[3]}`;
-  }
-
-  return undefined;
-}
-
 function formatAperture(value) {
   if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return undefined;
   return `f/${Number.isInteger(value) ? value : value.toFixed(1).replace(/\.0$/, "")}`;
@@ -298,7 +286,7 @@ function formatLocation(gps) {
 async function readPhotoExif(localPath) {
   try {
     const [exif, gps] = await Promise.all([
-      exifr.parse(localPath, [
+      exifr.parse(localPath, { reviveValues: false, pick: [
         "Make",
         "Model",
         "LensModel",
@@ -310,7 +298,7 @@ async function readPhotoExif(localPath) {
         "DateTimeOriginal",
         "CreateDate",
         "ModifyDate",
-      ]),
+      ] }),
       exifr.gps(localPath).catch(() => undefined),
     ]);
 
@@ -318,7 +306,7 @@ async function readPhotoExif(localPath) {
     const exifTags = exif ?? {};
 
     const metadata = {
-      date: formatDate(exifTags.DateTimeOriginal ?? exifTags.CreateDate ?? exifTags.ModifyDate),
+      date: captureDate(exifTags),
       camera: formatCamera(exifTags.Make, exifTags.Model),
       lens: cleanExifString(exifTags.LensModel) ?? cleanExifString(exifTags.Lens),
       aperture: formatAperture(exifTags.FNumber),

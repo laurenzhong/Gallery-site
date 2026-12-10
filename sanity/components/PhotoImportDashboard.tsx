@@ -7,9 +7,10 @@ import { folderIssue, loadAlbums, newFolderAlbum, type FolderPlan, type ImportAl
 import { droppedPhotos, selectedFolder, type ImportSelection } from "./photoFolderSelection";
 import { batchAssets, readImportIndex, type ImportAsset } from "./photoImportAssets";
 import { writeReadyRecords, type ReadyRecord } from "./photoImportRecords";
+import { captureDate } from "../../src/lib/captureTime";
 
 type Place = { _id: string; title: string };
-type ExifData = { date?: string; location?: string; latitude?: number; longitude?: number; camera?: string; lens?: string; aperture?: string; shutter?: string; iso?: number; focalLength?: string; description?: string };
+type ExifData = { date?: string; cameraDateRead?: true; location?: string; latitude?: number; longitude?: number; camera?: string; lens?: string; aperture?: string; shutter?: string; iso?: number; focalLength?: string; description?: string };
 type ImportStatus = "pending" | "uploading" | "imported" | "processing" | "complete" | "skipped" | "error" | "deleting";
 type ImportItem = { folder?: FolderPlan; id: string; file: File; title: string; slug: string; filenameInLibrary?: boolean; previewUrl: string; exif: ExifData; dimensions?: { width: number; height: number }; manualLocation?: string; status: ImportStatus; documentId?: string; error?: string };
 type StoredImportItem = Omit<ImportItem, "previewUrl">;
@@ -28,7 +29,6 @@ const basename = (filename: string) => filename.replace(/\.[^.]+$/, "");
 function hashString(value: string) { let hash = 0; for (let index = 0; index < value.length; index += 1) hash = ((hash << 5) - hash + value.charCodeAt(index)) | 0; return (hash >>> 0).toString(36); }
 function makeSlug(value: string) { const ascii = value.normalize("NFKD").replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-+|-+$/g, "").toLowerCase(); return (ascii || `photo-${hashString(value)}`).slice(0, 88); }
 function toStringValue(value: unknown) { return typeof value === "string" || typeof value === "number" ? String(value) : undefined; }
-function formatDate(value: unknown) { if (value instanceof Date && !Number.isNaN(value.getTime())) return value.toISOString().slice(0, 10); if (typeof value !== "string") return undefined; const normalized = value.replace(/^(\d{4}):(\d{2}):(\d{2})/, "$1-$2-$3"); const date = new Date(normalized.replace(" ", "T")); return Number.isNaN(date.getTime()) ? undefined : date.toISOString().slice(0, 10); }
 function coordinateValue(value: unknown, reference: unknown) {
   if (typeof value === "number" && Number.isFinite(value)) {
     const direction = String(reference ?? "").toUpperCase();
@@ -68,7 +68,7 @@ function formatExif(tags: Record<string, unknown> | undefined): ExifData {
   const latitude = coordinateValue(tags.latitude ?? tags.GPSLatitude, tags.latitudeRef ?? tags.GPSLatitudeRef);
   const longitude = coordinateValue(tags.longitude ?? tags.GPSLongitude, tags.longitudeRef ?? tags.GPSLongitudeRef);
   const validGps = latitude != null && longitude != null && Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180;
-  return { date: formatDate(tags.DateTimeOriginal ?? tags.CreateDate ?? tags.ModifyDate), location: formatLocation(tags), ...(validGps ? { latitude, longitude } : {}), camera: [make, model].filter(Boolean).join(" ") || undefined, lens, aperture: fNumber == null ? undefined : `f/${Number(fNumber).toFixed(1)}`, shutter: exposure == null ? undefined : `${exposure}s`, iso: Number.isFinite(isoValue) ? isoValue : undefined, focalLength: focal ? `${focal}mm` : undefined, description: toStringValue(tags.ImageDescription ?? tags.Title) };
+  return { date: captureDate(tags), cameraDateRead: true, location: formatLocation(tags), ...(validGps ? { latitude, longitude } : {}), camera: [make, model].filter(Boolean).join(" ") || undefined, lens, aperture: fNumber == null ? undefined : `f/${Number(fNumber).toFixed(1)}`, shutter: exposure == null ? undefined : `${exposure}s`, iso: Number.isFinite(isoValue) ? isoValue : undefined, focalLength: focal ? `${focal}mm` : undefined, description: toStringValue(tags.ImageDescription ?? tags.Title) };
 }
 async function readImageDimensions(file: File) {
   try {
@@ -88,7 +88,10 @@ function orientationLabel(dimensions: ImportItem["dimensions"]) {
 async function readExif(file: File) {
   try {
     const [parsed, gps] = await Promise.all([
-      exifr.parse(file, { tiff: true, exif: true, gps: true, xmp: true, mergeOutput: true }),
+      exifr.parse(file, {
+        tiff: true, ifd0: { reviveValues: false }, exif: { reviveValues: false },
+        gps: true, xmp: true, mergeOutput: true,
+      }),
       exifr.gps(file).catch(() => undefined),
     ]);
     const tags = { ...((parsed ?? {}) as Record<string, unknown>), ...((gps ?? {}) as Record<string, unknown>) };
@@ -151,7 +154,7 @@ function uploadImage(client: ReturnType<typeof useClient>, file: File, onProgres
 type ActiveTransfer = { name: string; index: number; percent: number; stage: "upload" | "ready" | "save" };
 type PreparedUpload =
   | { index: number; status: "skipped" }
-  | { index: number; status: "uploaded"; asset: ImportAsset }
+  | { index: number; status: "uploaded"; asset: ImportAsset; date?: string }
   | { index: number; status: "error"; error: unknown };
 
 // Keep four transfers running even while Studio is saving a group of documents.
@@ -474,8 +477,12 @@ export function PhotoImportDashboard() {
         if (signal.aborted) throw new Error("已停止本次上传。");
         const albumPhotoId = albumPhotos.get(asset._id);
         if (albumPhotoId && albumPhotoId !== item.id) return { index, status: "skipped" };
+        // Queues saved before the calendar-date fix may include a UTC-converted date.
+        const date = item.exif.date && !item.exif.cameraDateRead
+          ? (await readExif(item.file)).date ?? item.exif.date
+          : item.exif.date;
         updateTransfer(position, { percent: 100, stage: "ready" });
-        return { index, status: "uploaded", asset };
+        return { index, status: "uploaded", asset, date };
       });
       const finish = (index: number, outcome: "imported" | "skipped" | "error", id?: string, error?: string) => {
         const itemId = importCandidates[index].id;
@@ -556,7 +563,7 @@ export function PhotoImportDashboard() {
             sortOrder: importIndex.lastSortOrder + result.index + 1,
             isHidden: false, isHero: false, isFeatured: false,
             sourceFilename: item.file.name,
-            ...(item.exif.date ? { date: item.exif.date } : {}),
+            ...(result.date ? { date: result.date } : {}),
             ...(location ? { location } : {}),
             ...(geo ? { geo } : {}),
             ...(item.exif.camera ? { camera: item.exif.camera } : {}),

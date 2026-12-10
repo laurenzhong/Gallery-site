@@ -1,7 +1,7 @@
 import { photoConditionOptions, photoSubjectOptions } from "../photoTaxonomy.ts";
 
 export const photoPageSize = 48;
-export type PhotoOrder = "imported" | "captured" | "sortOrder" | "filename";
+export type PhotoOrder = "imported" | "updated" | "captured" | "sortOrder" | "filename";
 export type Orientation = "landscape" | "portrait" | "square";
 export const orientationLabels = { landscape: "横拍", portrait: "竖拍", square: "方形" } as const;
 type Filter = {
@@ -25,6 +25,7 @@ export const orientationFilters = {
 };
 const sortExpressions = {
   imported: "_createdAt",
+  updated: "_updatedAt",
   captured: 'coalesce(date, "")',
   sortOrder: "coalesce(sortOrder, 9007199254740991)",
 };
@@ -84,7 +85,7 @@ export function photoPageQuery(criteria: PhotoCriteria, fields: string, cursor?:
   const { where, order } = criteria;
   if (order === "filename") throw new Error("Use filenamePhotoPages for collated filename pagination.");
   const primary = sortExpressions[order];
-  const desc = order === "captured" || order === "imported";
+  const desc = order !== "sortOrder";
   const secondary = order === "imported" ? "" : "_createdAt desc, ";
   const tie = order === "imported" ? "_id > $afterId" : "(_createdAt < $afterCreated || (_createdAt == $afterCreated && _id > $afterId))";
   const after = cursor ? ` && (${primary} ${desc ? "<" : ">"} $afterValue || (${primary} == $afterValue && ${tie}))` : "";
@@ -96,10 +97,6 @@ export function photoPageQuery(criteria: PhotoCriteria, fields: string, cursor?:
   };
 }
 
-export const photoDeletionReferenceQuery = `*[
-  _type in ["album", "pageContent", "homepageLayout", "photobalconyLayout", "siteSettings", "story", "mapRoute"]
-  && references($ids)
-][0]{_id, title}`;
 export const libraryFields = `_rev, title, sourceFilename, "album": album->{_id, title}, subjects, conditions, altText, spot,
   "place": place->{_id, title}, aiClassification{status}, isHidden, "createdAt": _createdAt,
   "imageUrl": image.asset->url`;

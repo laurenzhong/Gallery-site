@@ -2,9 +2,11 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import exifr from "exifr";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { PatchEvent, set, useClient, useFormValue, type ArrayOfObjectsInputProps, type NumberInputProps, type ObjectInputProps } from "sanity";
+import { insert, PatchEvent, set, setIfMissing, unset, useClient, useFormValue, type ArrayOfObjectsInputProps, type NumberInputProps, type ObjectInputProps } from "sanity";
 import { addMapBasemap } from "../../src/lib/mapBasemap";
 import { calculateMapRouteStats, formatRouteAscent, formatRouteDistance, formatRouteDuration, nearestTrackIndex, parseGpxTrack, resolveRouteStopPosition, trackPointsFromCoordinates } from "../../src/lib/mapRouteStats";
+import { photoFilename, photoPageQuery, type PhotoCursor } from "./photoPageQuery";
+import { usePhotoPages, useSearchTerm, type PhotoPage } from "./usePhotoPages";
 
 type ReferenceItem = { _key: string; _ref?: string; _type?: string };
 type TrackPointItem = { _key: string; latitude?: number; longitude?: number; elevationM?: number };
@@ -19,6 +21,7 @@ type StopItem = {
 };
 type PhotoPreview = { _id: string; title?: string; imageUrl?: string; filename?: string; album?: { _id: string; title: string } };
 type AlbumPreview = { _id: string; title: string; isVisible?: boolean };
+const routePhotoFields = `title, "filename": ${photoFilename}, "imageUrl": image.asset->url`;
 type RouteCoordinate = [number, number];
 type RouteStatsValue = { distance?: string; duration?: string; ascent?: string };
 type RoutePhotoIssue = { id: string; hidden: boolean };
@@ -59,59 +62,76 @@ export function MapRouteStopIndexInput(props: NumberInputProps) {
 export function MapRoutePhotosInput(props: ArrayOfObjectsInputProps<ReferenceItem>) {
   const client = useClient({ apiVersion: "2025-02-19" });
   const readOnly = Boolean(props.readOnly);
-  const selectedIds = useMemo(() => (props.value ?? []).map((item) => item._ref).filter((id): id is string => Boolean(id)), [props.value]);
-  const [photos, setPhotos] = useState<PhotoPreview[]>([]);
+  const selectedIdsKey = JSON.stringify([...new Set((props.value ?? []).flatMap(item => item._ref ? [item._ref] : []))]);
+  const selectedIds = useMemo(() => JSON.parse(selectedIdsKey) as string[], [selectedIdsKey]);
+  const [selectedPhotos, setSelectedPhotos] = useState<PhotoPreview[]>([]);
   const [albums, setAlbums] = useState<AlbumPreview[]>([]);
   const [selectedAlbumId, setSelectedAlbumId] = useState("");
   const [search, setSearch] = useState("");
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [loading, setLoading] = useState(false);
   const [albumAdding, setAlbumAdding] = useState(false);
-  const selectedIdsKey = selectedIds.join("|");
+  const [selectionError, setSelectionError] = useState("");
+  const [albumError, setAlbumError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const value = useRef(props.value);
+  value.current = props.value;
+  const term = useSearchTerm(search);
+  const open = pickerOpen && !readOnly;
+  const readPage = useCallback((cursor: PhotoCursor | undefined, signal: AbortSignal) => {
+    if (!open) return Promise.resolve({ rows: [], total: 0 });
+    const where = `_type == "photo"${selectedAlbumId ? " && album._ref == $albumId" : ""}${term.trim() ? ` && (title match $search || ${photoFilename} match $search)` : ""}`;
+    const { query, params } = photoPageQuery({
+      where, order: "updated", params: { albumId: selectedAlbumId, search: `${term.trim()}*` },
+    }, routePhotoFields, cursor);
+    return client.fetch<PhotoPage<PhotoPreview & PhotoCursor>>(query, params, { perspective: "published", signal });
+  }, [client, open, selectedAlbumId, term]);
+  const page = usePhotoPages(readPage);
+  const candidates = search === term ? page.rows : [];
 
   useEffect(() => {
-    let active = true;
-    if (!pickerOpen && !selectedIds.length) {
-      setPhotos([]);
-      setAlbums([]);
-      setLoading(false);
-      return undefined;
-    }
-    setLoading(true);
-    const query = pickerOpen
-      ? `*[_type == "photo" && (_id in $selectedIds || (($albumId == "" || album._ref == $albumId) && (title match $search || sourceFilename match $search)))] | order(_updatedAt desc)[0...240]{ _id, title, sourceFilename, album->{_id, title}, "imageUrl": image.asset->url }`
-      : `*[_type == "photo" && _id in $selectedIds]{ _id, title, sourceFilename, album->{_id, title}, "imageUrl": image.asset->url }`;
-    void Promise.all([
-      client.fetch<PhotoPreview[]>(query, { selectedIds, albumId: selectedAlbumId, search: search.trim() ? `${search.trim()}*` : "*" }),
-      pickerOpen ? client.fetch<AlbumPreview[]>(`*[_type == "album" && isVisible != false] | order(sortOrder asc, title asc){ _id, title, isVisible }`) : Promise.resolve<AlbumPreview[]>([]),
-    ])
-      .then(([result, albumResult]) => { if (active) { setPhotos(result); setAlbums(albumResult); } })
-      .catch(() => { if (active) setPhotos([]); })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, [client, selectedIds, selectedIdsKey, search, selectedAlbumId, pickerOpen]);
+    setSelectionError("");
+    if (!selectedIds.length) { setSelectedPhotos([]); return; }
+    const controller = new AbortController();
+    client.fetch<PhotoPreview[]>(`*[_type == "photo" && _id in $selectedIds]{_id, ${routePhotoFields}}`, { selectedIds },
+      { perspective: "published", signal: controller.signal })
+      .then(result => { if (!controller.signal.aborted) setSelectedPhotos(result); })
+      .catch(() => { if (!controller.signal.aborted) setSelectionError("暂时无法读取已选照片。"); });
+    return () => controller.abort();
+  }, [client, selectedIds, attempt]);
 
-  const selected = selectedIds.map((id) => photos.find((photo) => photo._id === id)).filter((photo): photo is PhotoPreview => Boolean(photo));
+  useEffect(() => {
+    if (!open) return;
+    const controller = new AbortController();
+    setAlbumError("");
+    client.fetch<AlbumPreview[]>(`*[_type == "album" && isVisible != false] | order(sortOrder asc, title asc){_id, title}`, {},
+      { perspective: "published", signal: controller.signal })
+      .then(result => { if (!controller.signal.aborted) setAlbums(result); })
+      .catch(() => { if (!controller.signal.aborted) setAlbumError("暂时无法读取相册。"); });
+    return () => controller.abort();
+  }, [client, open, attempt]);
+
+  const selectedById = new Map([...page.rows, ...selectedPhotos].map(photo => [photo._id, photo]));
+  const selected = selectedIds.map((id): PhotoPreview => selectedById.get(id) ?? { _id: id, title: id });
+  const appendPhotos = (ids: string[]) => {
+    const items = ids.map(id => ({ _key: keyFor("photo", id), _type: "reference", _ref: id }));
+    if (items.length) props.onChange(PatchEvent.from([setIfMissing([]), insert(items, "after", [-1])]));
+  };
   const togglePhoto = (id: string) => {
-    const current = props.value ?? [];
-    const exists = current.some((item) => item._ref === id);
-    const next = exists
-      ? current.filter((item) => item._ref !== id)
-      : [...current, { _key: keyFor("photo", id), _type: "reference", _ref: id }];
-    props.onChange(set(next));
+    const matching = (value.current ?? []).filter(item => item._ref === id);
+    if (matching.length) props.onChange(PatchEvent.from(matching.map(({ _key }) => unset([{ _key }]))));
+    else appendPhotos([id]);
   };
   const addWholeAlbum = async () => {
     if (readOnly || !selectedAlbumId) return;
     setAlbumAdding(true);
+    setAlbumError("");
     try {
-      const albumPhotos = await client.fetch<PhotoPreview[]>(`*[_type == "photo" && album._ref == $albumId] | order(_updatedAt desc){ _id, title, sourceFilename, album->{_id, title}, "imageUrl": image.asset->url }`, { albumId: selectedAlbumId });
-      const current = props.value ?? [];
-      const existing = new Set(current.map((item) => item._ref).filter((id): id is string => Boolean(id)));
-      const additions = albumPhotos.filter((photo) => !existing.has(photo._id)).map((photo) => ({ _key: keyFor("photo", photo._id), _type: "reference", _ref: photo._id }));
-      if (additions.length) props.onChange(set([...current, ...additions]));
-      setPhotos((currentPhotos) => [...albumPhotos, ...currentPhotos.filter((photo) => !albumPhotos.some((item) => item._id === photo._id))]);
+      const ids = await client.fetch<string[]>(`*[_type == "photo" && album._ref == $albumId] | order(_updatedAt desc, _id asc)._id`,
+        { albumId: selectedAlbumId }, { perspective: "published" });
+      const existing = new Set((value.current ?? []).map(item => item._ref));
+      appendPhotos(ids.filter(id => !existing.has(id)));
     } catch {
-      // Keep the picker open so the user can retry without losing the current selection.
+      setAlbumError("无法添加整个相册，请重试。");
     } finally {
       setAlbumAdding(false);
     }
@@ -122,11 +142,12 @@ export function MapRoutePhotosInput(props: ArrayOfObjectsInputProps<ReferenceIte
       <div style={{ marginBottom: 10, padding: 10, border: "1px solid #dbeafe", borderRadius: 7, background: "#eff6ff", color: "#1e3a8a", fontSize: 12, lineHeight: 1.55 }}>
         先在“照片 → 全部照片”上传或确认照片，再点击“添加照片”选择。选中后这里会直接显示缩略图；照片会跟随当前标注点显示在路线地图上。
       </div>
+      {selectionError && <p role="status">{selectionError} <button type="button" onClick={() => setAttempt(count => count + 1)}>重试</button></p>}
       {selected.length ? (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(112px, 1fr))", gap: 10, marginBottom: 12 }}>
           {selected.map((photo) => (
             <figure key={photo._id} style={{ position: "relative", margin: 0, overflow: "hidden", border: "1px solid #dfe3e8", borderRadius: 6, background: "#f7f8fa" }}>
-              {photo.imageUrl ? <img src={`${photo.imageUrl}?w=320&q=75&auto=format`} alt="" style={{ display: "block", width: "100%", aspectRatio: "4 / 3", objectFit: "cover" }} /> : <div style={{ aspectRatio: "4 / 3" }} />}
+              {photo.imageUrl ? <img src={`${photo.imageUrl}?w=320&q=75&auto=format`} alt="" loading="lazy" style={{ display: "block", width: "100%", aspectRatio: "4 / 3", objectFit: "cover" }} /> : <div style={{ aspectRatio: "4 / 3" }} />}
               <figcaption style={{ padding: "6px 7px", overflow: "hidden", fontSize: 11, textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{photo.title || photo.filename || "未命名照片"}</figcaption>
               {!readOnly ? <button type="button" onClick={() => togglePhoto(photo._id)} style={{ position: "absolute", top: 5, right: 5, width: 24, height: 24, border: 0, borderRadius: 999, background: "rgba(17,24,39,.78)", color: "#fff", cursor: "pointer" }} aria-label="移除照片">×</button> : null}
             </figure>
@@ -138,25 +159,28 @@ export function MapRoutePhotosInput(props: ArrayOfObjectsInputProps<ReferenceIte
       {pickerOpen && !readOnly ? (
         <div style={{ marginTop: 10, padding: 10, border: "1px solid #dfe3e8", borderRadius: 7, background: "#fff" }}>
           <label style={{ display: "block", marginBottom: 6, color: "#374151", fontSize: 12, fontWeight: 700 }}>第一步：选择相册</label>
-          <select value={selectedAlbumId} onChange={(event) => { setSelectedAlbumId(event.currentTarget.value); setSearch(""); }} style={{ boxSizing: "border-box", width: "100%", minHeight: 38, marginBottom: 10, padding: "0 9px", border: "1px solid #cbd5e1", borderRadius: 5, background: "#fff" }}>
+          <select aria-label="选择相册" disabled={albumAdding} value={selectedAlbumId} onChange={(event) => { setSelectedAlbumId(event.currentTarget.value); setSearch(""); }} style={{ boxSizing: "border-box", width: "100%", minHeight: 38, marginBottom: 10, padding: "0 9px", border: "1px solid #cbd5e1", borderRadius: 5, background: "#fff" }}>
             <option value="">全部相册</option>
             {albums.map((album) => <option key={album._id} value={album._id}>{album.title}</option>)}
           </select>
+          {albumError && <p role="status">{albumError} <button type="button" onClick={() => setAttempt(count => count + 1)}>刷新相册</button></p>}
           <button type="button" onClick={() => void addWholeAlbum()} disabled={!selectedAlbumId || albumAdding} style={{ minHeight: 36, marginBottom: 12, padding: "0 12px", border: "1px solid #0f766e", borderRadius: 5, background: !selectedAlbumId || albumAdding ? "#f1f5f9" : "#ccfbf1", color: !selectedAlbumId || albumAdding ? "#94a3b8" : "#0f766e", cursor: !selectedAlbumId || albumAdding ? "not-allowed" : "pointer", fontWeight: 700 }}>{albumAdding ? "正在添加相册…" : "添加整个相册"}</button>
           <label style={{ display: "block", marginBottom: 6, color: "#374151", fontSize: 12, fontWeight: 700 }}>第二步：选择相册里的图片</label>
           <input value={search} onChange={(event) => setSearch(event.currentTarget.value)} placeholder="搜索照片标题或文件名" style={{ boxSizing: "border-box", width: "100%", minHeight: 36, marginBottom: 10, padding: "0 9px", border: "1px solid #cbd5e1", borderRadius: 5 }} />
-          {loading ? <p style={{ color: "#6b7280", fontSize: 12 }}>正在读取照片…</p> : null}
-          {!loading && !photos.length ? <p style={{ color: "#6b7280", fontSize: 12 }}>没有找到照片。请先到“照片 → 全部照片”上传。</p> : null}
+          {(page.loading || search !== term) && <p role="status" style={{ color: "#6b7280", fontSize: 12 }}>正在读取照片…</p>}
+          {page.error && <p role="status">{page.error} <button type="button" onClick={() => void page.retry()}>重试</button></p>}
+          {!page.loading && !page.error && search === term && !candidates.length && <p style={{ color: "#6b7280", fontSize: 12 }}>没有找到照片。</p>}
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(112px, 1fr))", gap: 10, maxHeight: 420, overflow: "auto" }}>
-            {photos.map((photo) => {
+            {candidates.map((photo) => {
               const checked = selectedIds.includes(photo._id);
               return <button type="button" key={photo._id} onClick={() => togglePhoto(photo._id)} style={{ position: "relative", padding: 0, overflow: "hidden", border: `2px solid ${checked ? "#2563eb" : "#e5e7eb"}`, borderRadius: 6, background: "#f7f8fa", textAlign: "left", cursor: "pointer" }} aria-pressed={checked}>
-                {photo.imageUrl ? <img src={`${photo.imageUrl}?w=320&q=70&auto=format`} alt="" style={{ display: "block", width: "100%", aspectRatio: "4 / 3", objectFit: "cover" }} /> : <div style={{ aspectRatio: "4 / 3" }} />}
+                {photo.imageUrl ? <img src={`${photo.imageUrl}?w=320&q=70&auto=format`} alt="" loading="lazy" style={{ display: "block", width: "100%", aspectRatio: "4 / 3", objectFit: "cover" }} /> : <div style={{ aspectRatio: "4 / 3" }} />}
                 <span style={{ display: "block", padding: "6px 7px", overflow: "hidden", fontSize: 11, textOverflow: "ellipsis", whiteSpace: "nowrap", color: "#374151" }}>{photo.title || photo.filename || "未命名照片"}</span>
                 {checked ? <span style={{ position: "absolute", top: 5, right: 5, width: 22, height: 22, borderRadius: 999, background: "#2563eb", color: "#fff", textAlign: "center", lineHeight: "22px" }}>✓</span> : null}
               </button>;
             })}
           </div>
+          {page.more && search === term && <button type="button" disabled={page.loading} onClick={() => void page.next()}>加载更多照片</button>}
         </div>
       ) : null}
     </div>

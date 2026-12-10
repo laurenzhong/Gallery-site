@@ -29,7 +29,8 @@ type Photo = PhotoCursor & {
   published?: boolean;
 };
 
-const orderings: Record<PhotoOrder, string> = {
+type PickerOrder = Exclude<PhotoOrder, "updated">;
+const orderings: Record<PickerOrder, string> = {
   imported: "最近导入", captured: "拍摄日期（最新优先）", sortOrder: "排序值（从小到大）", filename: "文件名",
 };
 type Option = { _id: string; title: string };
@@ -54,7 +55,7 @@ function PhotoPicker({ onSelect, onDismiss, multiple, currentIds, pagePhotos }: 
   const [album, setAlbum] = useState("");
   const [category, setCategory] = useState("");
   const [orientation, setOrientation] = useState<Orientation | "">("");
-  const [ordering, setOrdering] = useState<PhotoOrder>("imported");
+  const [ordering, setOrdering] = useState<PickerOrder>("imported");
   const term = useSearchTerm(search);
   const criteria = useMemo(() => photoCriteria({ search: term, album, category, orientation: orientation || undefined }, ordering),
     [term, album, category, orientation, ordering]);
@@ -156,7 +157,7 @@ function PhotoPicker({ onSelect, onDismiss, multiple, currentIds, pagePhotos }: 
         </label>
         <label>
           排序
-          <select value={ordering} onChange={(event) => setOrdering(event.target.value as PhotoOrder)}>
+          <select value={ordering} onChange={(event) => setOrdering(event.target.value as PickerOrder)}>
             {Object.entries(orderings).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
           </select>
         </label>

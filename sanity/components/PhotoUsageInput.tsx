@@ -1,50 +1,61 @@
 import { useEffect, useState } from "react";
-import { useClient, useFormValue } from "sanity";
+import { getPublishedId, useClient, useFormValue } from "sanity";
 import { useRouter } from "sanity/router";
-import { cmsPlacementQueryFields, cmsStoryPublicationFilter, type CmsPlacementSnapshot } from "../../src/lib/cmsQueries";
+import { cmsPlacementQueryFields, cmsSinglePhotoUsageQuery, type CmsPlacementSnapshot } from "../../src/lib/cmsQueries";
 import { resolveCmsPlacements } from "../../src/lib/pageContentAdapter";
 import { contentPages, isContentPageKey } from "../../src/lib/pageContentPages";
-
-const photoUsageQuery = `{
-  ${cmsPlacementQueryFields},
-  "stories": *[_type == "story" && references($id)]{title, "coverId": coverPhoto._ref, "ready": ${cmsStoryPublicationFilter}},
-  "routes": *[_type == "mapRoute" && isVisible != false && references($id)].title
-}`;
+import { photoReferenceSourcesQuery, referenceSourceLabel, type PhotoReferenceSource } from "./photoReferenceSources";
 
 type Usage = CmsPlacementSnapshot & {
   stories: { title: string; coverId: string; ready: boolean }[];
-  routes: string[];
 };
 
 export function PhotoUsageInput() {
+  const value = useFormValue(["_id"]);
+  return <PhotoUsageDetails documentId={typeof value === "string" ? value : ""} />;
+}
+
+export function PhotoUsageDetails({ documentId }: { documentId: string }) {
   const client = useClient({ apiVersion: "2025-02-19" });
-  const documentId = useFormValue(["_id"]);
-  const id = typeof documentId === "string" ? documentId.replace(/^drafts\./, "") : "";
-  const [result, setResult] = useState<{ id: string; usage?: Usage }>();
+  const router = useRouter();
+  const id = getPublishedId(documentId);
+  const [result, setResult] = useState<{ id: string; usage?: Usage; sources?: PhotoReferenceSource[] }>();
 
   useEffect(() => {
     if (!id) return;
     const controller = new AbortController();
-    client.fetch<Usage>(photoUsageQuery, { id }, { perspective: "published", signal: controller.signal })
-      .then((usage) => { if (!controller.signal.aborted) setResult({ id, usage }); })
+    const options = { signal: controller.signal };
+    Promise.all([
+      client.fetch<Usage>(cmsSinglePhotoUsageQuery, { id }, { ...options, perspective: "published" }),
+      client.fetch<PhotoReferenceSource[]>(photoReferenceSourcesQuery, { ids: [id] }, { ...options, perspective: "raw", useCdn: false }),
+    ])
+      .then(([usage, sources]) => { if (!controller.signal.aborted) setResult({ id, usage, sources }); })
       .catch(() => { if (!controller.signal.aborted) setResult({ id }); });
     return () => controller.abort();
   }, [client, id]);
 
   if (!id) return <p>保存照片后可查看引用。</p>;
-  if (result?.id !== id) return <p role="status">正在查询公开页面和手记…</p>;
+  if (result?.id !== id) return <p role="status">正在查询照片使用情况…</p>;
   if (!result.usage) return <p role="status">暂时无法读取照片使用情况。</p>;
 
   const usage = result.usage;
   const placements = resolveCmsPlacements(usage);
   const pages = [...(placements.get(id) ?? [])].map((key) => contentPages[key].label);
   const visibleStories = usage.stories.filter(({ coverId, ready }) => ready && placements.has(coverId)).map(({ title }) => title);
+  const sources = new Map(result.sources?.map(source => [getPublishedId(source._id), source]));
   return (
     <div>
       <p><strong>页面内容</strong> · {pages.length ? pages.join("、") : "未用于已发布的页面模块"}</p>
-      {usage.routes.length > 0 && <p><strong>地图路线引用</strong> · {usage.routes.join("、")}</p>}
       {visibleStories.length > 0 && <p><strong>已公开手记</strong> · {visibleStories.join("、")}</p>}
       {usage.stories.length > visibleStories.length && <p>另有 {usage.stories.length - visibleStories.length} 篇未公开手记引用此照片。</p>}
+      <p><strong>引用来源</strong>{!sources.size && " · 没有文档引用"}</p>
+      {sources.size > 0 && (
+        <ul>
+          {[...sources].map(([id, source]) => (
+            <li key={id}><button type="button" onClick={() => router.navigateIntent("edit", { id, type: source._type })}>{referenceSourceLabel(source)}</button></li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

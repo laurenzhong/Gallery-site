@@ -370,9 +370,14 @@ export function PhotoMapEditorDashboard() {
     }
   };
   const goToInputCoordinate = () => {
-    const latitude = Number(latitudeInput);
-    const longitude = Number(longitudeInput);
-    if (!validCoordinate(latitude, longitude)) { setError("请输入有效的纬度和经度，例如 22.3193、114.1694。"); return; }
+    const latitude = latitudeInput.trim() ? Number(latitudeInput) : NaN;
+    const longitude = longitudeInput.trim() ? Number(longitudeInput) : NaN;
+    if (!validCoordinate(latitude, longitude)) {
+      setCoordinate(undefined);
+      setMessage(undefined);
+      setError("请输入有效的纬度和经度，例如 22.3193、114.1694。");
+      return;
+    }
     const next: Coordinate = [latitude, longitude];
     setCoordinate(next);
     mapRef.current?.setView(next, 14);
