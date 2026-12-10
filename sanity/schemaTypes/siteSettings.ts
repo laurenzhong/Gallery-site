@@ -1,4 +1,5 @@
 import { defineArrayMember, defineField, defineType } from "sanity";
+import { Image as ImageIcon } from "lucide-react";
 import { photoReference } from "./photoReference";
 
 export const siteSettingsType = defineType({
@@ -81,8 +82,41 @@ export const siteSettingsType = defineType({
       title: "关于页自我介绍",
       type: "array",
       fieldset: "about",
-      of: [defineArrayMember({ type: "block" })],
-      description: "/about 页的正文，多个段落会按顺序渲染。",
+      of: [defineArrayMember({
+        type: "block",
+        marks: {
+          annotations: [
+            {
+              name: "link",
+              title: "链接",
+              type: "object",
+              fields: [defineField({
+                name: "href",
+                title: "链接地址",
+                type: "url",
+                validation: (Rule) => Rule.uri({ scheme: ["http", "https", "tel", "mailto"], allowRelative: true }),
+              })],
+            },
+            {
+              name: "photoLink",
+              title: "照片灯箱",
+              type: "object",
+              icon: ImageIcon,
+              fields: [defineField({
+                name: "photo",
+                title: "照片",
+                ...photoReference,
+                options: {
+                  ...photoReference.options,
+                  filter: "isHidden != true && category->isVisible != false && defined(image.asset->url)",
+                },
+                validation: (Rule) => Rule.required(),
+              })],
+            },
+          ],
+        },
+      })],
+      description: "输入照片标题后选中文字，点击工具栏的「照片灯箱」，再从照片库选图。",
     }),
     defineField({
       name: "aboutImage",

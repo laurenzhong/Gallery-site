@@ -89,7 +89,7 @@ export type CmsSiteSettings = {
   heroSubtitle?: string;
   aboutName?: string;
   aboutLocation?: string;
-  aboutBio?: PortableTextBlock[];
+  aboutBio?: CmsAboutBioBlock[];
   aboutImage?: {
     src?: string;
     alt?: string;
@@ -222,6 +222,11 @@ export type CmsPageSection =
 export type PortableTextBlock = {
   _type?: string;
   children?: { text?: string }[];
+};
+
+export type CmsAboutBioBlock = PortableTextBlock & {
+  _type: "block";
+  markDefs?: { _type: string; _key: string; photo?: { _ref?: string } }[];
 };
 
 export type CmsStoryPhoto = {
@@ -639,6 +644,11 @@ export const cmsAboutQuery = `{
     "id": _id, pageKey, title, subtitle, modulesPosition,
     "photoModules": sections[isVisible != false][] ${cmsPageSectionFields(aboutReference, aboutCategoryPhotos)}
   }
+}`;
+
+export const cmsAboutEntryQuery = `{"siteSettings": ${cmsSiteSettingsQuery}}{
+  siteSettings,
+  "photos": *[${visiblePhotoFilter} && _id in ^.siteSettings.aboutBio[].markDefs[_type == "photoLink"].photo._ref] ${cmsPhotoProjection}
 }`;
 
 export function cmsAboutPhotosQuery(ids: string[]) {

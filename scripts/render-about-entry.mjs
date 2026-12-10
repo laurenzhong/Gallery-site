@@ -15,12 +15,12 @@ try {
     readFile("dist-ssr/entry.html", "utf8"),
     import(pathToFileURL("dist-ssr/archive.mjs").href),
   ]);
-  let settings = null;
+  let entry = null;
   if (renderer.aboutQueryUrl) {
     const response = await fetch(renderer.aboutQueryUrl, { signal: AbortSignal.timeout(8000) });
-    if (response.ok) settings = (await response.json()).result?.siteSettings ?? null;
+    if (response.ok) entry = (await response.json()).result ?? null;
   }
-  const { markup, title, description } = renderer.aboutDocument(settings);
+  const { markup, title, description } = renderer.aboutDocument(entry);
   const html = shell
     .replace('<div id="root"></div>', '<div id="root">' + markup + "</div>")
     .replace(/<title>[^<]*<\/title>/, "<title>" + escapeHtml(title) + "</title>")

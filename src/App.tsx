@@ -100,7 +100,7 @@ function App({ initialArchive, initialBalcony, initialMap, readingViews }: {
   const StoryView = readingViews?.StoryDetail ?? StoryDetail;
   const MapPage = initialMap?.View ?? MapHubDemo;
   const BalconyPage = initialBalcony?.View ?? BalconyView;
-  const [lightboxState, setLightboxState] = useState<{ photos: Photo[]; index: number } | null>(null);
+  const [lightboxState, setLightboxState] = useState<{ photos: Photo[]; index: number; shareUrl?: string } | null>(null);
   const [journalContentReady, setJournalContentReady] = useState(false);
   const lightboxReturnPath = useRef<string | null>(null);
   const [currentPath, setCurrentPath] = useState(() => window.location.pathname.replace(/\/$/, "") || "/");
@@ -326,7 +326,7 @@ function App({ initialArchive, initialBalcony, initialMap, readingViews }: {
     return () => window.removeEventListener("popstate", onPopState);
   }, [photos]);
 
-  const displayedPhoto = activeLightbox?.photos[activeLightbox.index] ?? activePhoto;
+  const displayedPhoto = lightboxState?.shareUrl ? activePhoto : activeLightbox?.photos[activeLightbox.index] ?? activePhoto;
   useEffect(() => {
     const title = displayedPhoto?.title ?? activeStory?.story.title ?? (isAboutPage ? "About" : isJournalPage ? "Stories" : isBalconyPage ? balconyLayout?.title : isPhotographyPage ? previewHome?.title : undefined);
     const description =
@@ -493,7 +493,9 @@ function App({ initialArchive, initialBalcony, initialMap, readingViews }: {
           ) : isStoryPage ? (
             <PhotoStory photos={photos} photoMeta={photoMeta} photoStories={photoStories} aboutData={aboutData} />
           ) : isAboutPage ? (
-            <About aboutData={aboutData} />
+            <About aboutData={aboutData} photos={photos} onOpen={(photo) => {
+              setLightboxState({ photos: [photo], index: 0, shareUrl: new URL(photoPath(photo), window.location.origin).href });
+            }} />
           ) : isJournalPage ? (
             <JournalView photos={photos} photoStories={photoStories}
               loading={content.isLoading && content.source !== "cms"}
@@ -656,6 +658,7 @@ function App({ initialArchive, initialBalcony, initialMap, readingViews }: {
           photoStories={catalogDetail.detail?.photoStories ?? photoStories}
           storyCoverIds={storyCoverIds}
           retryDetails={catalogDetail.retry}
+          shareUrl={lightboxState?.shareUrl}
         />
       )}
     </>

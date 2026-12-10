@@ -142,7 +142,7 @@ function hasMeta(photo: CmsPhoto) {
   );
 }
 
-function toPhoto(photo: CmsPhoto): Photo | null {
+export function toPhoto(photo: CmsPhoto): Photo | null {
   const src = resolvePhotoSrc(photo.src, photo.legacyPublicPath, photo.filename);
   if (!src || !photo.title || !photo.filename) {
     return null;
@@ -358,10 +358,12 @@ export function toAboutData(settings: CmsSiteSettings | null | undefined): About
   }
 
   const image = settings.aboutImage;
+  const bio = blocksToLines(settings.aboutBio);
   return {
     name: settings.aboutName || staticAboutData.name,
     location: settings.aboutLocation || staticAboutData.location,
-    bio: blocksToLines(settings.aboutBio).length ? blocksToLines(settings.aboutBio) : staticAboutData.bio,
+    bio: bio.length ? bio : staticAboutData.bio,
+    richBio: settings.aboutBio?.filter((block) => block._type === "block" && blockToText(block)),
     image: image?.src && image.width && image.height
       ? {
           src: `${image.src}?w=1600&q=85&auto=format&fit=max`,
@@ -596,6 +598,11 @@ async function loadAboutContent(): Promise<GalleryContent> {
     : { siteSettings: await fetchPreloadedCms<CmsSiteSettings | null>(cmsSiteSettingsQuery), pageContent: [] };
 
   const photoIds = new Set<string>();
+  for (const block of siteSettings?.aboutBio ?? []) {
+    for (const mark of block.markDefs ?? []) {
+      if (mark._type === "photoLink" && mark.photo?._ref) photoIds.add(mark.photo._ref);
+    }
+  }
   for (const section of pageContent.flatMap((page) => page.photoModules ?? [])) {
     const references = section.type === "gallerySlot" && section.sourceMode === "category"
       ? section.photos?.slice(0, galleryPhotoLimit(section)) ?? []

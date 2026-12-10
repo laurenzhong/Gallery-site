@@ -4,10 +4,10 @@ import { Header } from "./components/Header";
 import YearArchiveExperiment from "./components/YearArchiveExperiment";
 import { DocumentPrintFormats, PageSections } from "./components/GallerySections";
 import { HomepagePhotoLoading } from "./components/GalleryThumbnail";
-import { adaptCatalog, toAboutData, type CatalogDocuments } from "./lib/galleryContent";
-import { cmsAboutQuery, cmsCatalogQuery, sanityReadQueryUrl } from "./lib/cmsQueries";
+import { adaptCatalog, toAboutData, toPhoto, type CatalogDocuments } from "./lib/galleryContent";
+import { cmsAboutEntryQuery, cmsCatalogQuery, sanityReadQueryUrl } from "./lib/cmsQueries";
 import { adaptPageContent, adaptPublishedPages } from "./lib/pageContentAdapter";
-import type { CmsPageContent, CmsSiteSettings } from "./lib/cmsQueries";
+import type { CmsPageContent, CmsPhoto, CmsSiteSettings } from "./lib/cmsQueries";
 import { BalconyPhotoGroup } from "./components/BalconyView";
 
 const project = import.meta.env.VITE_SANITY_PROJECT_ID;
@@ -59,15 +59,16 @@ export const mapQueryUrl = project && sanityReadQueryUrl(project, import.meta.en
 export { loadStoryDocument, readingMarkup, readingQueryUrl, storyMarkup } from "./readingDocument";
 
 export const aboutQueryUrl = project && sanityReadQueryUrl(project, import.meta.env.VITE_SANITY_DATASET ?? "production",
-  cmsAboutQuery);
+  cmsAboutEntryQuery);
 
-export function aboutDocument(settings: CmsSiteSettings | null | undefined) {
-  const aboutData = toAboutData(settings);
+export function aboutDocument(entry: { siteSettings: CmsSiteSettings | null; photos: CmsPhoto[] } | null) {
+  const aboutData = toAboutData(entry?.siteSettings);
+  const photos = entry?.photos?.flatMap((photo) => toPhoto(photo) ?? []) ?? [];
   const markup = renderToStaticMarkup(
     <>
       <Header pageTitle="About" pageTitleClassName="site-header-page-title" />
       <main>
-        <About aboutData={aboutData} />
+        <About aboutData={aboutData} photos={photos} />
       </main>
     </>,
   );

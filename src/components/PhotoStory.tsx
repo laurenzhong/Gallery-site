@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { Photo } from "../data/photos";
 import {
   aboutData as staticAboutData,
@@ -125,9 +126,11 @@ function compareStories(a: PhotoStoryData, b: PhotoStoryData) {
 
 export function AboutSection({
   aboutData = staticAboutData,
+  bioContent,
   standalone = false,
 }: {
   aboutData?: AboutData;
+  bioContent?: ReactNode;
   standalone?: boolean;
 }) {
   const image = standalone ? aboutData.image : undefined;
@@ -156,7 +159,7 @@ export function AboutSection({
             <p className="story-about-name">{aboutData.name}</p>
           )}
           {!standalone && <p className="story-about-location">{aboutData.location}</p>}
-          {aboutData.bio.map((line, index) => (
+          {bioContent ?? aboutData.bio.map((line, index) => (
             <p key={index} className="story-about-line">{line}</p>
           ))}
         </div>

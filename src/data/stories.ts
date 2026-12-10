@@ -1,4 +1,4 @@
-import type { PortableTextBlock } from "../lib/cmsQueries";
+import type { CmsAboutBioBlock, PortableTextBlock } from "../lib/cmsQueries";
 import type { Photo } from "./photos";
 
 export type PhotoMeta = {
@@ -29,6 +29,7 @@ export type AboutData = {
   name: string;
   location: string;
   bio: string[];
+  richBio?: CmsAboutBioBlock[];
   image?: { src: string; alt: string; width: number; height: number; caption?: string };
   gear: { name: string; value: string }[];
   contact: { label: string; value: string; href: string }[];

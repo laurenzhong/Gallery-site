@@ -249,7 +249,8 @@ function referenceData(photo: Photo, type: string, weak: boolean) {
 
 export function PhotoReferenceInput(props: ReferenceInputProps) {
   const current = props.value?._ref;
-  const pagePhotos = useFormValue(["_type"]) === "pageContent";
+  const documentType = useFormValue(["_type"]);
+  const pagePhotos = documentType === "pageContent" || props.path[0] === "aboutBio";
   return (
     <>
       {!props.readOnly && (
