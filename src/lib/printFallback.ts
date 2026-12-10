@@ -1,6 +1,24 @@
 import { galleryMediaBase } from "./imageUrl";
 import { printDirectory } from "./publishedPrints";
 
+export function retryApiPhoto(event: Event) {
+  const image = event.target;
+  if (!(image instanceof HTMLImageElement)) return;
+  const failed = image.currentSrc || image.src;
+  let url: URL;
+  try {
+    url = new URL(failed, window.location.origin);
+  } catch {
+    return;
+  }
+  if (url.origin !== window.location.origin || url.pathname !== "/api/photo-avif") return;
+  if (url.searchParams.get("format") === "jpeg") return;
+  url.searchParams.set("format", "jpeg");
+  event.stopImmediatePropagation();
+  image.removeAttribute("srcset");
+  image.src = url.pathname + url.search;
+}
+
 export function retryPublishedPrint(event: Event) {
   const image = event.target;
   if (!(image instanceof HTMLImageElement)) return;

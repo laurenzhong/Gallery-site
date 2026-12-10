@@ -40,6 +40,23 @@ export function homeFormatSrcSet(src: string, formats?: Record<string, HomePrint
   ).join(", ");
 }
 
+// Large photos are rendered on demand and cached at the edge instead of being
+// generated for every published asset during the build.
+export function avifPhotoUrl(src: string, width: number) {
+  const asset = publishedAssetName(src);
+  if (!asset) return undefined;
+  return `/api/photo-avif?asset=${encodeURIComponent(asset)}&w=${width}&q=75`;
+}
+
+export function avifPhotoSrcSet(src: string, widths: number[]) {
+  const asset = publishedAssetName(src);
+  if (!asset) return undefined;
+  const originalWidth = Number(/-(\d+)x\d+\./.exec(asset)?.[1]) || 0;
+  const candidates = widths.filter(width => !originalWidth || width <= originalWidth);
+  if (!candidates.length) return undefined;
+  return candidates.map(width => `${avifPhotoUrl(src, width)} ${width}w`).join(", ");
+}
+
 function publishedSize(src: string, width: number, quality: number) {
   if (quality > 90) return;
   const asset = publishedAssetName(src);

@@ -62,6 +62,7 @@
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
     "sanity": "^3.99.0",
+    "sharp": "^0.34.5",
     "styled-components": "^6.4.3",
     "yet-another-react-lightbox": "^3.32.0"
   },
@@ -74,7 +75,6 @@
     "esbuild": "^0.28.1",
     "jsdom": "^23.2.0",
     "oxlint": "^1.71.0",
-    "sharp": "^0.34.5",
     "typescript": "~6.0.2",
     "vite": "^8.1.1"
   }

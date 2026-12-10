@@ -1,9 +1,10 @@
 import { renderPage } from "./renderPage";
 import App from "./App";
 import "./styles/global.css";
-import { retryPublishedPrint } from "./lib/printFallback";
+import { retryApiPhoto, retryPublishedPrint } from "./lib/printFallback";
 import { referringStoryUrl } from "./lib/routes";
 
+document.addEventListener("error", retryApiPhoto, true);
 document.addEventListener("error", retryPublishedPrint, true);
 
 const archiveDocument = window.__archiveDocument;
