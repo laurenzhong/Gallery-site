@@ -119,7 +119,12 @@ export function renderPhotographyEntry(shell, config, entry, renderer, photoScri
   if (sections) {
     const state = JSON.stringify(sections).replace(/</g, "\\u003c");
     const markup = renderer.photographyGallery(sections, formats).replace(/<img\b[^>]*\bdata-home-src="[^"]+"[^>]*>/g, image => {
-      const native = image.replace(/\bdata-home-(srcset|src)=/g, "$1=").replace(/\sdata-home-rail=""/g, "");
+      // The no-script copy keeps one JPEG source; its responsive AVIF srcset would
+      // otherwise duplicate every candidate URL in the document.
+      const native = image
+        .replace(/\sdata-home-(?:srcset|slot|frame|rail)="[^"]*"/g, "")
+        .replace(/\bdata-home-src=/g, "src=")
+        .replace(/\ssizes="[^"]*"/g, "");
       return image + "<noscript>" + native + "</noscript>";
     });
     if (!html.includes("<!--entry-gallery-->")) {

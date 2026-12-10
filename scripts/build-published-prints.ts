@@ -228,7 +228,9 @@ export async function homePrintPreviews(sections: HomePrintSection[], base: stri
         previews[asset] = (await frame.avif({ quality: 32, effort: 4 }).toBuffer()).toString("base64");
         if (section.previewOnly) continue;
         const full = join(cache, printPath(asset, widths.at(-1)!));
-        const sizes = [...new Set([240, 480, 640, 960, 1400, 1920, 2340].map(w => Math.min(w, widths.at(-1)!)))];
+        // 640 is skipped: browsers choose 480 or 960 from the same srcset and the
+        // extra rendition cost build time without changing the selected pixel size.
+        const sizes = [...new Set([240, 480, 960, 1400, 1920, 2340].map(w => Math.min(w, widths.at(-1)!)))];
         formats[asset] = [];
         for (let start = 0; start < sizes.length; start += 3) {
           // A missing small rendition must not disable comparison at desktop widths.
