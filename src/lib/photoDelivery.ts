@@ -5,8 +5,8 @@ import mirroredFiles from "../data/bunnyMirror.json" with { type: "json" };
 declare const __GALLERY_IMAGE_CDN__: boolean;
 
 export const photoCdnBase = "https://queenstown-gallery.b-cdn.net";
-const mediaBase = "https://queenstown-gallery-renditions.b-cdn.net/";
-const liveAssets = "https://queenstown-gallery-assets.b-cdn.net/";
+const mediaBase = photoCdnBase + "/gallery-media/";
+const liveAssets = photoCdnBase + "/";
 const files: Record<string, string[]> = mirroredFiles;
 const edition = "release-20261204";
 const editionFiles = new Set(files[edition]);
