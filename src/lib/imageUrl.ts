@@ -19,6 +19,10 @@ export function galleryImageUrl(src: string) {
 }
 
 export function sizedImageUrl(src: string, width: number, quality = 82) {
+  if (width >= 1200) {
+    const avif = avifPhotoUrl(src, avifPhotoWidth(width));
+    if (avif) return avif;
+  }
   const print = publishedSize(src, width, quality);
   if (print) return photoDeliveryUrl(print.url);
   return galleryImageUrl(sanityRenditionUrl(src, width, quality));
@@ -57,6 +61,10 @@ export function avifPhotoSrcSet(src: string, widths: number[]) {
   return candidates.map(width => `${avifPhotoUrl(src, width)} ${width}w`).join(", ");
 }
 
+function avifPhotoWidth(width: number) {
+  return [1200, 1400, 1600, 1920, 2200, 2340].find(candidate => candidate >= width) ?? 2340;
+}
+
 function publishedSize(src: string, width: number, quality: number) {
   if (quality > 90) return;
   const asset = publishedAssetName(src);
@@ -88,6 +96,14 @@ export function imageSrcSet(src: string, widths: number[], quality: number | ((w
   if (!src.includes("cdn.sanity.io")) return undefined;
   const candidates = new Map<number, string>();
   for (const width of widths) {
+    if (width >= 1200) {
+      const endpointWidth = avifPhotoWidth(width);
+      const avif = avifPhotoUrl(src, endpointWidth);
+      if (avif) {
+        candidates.set(endpointWidth, avif);
+        continue;
+      }
+    }
     const q = typeof quality === "number" ? quality : quality(width);
     const print = publishedSize(src, width, q);
     candidates.set(print?.width ?? width, print ? photoDeliveryUrl(print.url) : galleryImageUrl(sanityRenditionUrl(src, width, q)));
