@@ -1,5 +1,8 @@
 # Bunny CDN 三分区合并操作手册
 
+> 状态：2026-12-10 已实施并验证。四个 Edge Rule 已加到 `queenstown-gallery`
+> （ID 7136317），代码已切到单域名并在生产验证；旧分区保留用于回滚。
+
 审计文档第 2 项「服务链路」的第一部分。目标是把三个 Pull Zone 合并成一个
 `queenstown-gallery.b-cdn.net`，让首页只对一个图片域名做 DNS + TLS + HTTP/2
 握手，同时保留现有路径和缓存行为。
@@ -38,15 +41,17 @@ const liveAssets = "https://queenstown-gallery-assets.b-cdn.net/";
 
 1. 打开 **CDN → Pull Zones → queenstown-gallery**（ID 7136317），确认主源站仍是
    Storage `queenstown-gallery`。
-2. 进入 **Edge Rules**，新建三条 `Change Origin URL` 规则，顺序如下：
-   - 条件 `Request URL` = `*/gallery-media/*`；
+2. 进入 **Edge Rules**，新建四条 `Change Origin URL` 规则，顺序如下：
+   - 条件 `Request URL` = `https://queenstown-gallery.b-cdn.net/gallery-media/*`；
      Origin URL = `https://cdn.sanity.io/images/zj2ik922/production/%{Path.1-}`。
-   - 条件 `Request URL` = `*/prints-v1/*`；
+   - 条件 `Request URL` = `https://queenstown-gallery.b-cdn.net/prints-v1/*`；
      Origin URL = `https://www.queenstown.top/assets/%{Path.0-}`。
-   - 条件 `Request URL` = `*/cover-*`；
+   - 条件 `Request URL` = `https://queenstown-gallery.b-cdn.net/cover-*`；
      Origin URL = `https://www.queenstown.top/assets/%{Path.0}`。
-3. 为这三类路径分别加 **Custom Cache Time**（Edge Rules 的另一个 action）：
-   - `/cover-*`、`/prints-v1/*`：1 年（内容哈希文件名）。
+   - 条件 `Request URL` = `https://queenstown-gallery.b-cdn.net/about-*`；
+     Origin URL = `https://www.queenstown.top/assets/%{Path.0}`。
+3. 为这四类路径分别加 **Custom Cache Time**（Edge Rules 的另一个 action）：
+   - `/cover-*`、`/prints-v1/*`、`/about-*`：1 年（内容哈希文件名）。
    - `/gallery-media/*`：30 天，与现 renditions 分区一致。
 4. 在该分区 **Response Headers** 中补充 `Access-Control-Allow-Origin: *`，
    与原 assets / renditions 分区保持一致。
@@ -103,6 +108,30 @@ export const deliveryPrefixes: [string, string][] = [
 ## 5. 回滚
 
 - 代码回滚：把三个常量恢复为三个域名，重新部署即可；旧分区仍在。
-- CDN 回滚：删除新增的三条 Edge Rule，`queenstown-gallery` 回到纯 Storage 源站。
+- CDN 回滚：删除新增的四条 Edge Rule，`queenstown-gallery` 回到纯 Storage 源站。
 - 确认新链路稳定运行一周后，再考虑暂停或删除
   `queenstown-gallery-assets` / `queenstown-gallery-renditions`。
+
+## 6. 实施记录（2026-12-10）
+
+通过 Bunny Account API 在 `queenstown-gallery` 上创建了四条 `Origin URL`
+（ActionType 2）规则，均为 `Enabled`：
+
+| 路径 | 源站 |
+|---|---|
+| `/gallery-media/*` | `https://cdn.sanity.io/images/zj2ik922/production/%{Path.1-}` |
+| `/prints-v1/*` | `https://www.queenstown.top/assets/%{Path.0-}` |
+| `/cover-*` | `https://www.queenstown.top/assets/%{Path.0}` |
+| `/about-*` | `https://www.queenstown.top/assets/%{Path.0}` |
+
+验证结果：
+
+- 四条路径均在浏览器里加载成功：`gallery-media` 1200px、根 cover 1600px、
+  根 prints 1600px、Storage print 2340px AVIF。
+- 未被规则覆盖的 Storage 路径（`/assets/*`、`/release-*/assets/*`）仍返回
+  `CDN-StorageServer`，没有误路由。
+- 代码切换提交 `9583865` 已上线；生产首页 24 张图片全部来自
+  `queenstown-gallery.b-cdn.net`，0 失败；`/about` 同样 0 失败。
+- 旧分区 `queenstown-gallery-assets` / `queenstown-gallery-renditions` 保持启用，
+  作为一周回滚窗口。
+

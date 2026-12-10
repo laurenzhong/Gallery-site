@@ -109,11 +109,17 @@ A/B 时也必须把边缘 `Age` 纳入前置条件，不能只在刚部署的 Pr
 `HIT`；首轮 TTFB 0.17–2.37s，第二轮 0.16–1.27s。网络波动较大，该数据只用于
 确认缓存状态，不作为带宽结论。
 
-#### 剩余：合并 3 个 Bunny 分区
+#### 合并 3 个 Bunny 分区：已完成（2026-12-10）
 
-需要控制台权限，操作步骤、验证命令和合并后的代码切换点见
-[cdn-consolidation.md](cdn-consolidation.md)；等分区合并验证通过后再切换
-`photoDelivery.ts` 的域名常量。
+`queenstown-gallery`（7136317）上新增四条 `Origin URL` Edge Rule：
+`/gallery-media/*` → Sanity、`/prints-v1/*` → Vercel、`/cover-*` → Vercel、
+`/about-*` → Vercel；Storage 路径保持默认源站。代码已切到单域名
+（提交 `9583865`），生产首页、`/about` 和照片页的图片全部来自
+`queenstown-gallery.b-cdn.net`，0 失败；浏览器实测四条路径尺寸正确。
+
+详细规则、验证命令和回滚步骤见 [cdn-consolidation.md](cdn-consolidation.md)。
+旧的两个分区保留一周作为回滚窗口。
+
 
 ### 第 3 项：滚动调度（2026-12-09，本地 A/B 通过）
 
