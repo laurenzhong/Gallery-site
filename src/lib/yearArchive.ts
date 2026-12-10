@@ -30,7 +30,7 @@ export function archiveImageSrcSet(src: string, justified = true) {
       .map(width => `${photoDeliveryUrl("/" + printPath(asset, width, "avif"))} ${width}w`)
     : [];
   if (!avif.length && !variants?.length) return sources;
-  return [sources, avif.join(", "), ...(variants?.map(({ width, path }) => `${photoDeliveryUrl("/" + path)} ${width}w`) ?? [])]
+  return [avif.join(", "), sources, ...(variants?.map(({ width, path }) => `${photoDeliveryUrl("/" + path)} ${width}w`) ?? [])]
     .filter(Boolean).join(", ");
 }
 
