@@ -212,8 +212,7 @@ async function originalHomeAvif(src: string, asset: string, width: number) {
 }
 
 export async function homePrintPreviews(sections: HomePrintSection[], base: string,
-  emit: (fileName: string, bytes: Buffer) => void) {
-  const previews: Record<string, string> = {};
+  emit: (fileName: string, bytes: Buffer) => void) {  const previews: Record<string, string> = {};
   const formats: Record<string, HomePrint[]> = {};
   for (const section of sections) {
     for (const src of section.assets ?? []) {
@@ -250,4 +249,40 @@ export async function homePrintPreviews(sections: HomePrintSection[], base: stri
     }
   }
   return { previews, formats };
+}
+
+// Archive grids reuse the same photos at 640/960; generate those AVIFs once so
+// the grid does not call the on-demand encoder for every tile.
+export async function archivePrintAvif(assets: string[], base: string,
+  emit: (fileName: string, bytes: Buffer) => void, widths = [640, 960], quality = 70) {
+  let count = 0;
+  let cursor = 0;
+  async function worker() {
+    while (cursor < assets.length) {
+      const asset = assets[cursor++];
+      if (!/^[a-f0-9]+-\d+x\d+\.(jpe?g|png|webp)$/i.test(asset)) continue;
+      let available: number[];
+      try {
+        available = JSON.parse(await readFile(join(cache, printDirectory, asset, "widths.json"), "utf8"));
+      } catch {
+        continue;
+      }
+      const maximum = available.at(-1) ?? 0;
+      for (const width of widths.filter(candidate => candidate <= maximum)) {
+        const file = join(cache, printDirectory, asset, `archive-${width}-q${quality}.avif`);
+        let bytes: Buffer | null = await readFile(file).catch(() => null);
+        if (!bytes) {
+          const url = new URL(base + asset);
+          url.search = `w=${width}&q=96&fm=jpg&fit=max`;
+          const source = await readSource(url, response => response.arrayBuffer(), { Accept: "image/jpeg" }, 15000);
+          bytes = await sharp(Buffer.from(new Uint8Array(source))).avif({ quality, effort: 3 }).toBuffer();
+          await writeFile(file, bytes);
+        }
+        emit(printPath(asset, width, "avif"), bytes);
+        count++;
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: 6 }, worker));
+  return count;
 }

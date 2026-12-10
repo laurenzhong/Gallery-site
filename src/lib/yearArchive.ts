@@ -2,6 +2,7 @@ import { photos as localPhotos, type Photo } from "../data/photos";
 import { imageSrcSet, publishedAssetName, sizedImageUrl } from "./imageUrl";
 import { photoDeliveryUrl } from "./photoDelivery";
 import type { ArchiveGridWebps } from "./publishedPrints";
+import { printPath } from "./publishedPrints";
 
 declare const __ARCHIVE_GRID_WEBPS__: ArchiveGridWebps;
 const archiveGridWebps = typeof __ARCHIVE_GRID_WEBPS__ === "undefined" ? {} : __ARCHIVE_GRID_WEBPS__;
@@ -20,10 +21,17 @@ const justifiedWidths = [320, 480, 640, 768, 960, 1200, 1440];
 
 export function archiveImageSrcSet(src: string, justified = true) {
   const sources = imageSrcSet(src, justified ? justifiedWidths : gridWidths);
-  const asset = justified && publishedAssetName(src);
-  const variants = asset ? archiveGridWebps[asset] : undefined;
-  if (!sources || !variants?.length) return sources;
-  return [sources, ...variants.map(({ width, path }) => `${photoDeliveryUrl("/" + path)} ${width}w`)].join(", ");
+  const asset = publishedAssetName(src);
+  const variants = justified && asset ? archiveGridWebps[asset] : undefined;
+  if (!sources) return sources;
+  const originalWidth = Number(/-(\d+)x\d+\./.exec(asset ?? "")?.[1]) || 0;
+  const avif = asset
+    ? [640, 960].filter(width => !originalWidth || width <= originalWidth)
+      .map(width => `${photoDeliveryUrl("/" + printPath(asset, width, "avif"))} ${width}w`)
+    : [];
+  if (!avif.length && !variants?.length) return sources;
+  return [sources, avif.join(", "), ...(variants?.map(({ width, path }) => `${photoDeliveryUrl("/" + path)} ${width}w`) ?? [])]
+    .filter(Boolean).join(", ");
 }
 
 export function photoRatio(photo: Dimensions) {

@@ -11,7 +11,7 @@ export function homePrintPath(asset: string, rendition: HomePrint) {
   return `${printDirectory}/${asset}/${name}.avif`;
 }
 
-export type PrintFormat = "jpg" | "webp";
+export type PrintFormat = "jpg" | "webp" | "avif";
 
 export function printPath(asset: string, width: number, format: PrintFormat = width >= 960 ? "jpg" : "webp") {
   return `${printDirectory}/${asset}/${width}.${format}`;

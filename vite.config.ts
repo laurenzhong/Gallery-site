@@ -5,7 +5,7 @@ import { defineConfig, loadEnv, type Connect, type Plugin, type Rollup, type Use
 import react from '@vitejs/plugin-react'
 import { build as bundleScript } from 'esbuild'
 import { buildBalconyImages } from './scripts/build-balcony-images.ts'
-import { copyPrints, homePrintPreviews, preparePrints } from './scripts/build-published-prints.ts'
+import { archivePrintAvif, copyPrints, homePrintPreviews, preparePrints } from './scripts/build-published-prints.ts'
 import { writeGalleryImageManifest } from './scripts/gallery-image-manifest.ts'
 import { cmsHomePublicationQuery, cmsHomePrintSections, type HomePrintSection } from './src/lib/cmsQueries.ts'
 import archiveSnapshot from "./src/data/yearArchive.json" with { type: "json" }
@@ -135,7 +135,7 @@ function routeAssetPreloadPlugin(mapCatalogUrl: string | undefined): Plugin {
   }
 }
 
-function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageContentMode: string | undefined, useImageCdn: boolean, useDesktopCoverCdn: boolean): Plugin {
+function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageContentMode: string | undefined, useImageCdn: boolean, useDesktopCoverCdn: boolean, archiveAssets: string[] = []): Plugin {
   const publicMediaBase = photoDeliveryUrl(galleryMediaBase, useImageCdn)
   const aboutPortrait = bundledAboutPortrait(useImageCdn)
   return {
@@ -231,6 +231,8 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
           (fileName, source) => { this.emitFile({ type: 'asset', fileName, source }) })
         printPreviews = home.previews
         homeFormats = home.formats
+        await archivePrintAvif(archiveAssets, assetBase,
+          (fileName, source) => { this.emitFile({ type: 'asset', fileName, source }) }, [640, 960])
         mirror = await mirrorCover(result?.hero, homeHeroImage)
         desktopMirror = await mirrorCover(result?.hero, { widths: homeHeroImage.widths.filter(w => w >= 960), quality: 79 }, 'pjpg', 1600)
       } catch (error) {
@@ -474,7 +476,7 @@ export default defineConfig(async ({ mode, command, isSsrBuild }): Promise<UserC
       fontPreloadPlugin(),
       routeAssetPreloadPlugin(env.VITE_SANITY_PROJECT_ID && galleryReadQueryUrl(env.VITE_SANITY_PROJECT_ID,
         env.VITE_SANITY_DATASET ?? 'production', cmsCatalogQuery('map', env.VITE_PAGE_CONTENT_MODE !== 'stable'))),
-      cmsPreloadPlugin(env.VITE_SANITY_PROJECT_ID, env.VITE_SANITY_DATASET ?? 'production', env.VITE_PAGE_CONTENT_MODE, useImageCdn, useDesktopCoverCdn),
+      cmsPreloadPlugin(env.VITE_SANITY_PROJECT_ID, env.VITE_SANITY_DATASET ?? 'production', env.VITE_PAGE_CONTENT_MODE, useImageCdn, useDesktopCoverCdn, Object.keys(prints.prints)),
     ],
     server: {
       proxy: {
