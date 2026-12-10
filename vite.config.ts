@@ -232,7 +232,7 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
         printPreviews = home.previews
         homeFormats = home.formats
         await archivePrintAvif(archiveAssets, assetBase,
-          (fileName, source) => { this.emitFile({ type: 'asset', fileName, source }) }, [320, 480, 640, 960])
+          (fileName, source) => { this.emitFile({ type: 'asset', fileName, source }) }, [480, 640, 960, 1400])
         mirror = await mirrorCover(result?.hero, homeHeroImage)
         desktopMirror = await mirrorCover(result?.hero, { widths: homeHeroImage.widths.filter(w => w >= 960), quality: 79 }, 'pjpg', 1600)
       } catch (error) {
@@ -514,4 +514,5 @@ export default defineConfig(async ({ mode, command, isSsrBuild }): Promise<UserC
     },
   }
 })
+
 

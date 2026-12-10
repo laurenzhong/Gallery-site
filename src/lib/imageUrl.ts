@@ -1,4 +1,4 @@
-import { homePrintPath, printDirectory, printPath, type HomePrint } from "./publishedPrints.ts";
+﻿import { homePrintPath, printDirectory, printPath, type HomePrint } from "./publishedPrints.ts";
 import { originalPhotoUrl, photoDeliveryUrl } from "./photoDelivery.ts";
 
 declare const __PUBLISHED_PRINTS__: Record<string, number[]>;
@@ -88,7 +88,7 @@ export function imageSrcSet(src: string, widths: number[], quality: number | ((w
   if (!src.includes("cdn.sanity.io")) return undefined;
   const candidates = new Map<number, string>();
   const avifAsset = publishedAssetName(src);
-  const avifLadder = [320, 480, 640, 960];
+  const avifLadder = [480, 640, 960, 1400];
   for (const width of widths) {
     if (avifAsset && width >= avifLadder[0]) {
       const avifWidth = avifLadder.find(candidate => candidate >= width);
@@ -174,3 +174,4 @@ export const balconyHeroImage = {
   quality: 82,
   sizes: "100vw",
 };
+
