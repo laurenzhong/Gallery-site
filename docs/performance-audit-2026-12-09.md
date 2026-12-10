@@ -148,5 +148,44 @@ Chrome 158，390×844 / DPR 2，1.5Mbps / 150ms / CPU 4×。先等首屏加载 1
 结论：快滚时跳过 4 张只闪过的照片，省 146KB；空出的槽位留给停下的照片，最终视口
 反而早约 0.6s 完成。首屏与慢速滚动没有变化，单图质量未改。
 
+### 图片传输：首页 AVIF（2026-12-10，已上线）
+
+在原有 Stack / Squares 的 AVIF 基础上，把首页的 Landscape、City、Harbor 轮播、
+横幅和特色卡片也纳入 AVIF 生成：`homePrintPreviews` 现在覆盖这些 section 的资源，
+统一用 sharp 生成 quality 63 AVIF，宽度 240–2340；SSR 标记、React 的
+`homeFormatSrcSet()` 和 `DocumentPrintFormats` context 共用同一份 formats 映射，
+所以首屏 handoff 和 hydration 后都选 AVIF。提交 `d0c5d0b`。
+
+质量对照（960px，相对现有 quality 90 JPEG，PSNR 用同一解码分辨率计算）：
+
+| 资源 | JPEG | AVIF | 体积变化 | PSNR |
+|---|---:|---:|---:|---:|
+| 098aba… | 317,208B | 119,437B | −62% | 40.20dB |
+| 46cb4b… | 272,154B | 143,955B | −47% | 41.09dB |
+| 1107fb… | 238,512B | 98,423B | −59% | 40.26dB |
+
+1:1 裁切肉眼对照未见差异，达到审计的 38–40dB 门槛。
+
+生产传输（移动 390×844 / DPR 2，滚动 5 屏）：
+
+| 指标 | 改前 | 改后 |
+|---|---:|---:|
+| CDN 图片字节 | 2.51MB | 1.11MB（−56%） |
+| 页面图片总字节（含站内） | 2.78MB | 1.94MB（−30%） |
+| LCP | 2.53s | 1.46–1.47s |
+| 完全加载（load） | 12.3s | 约 5.6s |
+| FCP | 1.02s | 1.16–1.41s |
+| 首屏 HTML（gzip） | 123.6KB | 243KB |
+
+代价与后续：
+
+- HTML 因为内联 formats 和 AVIF srcset 增大到 587KB 原始 / 243KB gzip，FCP 略退。
+  下一步可把 formats 映射移出 HTML（按需 JSON）或减少每张图的候选宽度。
+- hydration 阶段同一批特色卡片/横幅会先从站内 `/assets/...` 再切到 CDN，产生约
+  0.56MB 重复请求；页面总字节仍低于改前，但值得单独修。
+- Vercel 构建因为生成约 476 个 AVIF，部署耗时约 15 分钟；后续可对 AVIF 输出做缓存。
+- 灯箱和 Archive 仍走原 JPEG/WebP 路径，本轮只动首页首访负载。
+
+
 
 
