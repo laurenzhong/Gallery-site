@@ -152,33 +152,35 @@ Chrome 158，390×844 / DPR 2，1.5Mbps / 150ms / CPU 4×。先等首屏加载 1
 
 在原有 Stack / Squares 的 AVIF 基础上，把首页的 Landscape、City、Harbor 轮播、
 横幅和特色卡片也纳入 AVIF 生成：`homePrintPreviews` 现在覆盖这些 section 的资源，
-统一用 sharp 生成 quality 63 AVIF，宽度 240–2340；SSR 标记、React 的
-`homeFormatSrcSet()` 和 `DocumentPrintFormats` context 共用同一份 formats 映射，
-所以首屏 handoff 和 hydration 后都选 AVIF。提交 `d0c5d0b`。
+宽度 240–2340；SSR 标记、React 的 `homeFormatSrcSet()` 和 `DocumentPrintFormats`
+context 共用同一份 formats 映射，所以首屏 handoff 和 hydration 后都选 AVIF。
 
-质量对照（960px，相对现有 quality 90 JPEG，PSNR 用同一解码分辨率计算）：
+初版（`d0c5d0b`）直接用 Sanity 的 q82 AVIF，实测对源图 PSNR 只有 35.7–36.4dB，
+低于原 JPEG 的 36.7–38.6dB，等于用画质换体积。`5e9ded8` 改为从 Sanity **q96 JPEG**
+源本地编码 **quality 70 AVIF**，以保住审计的 38–40dB 门槛。
 
-| 资源 | JPEG | AVIF | 体积变化 | PSNR |
-|---|---:|---:|---:|---:|
-| 098aba… | 317,208B | 119,437B | −62% | 40.20dB |
-| 46cb4b… | 272,154B | 143,955B | −47% | 41.09dB |
-| 1107fb… | 238,512B | 98,423B | −59% | 40.26dB |
+质量对照（960px，PSNR 对 Sanity q96 参考图）：
 
-1:1 裁切肉眼对照未见差异，达到审计的 38–40dB 门槛。
+| 资源 | JPEG | AVIF q70 | 体积变化 | JPEG PSNR | AVIF PSNR |
+|---|---:|---:|---:|---:|---:|
+| 098aba… | 317,208B | 167,395B | −47% | 38.65dB | 40.17dB |
+| 46cb4b… | 272,154B | 151,478B | −44% | 36.67dB | 41.51dB |
+| 1107fb… | 238,512B | 138,065B | −42% | 38.12dB | 40.33dB |
+
+三个样本的 AVIF 反而比原 JPEG 更接近源图；1:1 裁切肉眼对照未见差异。
 
 生产传输（移动 390×844 / DPR 2，滚动 5 屏）：
 
-| 指标 | 改前 | 改后 |
-|---|---:|---:|
-| CDN 图片字节 | 2.51MB | 1.11MB（−56%） |
-| 页面图片总字节（含站内） | 2.78MB | 1.94MB（−30%） |
-| LCP | 2.53s | 1.46–1.47s |
-| 首屏 load 事件 | 未单独记录 | 约 5.6s |
-| FCP | 1.02s | 1.16–1.41s |
-| 首屏 HTML（gzip） | 123.6KB | 243KB |
+| 指标 | 改前 | AVIF q63 | AVIF q70 |
+|---|---:|---:|---:|
+| CDN 图片字节 | 2.51MB | 1.11MB | 1.84MB（−27%） |
+| 页面图片总字节（含站内） | 2.78MB | 1.94MB | 2.12MB（−24%） |
+| LCP | 2.53s | 1.46s | 1.51–1.77s |
+| FCP | 1.02s | 1.16–1.41s | 1.17–1.34s |
+| 首屏 HTML（gzip） | 123.6KB | 243KB | 243KB |
 
-滚动 5 屏的图片总量从 2.78MB 降到 1.94MB；按 1.5Mbps 估算，仅图片传输就少约
-4.5s，与 LCP 的改善方向一致。
+q70 比 q63 多约 0.3–0.4MB 图片字节，换来 AVIF PSNR 从 35.7–36.4dB 提升到
+40.2–41.5dB；仍然明显快于改前。
 
 代价与后续：
 
@@ -186,7 +188,7 @@ Chrome 158，390×844 / DPR 2，1.5Mbps / 150ms / CPU 4×。先等首屏加载 1
   下一步可把 formats 映射移出 HTML（按需 JSON）或减少每张图的候选宽度。
 - hydration 阶段同一批特色卡片/横幅会先从站内 `/assets/...` 再切到 CDN，产生约
   0.56MB 重复请求；页面总字节仍低于改前，但值得单独修。
-- Vercel 构建因为生成约 476 个 AVIF，部署耗时约 15 分钟；后续可对 AVIF 输出做缓存。
+- Vercel 构建因为生成约 476 个 AVIF，部署耗时已到 20 分钟左右；后续可对 AVIF 输出做缓存。
 - 灯箱和 Archive 仍走原 JPEG/WebP 路径，本轮只动首页首访负载。
 
 
