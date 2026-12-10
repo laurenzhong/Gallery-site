@@ -9,20 +9,7 @@ const built = process.argv.includes("--built");
 const outputDir = built ? path.join(projectRoot, "dist") : publicDir;
 const siteUrl = (process.env.VITE_SITE_URL || process.env.SITE_URL || "https://www.queenstown.top").replace(/\/$/, "");
 
-function slugify(value) {
-  return value
-    .trim()
-    .toLowerCase()
-    .replace(/[\s_]+/g, "-")
-    .replace(/[^\p{L}\p{N}-]+/gu, "")
-    .replace(/-+/g, "-")
-    .replace(/^-+|-+$/g, "");
-}
-
-function filenameSlug(filename) {
-  const baseName = filename.replace(/\.[^.]+$/, "");
-  return slugify(baseName) || encodeURIComponent(baseName.toLowerCase());
-}
+const { filenameSlug, photoSlug, slugify } = await importTsModule(path.join(projectRoot, "src/lib/routes.ts"));
 
 function xmlEscape(value) {
   return value
@@ -167,7 +154,7 @@ const routes = [
   route("/journal", undefined, "0.7"),
   route("/about", undefined, "0.6"),
   route("/photobalcony", undefined, "0.6"),
-  ...entries.photos.map((photo) => route(`/photos/${filenameSlug(photo.filename)}`, photo.updatedAt || photo.date, "0.8")),
+  ...entries.photos.map((photo) => route(`/photos/${photoSlug(photo)}`, photo.updatedAt || photo.date, "0.8")),
   ...entries.stories.map((story) => route(`/stories/${story.slug || slugify(story.title)}`, story.updatedAt || story.publishedAt, "0.7")),
 ];
 
@@ -204,7 +191,7 @@ if (built) {
   await mkdir(directory, { recursive: true });
   const seen = new Set();
   for (const photo of entries.photos) {
-    const slug = filenameSlug(photo.filename);
+    const slug = photoSlug(photo);
     if (!slug || seen.has(slug)) continue;
     seen.add(slug);
     const title = xmlEscape(photo.title + " | Queenstown Gallery");

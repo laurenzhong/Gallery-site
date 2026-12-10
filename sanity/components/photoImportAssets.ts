@@ -1,20 +1,18 @@
 import type { useClient } from "sanity";
 
 export type ImportAsset = { _id: string; metadata?: { dimensions?: { width?: number; height?: number } } };
-type IndexedAsset = ImportAsset & { sha1hash: string; size: number; inAlbum: boolean };
-type ImportIndex = { assets: IndexedAsset[]; existingNames: string[]; lastSortOrder: number };
+type IndexedAsset = ImportAsset & { sha1hash: string; size: number; albumPhotoId?: string };
+type ImportIndex = { assets: IndexedAsset[]; lastSortOrder: number };
 
-export async function readImportIndex(client: ReturnType<typeof useClient>, files: File[], album: string, folder: boolean) {
+export async function readImportIndex(client: ReturnType<typeof useClient>, files: File[], folderAlbum: string) {
   const sizes = [...new Set(files.map((file) => file.size))];
-  const names = folder ? [] : [...new Set(files.map((file) => file.name))];
   return client.fetch<ImportIndex>(`{
     "assets": *[_type == "sanity.imageAsset" && size in $sizes && defined(sha1hash)] {
       _id, sha1hash, size, metadata { dimensions { width, height } },
-      "inAlbum": $album != "" && defined(*[_type == "photo" && album._ref == $album && image.asset._ref == ^._id][0]._id)
+      "albumPhotoId": select($album != "" => *[_type == "photo" && album._ref == $album && image.asset._ref == ^._id][0]._id)
     },
-    "existingNames": *[_type == "photo" && sourceFilename in $names].sourceFilename,
     "lastSortOrder": coalesce(*[_type == "photo"] | order(sortOrder desc)[0].sortOrder, 0)
-  }`, { sizes, names, album: folder ? album : "" }, { perspective: "published" });
+  }`, { sizes, album: folderAlbum }, { perspective: "published" });
 }
 
 // Sanity identifies original assets by SHA-1. Only read the file when its size

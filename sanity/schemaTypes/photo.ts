@@ -454,6 +454,17 @@ export const photoType = defineType({
       },
     }),
     defineField({
+      name: "studioImport",
+      title: "Studio 导入记录",
+      type: "object",
+      hidden: true,
+      readOnly: true,
+      fields: [
+        defineField({ name: "itemId", title: "导入项 ID", type: "string" }),
+        defineField({ name: "assetId", title: "导入时的资源 ID", type: "string" }),
+      ],
+    }),
+    defineField({
       name: "sourceFilename",
       title: "原始文件名",
       type: "string",

@@ -2,10 +2,11 @@ import { pinyin } from "pinyin-pro";
 import { useEffect, useRef } from "react";
 import { getPublishedId, setIfMissing, useFormValue, type SlugInputProps } from "sanity";
 import { slugify } from "../../src/lib/routes";
+import { mapRouteSlugMaxLength } from "../mapRouteSlugOptions";
 
-export const mapRouteSlugMaxLength = 96;
+export { mapRouteSlugMaxLength };
 
-export function routeSlugFromTitle(title: string, documentId: unknown) {
+export function routeSlugFromTitle(title: string, documentId: unknown): string {
   const shortTitle = title.replace(/\s*(?:\([^()]*\)|（[^（）]*）)\s*$/, "").trim();
   const romanized = pinyin(shortTitle || title, { toneType: "none", nonZh: "consecutive" });
   const base = slugify(romanized.normalize("NFKD").replace(/\p{M}/gu, "")) || "route";

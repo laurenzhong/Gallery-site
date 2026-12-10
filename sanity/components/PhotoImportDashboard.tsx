@@ -11,7 +11,7 @@ import { writeReadyRecords, type ReadyRecord } from "./photoImportRecords";
 type Place = { _id: string; title: string };
 type ExifData = { date?: string; location?: string; latitude?: number; longitude?: number; camera?: string; lens?: string; aperture?: string; shutter?: string; iso?: number; focalLength?: string; description?: string };
 type ImportStatus = "pending" | "uploading" | "imported" | "processing" | "complete" | "skipped" | "error" | "deleting";
-type ImportItem = { folder?: FolderPlan; id: string; file: File; title: string; slug: string; previewUrl: string; exif: ExifData; dimensions?: { width: number; height: number }; manualLocation?: string; status: ImportStatus; documentId?: string; error?: string };
+type ImportItem = { folder?: FolderPlan; id: string; file: File; title: string; slug: string; filenameInLibrary?: boolean; previewUrl: string; exif: ExifData; dimensions?: { width: number; height: number }; manualLocation?: string; status: ImportStatus; documentId?: string; error?: string };
 type StoredImportItem = Omit<ImportItem, "previewUrl">;
 type ImportProgress = { total: number; processed: number; imported: number; skipped: number; failed: number; currentPercent: number; current?: string; saving?: boolean; phase: "preparing" | "uploading" | "processing" | "complete" };
 type StoredImportSession = ImportProgress & { itemIds: string[]; startedAt: string; active: boolean; placeTitle?: string; spot?: string; albumId?: string; generateStory?: boolean; storyPrompt?: string };
@@ -150,8 +150,8 @@ function uploadImage(client: ReturnType<typeof useClient>, file: File, onProgres
 
 type ActiveTransfer = { name: string; index: number; percent: number; stage: "upload" | "ready" | "save" };
 type PreparedUpload =
-  | { index: number; status: "uploaded"; asset: ImportAsset }
   | { index: number; status: "skipped" }
+  | { index: number; status: "uploaded"; asset: ImportAsset }
   | { index: number; status: "error"; error: unknown };
 
 // Keep four transfers running even while Studio is saving a group of documents.
@@ -309,6 +309,12 @@ export function PhotoImportDashboard() {
   const queuedItems = items.filter((item) => !item.documentId && ["pending", "uploading", "error"].includes(item.status));
   const pendingItems = queuedItems.filter((item) => item.status !== "uploading");
   const folder = queuedItems.find((item) => item.folder)?.folder;
+  const queuedNames = new Set<string>();
+  const conflictingNames = new Set<string>();
+  for (const item of queuedItems) {
+    if (!item.folder && (item.filenameInLibrary || queuedNames.has(item.file.name))) conflictingNames.add(item.file.name);
+    queuedNames.add(item.file.name);
+  }
   const folderBlocked = !!folder && (isLoadingAlbums || albumLoadFailed || !!folderIssue(folder, albums));
   const cannotImport = isImporting || isReading || folderBlocked || !pendingItems.length;
   const visibleAlbums = albums.filter((album) => album.isVisible !== false && !album._id.startsWith("drafts."));
@@ -364,6 +370,13 @@ export function PhotoImportDashboard() {
         setAlbums(await loadAlbums(client));
         setAlbumLoadFailed(false);
       }
+      const matchedNames = plan ? [] : client.fetch<string[]>(
+        `array::unique(*[_type == "photo" && sourceFilename in $names].sourceFilename)`,
+        { names: [...new Set(images.map((file) => file.name))] }, { perspective: "published" },
+      ).catch(() => {
+        setError("暂时无法核对库内同名文件。仍可导入，保存时会按图片内容检查重复。");
+        return [];
+      });
       const added: ImportItem[] = [];
       // Limit simultaneous image decodes for folders containing many full-size originals.
       for (let offset = 0; offset < images.length; offset += 4) {
@@ -379,7 +392,8 @@ export function PhotoImportDashboard() {
       setMessage(undefined);
       setResultAlbum(undefined);
       setImportProgress(null);
-      setItems((current) => [...current, ...added]);
+      const existingNames = new Set(await matchedNames);
+      setItems((current) => [...current, ...added.map((item) => ({ ...item, filenameInLibrary: existingNames.has(item.file.name) }))]);
     } catch (reason) { setError(formatImportError(reason)); }
     finally { reading.current = false; setIsReading(false); }
   };
@@ -439,11 +453,10 @@ export function PhotoImportDashboard() {
       }
       const files = importCandidates.map((item) => item.file);
       const [placeId, importIndex] = await Promise.all([
-        ensurePlace(), readImportIndex(client, files, destinationId, !!plan),
+        ensurePlace(), readImportIndex(client, files, plan ? destinationId : ""),
       ]);
       const resolveAsset = batchAssets(files, importIndex.assets);
-      const albumAssets = new Set(importIndex.assets.filter((asset) => asset.inAlbum).map((asset) => asset._id));
-      const existingNames = new Set(importIndex.existingNames);
+      const albumPhotos = new Map(importIndex.assets.map((asset) => [asset._id, asset.albumPhotoId]));
       let importedCount = initialProgress.imported;
       let skippedCount = initialProgress.skipped;
       let failedCount = initialProgress.failed;
@@ -453,14 +466,14 @@ export function PhotoImportDashboard() {
       };
       const queue = readyUploads(importCandidates.length, async (index, signal) => {
         const item = importCandidates[index];
-        if (existingNames.has(item.file.name)) return { index, status: "skipped" };
         const position = initialProgress.processed + index + 1;
         setTransfers((current) => [...current, { name: item.file.name, index: position, percent: 0, stage: "upload" }]);
         setItems((current) => current.map((candidate) => candidate.id === item.id ? { ...candidate, status: "uploading", error: undefined } : candidate));
         const asset = await resolveAsset(item.file, () =>
           uploadImage(client, item.file, (percent) => updateTransfer(position, { percent }), signal));
         if (signal.aborted) throw new Error("已停止本次上传。");
-        if (plan && albumAssets.has(asset._id)) return { index, status: "skipped" };
+        const albumPhotoId = albumPhotos.get(asset._id);
+        if (albumPhotoId && albumPhotoId !== item.id) return { index, status: "skipped" };
         updateTransfer(position, { percent: 100, stage: "ready" });
         return { index, status: "uploaded", asset };
       });
@@ -486,7 +499,7 @@ export function PhotoImportDashboard() {
           const results = await writeReadyRecords(client, records, !!plan, albumToCreate);
           bindCreatedAlbum(results.filter((row) => row.status === "saved").length);
           for (const row of results) {
-            if (row.status === "saved" && plan) albumAssets.add(row.asset);
+            if (plan) albumPhotos.set(row.asset, row.id);
             finish(row.index, row.status === "saved" ? "imported" : "skipped", row.status === "saved" ? row.id : undefined);
           }
         } catch (reason) {
@@ -499,7 +512,7 @@ export function PhotoImportDashboard() {
           const stored = await client.getDocument<{ image?: { asset?: { _ref?: string } }; album?: { _ref?: string } }>(record.photo._id).catch(() => undefined);
           if (stored && (stored.album?._ref ?? "") === destinationId && stored.image?.asset?._ref === record.photo.image.asset._ref) {
             bindCreatedAlbum(1);
-            if (plan) albumAssets.add(record.photo.image.asset._ref);
+            if (plan) albumPhotos.set(record.photo.image.asset._ref, record.photo._id);
             finish(record.index, "imported", record.photo._id);
             return;
           }
@@ -609,6 +622,11 @@ export function PhotoImportDashboard() {
         loading={isLoadingAlbums} onChange={changeFolder} onCancel={cancelFolder} />}
     </section>
     {importProgress && <ImportProgressPanel progress={importProgress} transfers={transfers} />}
+    {conflictingNames.size > 0 && !isImporting && <section aria-label="同名文件" style={{ marginBottom: 16 }}>
+      <strong>同名文件</strong>
+      <p>{Array.from(conflictingNames).join("、")}</p>
+      <p>内容不同的照片会分别保留，内容相同的会自动跳过。可在下方移除不需要的照片。</p>
+    </section>}
     {error ? <div style={{ border: "1px solid #f2b8b5", background: "#fff5f5", borderRadius: 7, padding: 12, color: "#a5281b", marginBottom: 16 }}>{error}</div> : null}{message ? <div style={{ border: "1px solid #b7dfc5", background: "#f1fbf4", borderRadius: 7, padding: 12, color: "#136c3a", marginBottom: 16 }} role="status">{message} {resultAlbum && <button type="button" onClick={() =>
       replaceCurrent({ id: "photos.all", params: { album: resultAlbum } })
     }>查看相册</button>}</div> : null}

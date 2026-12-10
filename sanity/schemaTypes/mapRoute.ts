@@ -1,8 +1,8 @@
 import { defineArrayMember, defineField, defineType } from "sanity";
 import { GpxFileInput } from "../components/GpxFileInput";
-import { CollapsedTrackPointsInput, MapRoutePhotosInput, MapRouteStatsInput, MapRouteStopIndexInput, MapRouteStopsInput } from "../components/MapRouteInputs";
-import { MapRouteSlugInput, mapRouteSlugMaxLength, routeSlugFromTitle } from "../components/MapRouteSlugInput";
+import { CollapsedTrackPointsInput, MapRoutePhotosInput, MapRouteSlugInput, MapRouteStatsInput, MapRouteStopIndexInput, MapRouteStopsInput } from "../components/LazyMapRouteInputs";
 import { MapRouteTitleInput } from "../components/MapRouteTitleInput";
+import { mapRouteSlugOptions } from "../mapRouteSlugOptions";
 
 const coordinateFields = [
   defineField({ name: "latitude", title: "纬度", type: "number", validation: (Rule) => Rule.required().min(-90).max(90) }),
@@ -27,11 +27,7 @@ export const mapRouteType = defineType({
       title: "URL 标识",
       type: "slug",
       description: "上传 GPX 后根据路线名称自动生成，可手动修改。",
-      options: {
-        source: "title",
-        maxLength: mapRouteSlugMaxLength,
-        slugify: (title, _type, { parent }) => routeSlugFromTitle(title, "_id" in parent ? parent._id : undefined),
-      },
+      options: mapRouteSlugOptions,
       components: { input: MapRouteSlugInput },
       validation: (Rule) => Rule.required(),
     }),

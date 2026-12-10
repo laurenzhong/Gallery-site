@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   getPublishedId,
   insert,
@@ -13,83 +13,26 @@ import {
   type ArrayOfObjectsInputProps,
   type ReferenceInputProps,
 } from "sanity";
-import { photoConditionLabel, photoSubjectLabel } from "../photoTaxonomy";
+import { photoCriteria, photoPageQuery, pickerFields, pickerOptionsQuery, orientationLabels, type Orientation, type PhotoCursor, type PhotoOrder } from "./photoPageQuery";
+import { usePhotoPages, useSearchTerm, type PhotoPage } from "./usePhotoPages";
+import { filenamePhotoPages } from "./filenamePhotoPages";
 import "./PhotoReferenceInput.css";
 
-type Photo = {
-  _id: string;
+type Photo = PhotoCursor & {
   _originalId?: string;
-  _createdAt: string;
   title?: string;
   filename?: string;
   date?: string;
-  sortOrder?: number;
   imageUrl?: string;
-  width?: number;
-  height?: number;
   isHidden?: boolean;
   categoryVisible?: boolean;
-  album?: { _id: string; title: string };
-  category?: { _id: string; title: string };
-  subjects?: string[];
-  conditions?: string[];
-  location?: string;
-  place?: string;
-  spot?: string;
   published?: boolean;
 };
 
-const photosQuery = `*[_type == "photo"] {
-  _id, _originalId, _createdAt, title, date, sortOrder, isHidden, subjects, conditions, location, spot,
-  "filename": coalesce(sourceFilename, image.asset->originalFilename),
-  "imageUrl": image.asset->url,
-  "categoryVisible": category->isVisible,
-  "width": coalesce(image.asset->metadata.dimensions.width, dimensions.width),
-  "height": coalesce(image.asset->metadata.dimensions.height, dimensions.height),
-  "place": place->title,
-  album->{_id, title}, category->{_id, title}
-}`;
-const pageSize = 48;
-const collator = new Intl.Collator("zh-CN", { numeric: true, sensitivity: "base" });
-const orderings = {
-  imported: { label: "最近导入", compare: (a: Photo, b: Photo) => b._createdAt.localeCompare(a._createdAt) },
-  captured: { label: "拍摄日期（最新优先）", compare: (a: Photo, b: Photo) => (b.date ?? "").localeCompare(a.date ?? "") },
-  sortOrder: { label: "排序值（从小到大）", compare: (a: Photo, b: Photo) => (a.sortOrder ?? Infinity) - (b.sortOrder ?? Infinity) },
-  filename: { label: "文件名", compare: (a: Photo, b: Photo) => collator.compare(a.filename || "\uffff", b.filename || "\uffff") },
+const orderings: Record<PhotoOrder, string> = {
+  imported: "最近导入", captured: "拍摄日期（最新优先）", sortOrder: "排序值（从小到大）", filename: "文件名",
 };
-type Ordering = keyof typeof orderings;
-
-function getOrientation(photo: Photo) {
-  const { width, height } = photo;
-  if (!width || !height) return "";
-  if (width === height) return "方形";
-  return width > height ? "横拍" : "竖拍";
-}
-
-function getOptions(photos: Photo[], field: "album" | "category") {
-  const options = new Map<string, string>();
-  for (const photo of photos) {
-    const value = photo[field];
-    if (value?.title) options.set(value._id, value.title);
-  }
-  return [...options].sort((a, b) => collator.compare(a[1], b[1]));
-}
-
-function normalizeSearch(value: string) {
-  return value.normalize("NFKC").toLowerCase();
-}
-
-function searchableText(photo: Photo) {
-  const tags = [
-    ...(photo.subjects ?? []).flatMap((tag) => [tag, photoSubjectLabel[tag]]),
-    ...(photo.conditions ?? []).flatMap((tag) => [tag, photoConditionLabel[tag]]),
-  ];
-  return normalizeSearch([
-    photo.title, photo.filename, photo.date, photo.album?.title, photo.category?.title,
-    photo.place, photo.spot, photo.location, getOrientation(photo), ...tags,
-  ].filter(Boolean).join(" "));
-}
-
+type Option = { _id: string; title: string };
 type PhotoPickerProps = {
   onSelect: (photos: Photo[]) => void;
   multiple?: boolean;
@@ -104,15 +47,17 @@ function PhotoPicker({ onSelect, onDismiss, multiple, currentIds, pagePhotos }: 
   const heading = useRef<HTMLHeadingElement>(null);
   const scrollArea = useRef<HTMLDivElement>(null);
   const titleId = useId();
-  const [photos, setPhotos] = useState<Photo[]>();
-  const [error, setError] = useState(false);
+  const [options, setOptions] = useState<{ albums: Option[]; categories: Option[] }>({ albums: [], categories: [] });
+  const [optionsFailed, setOptionsFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [search, setSearch] = useState("");
   const [album, setAlbum] = useState("");
   const [category, setCategory] = useState("");
-  const [orientation, setOrientation] = useState("");
-  const [ordering, setOrdering] = useState<Ordering>("imported");
-  const [limit, setLimit] = useState(pageSize);
+  const [orientation, setOrientation] = useState<Orientation | "">("");
+  const [ordering, setOrdering] = useState<PhotoOrder>("imported");
+  const term = useSearchTerm(search);
+  const criteria = useMemo(() => photoCriteria({ search: term, album, category, orientation: orientation || undefined }, ordering),
+    [term, album, category, orientation, ordering]);
   const [selection, setSelection] = useState<Photo[]>([]);
   const current = new Set(currentIds);
   const pending = selection.filter((photo) => !current.has(photo._id));
@@ -125,41 +70,32 @@ function PhotoPicker({ onSelect, onDismiss, multiple, currentIds, pagePhotos }: 
 
   useEffect(() => {
     const controller = new AbortController();
-    const { signal } = controller;
-    const load = async () => {
-      const result = await client.fetch<Photo[]>(photosQuery, {}, { perspective: perspectiveStack, signal });
-      const unpublishedCandidates = result.filter((photo) => photo._originalId && photo._originalId !== photo._id).map((photo) => photo._id);
-      const published = new Set(unpublishedCandidates.length
-        ? await client.fetch<string[]>(`*[_type == "photo" && _id in $ids]._id`, { ids: unpublishedCandidates }, { perspective: "published", signal })
-        : []);
-      if (!signal.aborted) {
-        setPhotos(result.map((photo) => ({
-          ...photo,
-          published: !photo._originalId || photo._originalId === photo._id || published.has(photo._id),
-        })));
-      }
-    };
-    void load().catch(() => { if (!signal.aborted) setError(true); });
+    setOptionsFailed(false);
+    client.fetch<typeof options>(pickerOptionsQuery, {}, { perspective: perspectiveStack, signal: controller.signal })
+      .then(value => { if (!controller.signal.aborted) setOptions(value); })
+      .catch(() => { if (!controller.signal.aborted) setOptionsFailed(true); });
     return () => controller.abort();
-  }, [attempt, client, perspectiveStack]);
+  }, [client, perspectiveStack, attempt]);
 
-  const options = useMemo(() => ({
-    albums: getOptions(photos ?? [], "album"),
-    categories: getOptions(photos ?? [], "category"),
-  }), [photos]);
-  const indexedPhotos = useMemo(() => (photos ?? []).map((photo) => ({ photo, text: searchableText(photo) })), [photos]);
-  const results = useMemo(() => {
-    const terms = normalizeSearch(search).trim().split(/\s+/).filter(Boolean);
-    return indexedPhotos
-      .filter(({ photo, text }) =>
-        (!album || photo.album?._id === album) &&
-        (!category || photo.category?._id === category) &&
-        (!orientation || getOrientation(photo) === orientation) &&
-        terms.every((term) => text.includes(term)),
-      )
-      .map(({ photo }) => photo)
-      .sort((a, b) => orderings[ordering].compare(a, b) || orderings.imported.compare(a, b) || a._id.localeCompare(b._id));
-  }, [album, category, indexedPhotos, ordering, orientation, search]);
+  const readPage = useMemo(() => {
+    if (criteria.order === "filename") return filenamePhotoPages<Photo>(client, criteria, pickerFields, perspectiveStack);
+    return (cursor: PhotoCursor | undefined, signal: AbortSignal) => {
+      const { query, params } = photoPageQuery(criteria, pickerFields, cursor);
+      return client.fetch<PhotoPage<Photo>>(query, params, { perspective: perspectiveStack, signal });
+    };
+  }, [client, criteria, perspectiveStack]);
+  const fetchPage = useCallback(async (cursor: PhotoCursor | undefined, signal: AbortSignal) => {
+    const page = await readPage(cursor, signal);
+    const ids = page.rows.filter(photo => photo._originalId && photo._originalId !== photo._id).map(photo => photo._id);
+    const published = new Set(ids.length
+      ? await client.fetch<string[]>(`*[_type == "photo" && _id in $ids]._id`, { ids }, { perspective: "published", signal })
+      : []);
+    return { ...page, rows: page.rows.map(photo => ({ ...photo,
+      published: !photo._originalId || photo._originalId === photo._id || published.has(photo._id),
+    })) };
+  }, [client, readPage]);
+  const page = usePhotoPages(fetchPage);
+  const searching = search !== term;
 
   const choosePhoto = (photo: Photo) => {
     if (!multiple) {
@@ -191,7 +127,6 @@ function PhotoPicker({ onSelect, onDismiss, multiple, currentIds, pagePhotos }: 
         <button className="photo-reference-button" type="button" onClick={() => dialog.current?.close()}>关闭</button>
       </div>
       <div className="photo-reference-dialog__filters" onChange={() => {
-        setLimit(pageSize);
         if (scrollArea.current) scrollArea.current.scrollTop = 0;
       }}>
         <label className="photo-reference-dialog__search">
@@ -202,39 +137,38 @@ function PhotoPicker({ onSelect, onDismiss, multiple, currentIds, pagePhotos }: 
           相册
           <select value={album} onChange={(event) => setAlbum(event.target.value)}>
             <option value="">全部相册</option>
-            {options.albums.map(([id, title]) => <option key={id} value={id}>{title}</option>)}
+            {options.albums.map(({ _id, title }) => <option key={_id} value={_id}>{title}</option>)}
           </select>
         </label>
         <label>
           分类
           <select value={category} onChange={(event) => setCategory(event.target.value)}>
             <option value="">全部分类</option>
-            {options.categories.map(([id, title]) => <option key={id} value={id}>{title}</option>)}
+            {options.categories.map(({ _id, title }) => <option key={_id} value={_id}>{title}</option>)}
           </select>
         </label>
         <label>
           横竖幅
-          <select value={orientation} onChange={(event) => setOrientation(event.target.value)}>
+          <select value={orientation} onChange={(event) => setOrientation(event.target.value as Orientation | "")}>
             <option value="">全部比例</option>
-            <option>横拍</option>
-            <option>竖拍</option>
-            <option>方形</option>
+            {Object.entries(orientationLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
           </select>
         </label>
         <label>
           排序
-          <select value={ordering} onChange={(event) => setOrdering(event.target.value as Ordering)}>
-            {Object.entries(orderings).map(([id, { label }]) => <option key={id} value={id}>{label}</option>)}
+          <select value={ordering} onChange={(event) => setOrdering(event.target.value as PhotoOrder)}>
+            {Object.entries(orderings).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
           </select>
         </label>
       </div>
       <div className="photo-reference-dialog__results" ref={scrollArea}>
         <p className="photo-reference-dialog__status" role="status">
-          {error ? "读取照片失败。" : !photos ? "正在读取照片…" : !results.length ? "没有符合条件的照片。" : `显示 ${Math.min(limit, results.length)} / ${results.length} 张照片`}
+          {searching || page.loading ? "正在读取照片…" : page.error ? "读取照片失败。" : !page.total ? "没有符合条件的照片。" : `显示 ${page.rows.length} / ${page.total} 张照片`}
         </p>
-        {error && <button className="photo-reference-button" type="button" onClick={() => { setError(false); setAttempt((value) => value + 1); }}>重试</button>}
+        {page.error && <button className="photo-reference-button" type="button" onClick={page.retry}>重试读取照片</button>}
+        {optionsFailed && <button className="photo-reference-button" type="button" onClick={() => setAttempt(value => value + 1)}>重新读取筛选选项</button>}
         <div className="photo-reference-dialog__grid">
-          {results.slice(0, limit).map((photo) => {
+          {!searching && page.rows.map((photo) => {
             const existing = current.has(photo._id);
             const selected = selectedIds.has(photo._id);
             const title = photo.title || photo.filename || "未命名照片";
@@ -265,8 +199,8 @@ function PhotoPicker({ onSelect, onDismiss, multiple, currentIds, pagePhotos }: 
             );
           })}
         </div>
-        {limit < results.length && (
-          <button className="photo-reference-button photo-reference-dialog__more" type="button" onClick={() => setLimit((value) => value + pageSize)}>加载更多</button>
+        {!searching && page.more && (
+          <button className="photo-reference-button photo-reference-dialog__more" type="button" disabled={page.loading} onClick={page.next}>加载更多</button>
         )}
       </div>
       {multiple && (

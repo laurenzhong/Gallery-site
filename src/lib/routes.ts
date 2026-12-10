@@ -16,11 +16,20 @@ export function filenameSlug(filename: string) {
   return slugify(baseName) || encodeURIComponent(baseName.toLowerCase());
 }
 
-export function photoSlug(photo: Pick<Photo, "filename" | "slug">) {
-  return filenameSlug(photo.filename);
+type PhotoRoute = Pick<Photo, "filename" | "slug"> & Partial<Pick<Photo, "id">>;
+
+function importedPhotoSlug(photo: PhotoRoute) {
+  if (!photo.id || !/^photo-import-image-[a-f0-9]{40}-\d+x\d+-[a-z0-9]+(?:-\d+)?$/.test(photo.id)) return;
+  // Compact snapshots may only contain the document ID and filename. Keep
+  // that link unique and accept it when the full record becomes available.
+  return photo.slug && /^[\p{L}\p{N}_-]+$/u.test(photo.slug) ? photo.slug : photo.id;
 }
 
-export function photoPath(photo: Pick<Photo, "filename" | "slug">) {
+export function photoSlug(photo: PhotoRoute) {
+  return importedPhotoSlug(photo) ?? filenameSlug(photo.filename);
+}
+
+export function photoPath(photo: PhotoRoute) {
   return `/photos/${photoSlug(photo)}`;
 }
 
@@ -45,7 +54,9 @@ function comparableSlug(value: string) {
     .replace(/^-+|-+$/g, "");
 }
 
-export function matchesPhotoSlug(photo: Pick<Photo, "filename" | "slug">, routeSlug: string) {
+export function matchesPhotoSlug(photo: PhotoRoute, routeSlug: string) {
+  const imported = importedPhotoSlug(photo);
+  if (imported) return routeSlug === imported || routeSlug === photo.id;
   const normalizedRoute = comparableSlug(routeSlug);
   const candidates = [photo.slug, filenameSlug(photo.filename), photo.filename].filter(isString);
 
