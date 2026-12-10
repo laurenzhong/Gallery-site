@@ -87,7 +87,16 @@ export function sanityRenditionUrl(src: string, width: number, quality = 82) {
 export function imageSrcSet(src: string, widths: number[], quality: number | ((width: number) => number) = 82, galleryJpegWidths?: readonly number[]) {
   if (!src.includes("cdn.sanity.io")) return undefined;
   const candidates = new Map<number, string>();
+  const avifAsset = publishedAssetName(src);
+  const avifLadder = [320, 480, 640, 960];
   for (const width of widths) {
+    if (avifAsset && width >= avifLadder[0]) {
+      const avifWidth = avifLadder.find(candidate => candidate >= width);
+      if (avifWidth) {
+        candidates.set(avifWidth, photoDeliveryUrl("/" + printPath(avifAsset, avifWidth, "avif")));
+        continue;
+      }
+    }
     const q = typeof quality === "number" ? quality : quality(width);
     const print = publishedSize(src, width, q);
     candidates.set(print?.width ?? width, print ? photoDeliveryUrl(print.url) : galleryImageUrl(sanityRenditionUrl(src, width, q)));
