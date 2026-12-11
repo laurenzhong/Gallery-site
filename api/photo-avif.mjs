@@ -1,7 +1,7 @@
 import sharp from "sharp";
 
 const ASSET = /^[a-f0-9]+-\d+x\d+\.(?:jpe?g|png|webp)$/i;
-const WIDTHS = new Set([320, 480, 640, 960, 1200, 1400, 1600, 1920, 2200, 2340]);
+const WIDTHS = new Set([320, 480, 640, 960, 1200, 1400, 1600, 1920, 2200, 2340, 2400]);
 
 export default async function handler(request, response) {
   const asset = String(request.query.asset ?? "");

@@ -1,7 +1,7 @@
 import { PortableText, type PortableTextComponents } from "@portabletext/react";
 import type { Photo } from "../data/photos";
 import type { PhotoStory } from "../data/stories";
-import { imageSrcSet, publishedAssetName, sizedImageUrl } from "../lib/imageUrl";
+import { avifPhotoSrcSet, avifPhotoUrl, imageSrcSet, publishedAssetName, sizedImageUrl } from "../lib/imageUrl";
 import { photoPath } from "../lib/routes";
 import { internalPageHref } from "../lib/pageContentPages";
 
@@ -15,7 +15,8 @@ const storyComponents: PortableTextComponents = {
   types: {
     image: ({ value }) => value.src ? (
       <figure className="story-detail-inline-image">
-        <img src={sizedImageUrl(value.src, 1400)} srcSet={imageSrcSet(value.src, [480, 760, 1100, 1520, 2200])}
+        <img src={avifPhotoUrl(value.src, 1600) ?? sizedImageUrl(value.src, 1400)}
+          srcSet={avifPhotoSrcSet(value.src, [1600, 2200]) ?? imageSrcSet(value.src, [480, 760, 1100, 1520, 2200])}
           sizes="auto, (max-width: 820px) calc(100vw - 32px), 760px" alt={value.alt ?? ""} width={value.width} height={value.height} loading="lazy" decoding="async" />
       </figure>
     ) : null,
@@ -42,8 +43,8 @@ export function StoryDetail({ photo, story, onOpen }: StoryDetailProps) {
       <figure className="story-detail-cover">
         <img
           data-reading-cover={publishedAssetName(photo.src)}
-          src={sizedImageUrl(photo.src, 2200, 88)}
-          srcSet={imageSrcSet(photo.src, [480, 800, 1000, 1600, 2400], 88)}
+          src={avifPhotoUrl(photo.src, 2200) ?? sizedImageUrl(photo.src, 2200, 88)}
+          srcSet={avifPhotoSrcSet(photo.src, [1600, 2200, 2400]) ?? imageSrcSet(photo.src, [480, 800, 1000, 1600, 2400], 88)}
           sizes="(max-width: 640px) calc(100vw - 32px), (max-width: 1180px) 92vw, 1086px"
           alt={photo.altText || `${photo.category} ${photo.title}`}
           width={photo.width}
