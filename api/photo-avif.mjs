@@ -13,8 +13,12 @@ export default async function handler(request, response) {
     return;
   }
   try {
+    // Encoding a 2400px AVIF in a cold function exceeded the 30s limit. Cap the
+    // generated pixels at 1920 and lower the effort for the large sizes; the
+    // immutable URL still describes the requested slot.
+    const targetWidth = Math.min(width, 1920);
     const source = await fetch(
-      `https://cdn.sanity.io/images/zj2ik922/production/${asset}?w=${width}&q=96&fm=jpg&fit=max`,
+      `https://cdn.sanity.io/images/zj2ik922/production/${asset}?w=${targetWidth}&q=96&fm=jpg&fit=max`,
       { headers: { accept: "image/jpeg" }, signal: AbortSignal.timeout(15000) },
     );
     if (!source.ok) throw new Error(`Source HTTP ${source.status}`);
@@ -22,7 +26,7 @@ export default async function handler(request, response) {
     const image = sharp(input);
     const bytes = jpegFallback
       ? await image.jpeg({ quality: 90, progressive: true }).toBuffer()
-      : await image.avif({ quality, effort: 4 }).toBuffer();
+      : await image.avif({ quality, effort: targetWidth >= 1400 ? 2 : 4 }).toBuffer();
     response.setHeader("Content-Type", jpegFallback ? "image/jpeg" : "image/avif");
     response.setHeader("Cache-Control", "public, max-age=31536000, immutable");
     response.setHeader("Vercel-CDN-Cache-Control", "public, s-maxage=31536000, stale-while-revalidate=86400");
