@@ -17,6 +17,8 @@ export async function buildEntryImages(
   dataset: string,
   pageContentMode: GalleryImageRelease["pageContentMode"],
   emit: (fileName: string, bytes: Buffer) => void,
+  keepPublished: (file: string) => boolean,
+  homeFormatsPreviouslyPublished?: GalleryImageRelease["entry"]["homeFormats"],
 ): Promise<GalleryImageRelease["entry"]> {
   const entryQuery = cmsHomeEntryQuery(pageContentMode !== 'stable')
   const queryUrl = sanityReadQueryUrl(projectId, dataset, pageContentMode === 'stable' ? entryQuery
@@ -94,6 +96,7 @@ export async function buildEntryImages(
     const page = result.pages.find(p => p.pageKey === 'photobalcony')
     if (page) balconyImages = await buildBalconyImages(page, assetBase, emit, message => console.warn(message))
   }
-  const { previews: printPreviews, formats: homeFormats } = await homePrintPreviews(printSections, assetBase, emit)
+  const { previews: printPreviews, formats: homeFormats } = await homePrintPreviews(
+    printSections, assetBase, emit, keepPublished, homeFormatsPreviouslyPublished)
   return { mirror, desktopMirror, coverFrame, printPreviews, homeFormats, balconyImages }
 }

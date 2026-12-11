@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { galleryImageBase } from "../src/lib/galleryImagePaths.ts";
 import type { BalconyImages } from "../src/lib/imageUrl.ts";
 import type { ArchiveGridWebps, HomePrint } from "../src/lib/publishedPrints.ts";
 
@@ -47,4 +49,24 @@ export function parseGalleryImageRelease(text: string): GalleryImageRelease {
     throw new Error("Gallery image release contains invalid files");
   }
   return release;
+}
+
+export async function downloadGalleryImageRelease(selected: string, allowMissing = false) {
+  let id = selected;
+  if (selected === "latest") {
+    const build = encodeURIComponent(process.env.VERCEL_DEPLOYMENT_ID ?? String(Date.now()));
+    const pointer = await fetch(`${galleryImageBase}current.json?build=${build}`, { signal: AbortSignal.timeout(15000) });
+    if (allowMissing && pointer.status === 404) {
+      await pointer.body?.cancel();
+      return undefined;
+    }
+    if (!pointer.ok) throw new Error(`Gallery image release pointer returned HTTP ${pointer.status}`);
+    id = (await pointer.json()).release;
+  }
+  if (typeof id !== "string" || !releaseHash.test(id)) throw new Error("Invalid gallery image release ID");
+  const response = await fetch(`${galleryImageBase}releases/${id}.json`, { signal: AbortSignal.timeout(15000) });
+  if (!response.ok) throw new Error(`Gallery image release ${id} returned HTTP ${response.status}`);
+  const text = await response.text();
+  if (createHash("sha256").update(text).digest("hex") !== id) throw new Error("Gallery image release checksum mismatch");
+  return parseGalleryImageRelease(text);
 }

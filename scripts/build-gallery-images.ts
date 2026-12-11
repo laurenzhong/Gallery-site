@@ -5,7 +5,7 @@ import { promisify } from "node:util";
 import { buildEntryImages } from "./build-entry-images.ts";
 import { buildPrintAvifs, copyPrints, preparePrints } from "./build-published-prints.ts";
 import { galleryImageChecksums } from "./gallery-image-manifest.ts";
-import { parseGalleryImageRelease, type GalleryImageRelease } from "./gallery-image-release.ts";
+import { downloadGalleryImageRelease, parseGalleryImageRelease, type GalleryImageRelease } from "./gallery-image-release.ts";
 
 function sorted<T>(index: Record<string, T>) {
   return Object.fromEntries(Object.keys(index).sort().map(key => [key, index[key]]));
@@ -14,6 +14,18 @@ function sorted<T>(index: Record<string, T>) {
 const project = "zj2ik922";
 const dataset = "production";
 const pageContentMode = process.env.VITE_PAGE_CONTENT_MODE === "stable" ? "stable" : "published";
+const previous = await downloadGalleryImageRelease("latest", true);
+if (previous && (previous.project !== project || previous.dataset !== dataset)) {
+  throw new Error("The active gallery image release belongs to a different project or dataset");
+}
+const reused: Record<string, string> = {};
+function keepPublished(file: string) {
+  const hash = previous?.files[file];
+  if (!hash) return false;
+  reused[file] = hash;
+  return true;
+}
+
 let directory: string;
 if (process.argv[2]) {
   directory = resolve(process.argv[2]);
@@ -40,18 +52,22 @@ console.log(`Base prints: ${Math.round((performance.now() - start) / 1000)}s`);
 
 const entryStart = performance.now();
 const images = new Map<string, Buffer>();
-const entry = await buildEntryImages(project, dataset, pageContentMode, (file, bytes) => images.set(file, bytes));
+const entry = await buildEntryImages(project, dataset, pageContentMode, (file, bytes) => images.set(file, bytes),
+  keepPublished, previous?.entry.homeFormats);
 for (const [file, bytes] of images) await writeFile(join(directory, file), bytes);
 console.log(`Homepage and Photobalcony: ${Math.round((performance.now() - entryStart) / 1000)}s`);
 
 const avifStart = performance.now();
-const { archiveAvifs, printAvifs } = await buildPrintAvifs(prepared.prints, base, directory);
+const { archiveAvifs, printAvifs } = await buildPrintAvifs(prepared.prints, base, directory, keepPublished);
 console.log(`Archive and lightbox AVIFs: ${Math.round((performance.now() - avifStart) / 1000)}s`);
 
+const generated = await galleryImageChecksums(directory);
+// Keep the verified bytes at an existing URL across encoder platforms.
+for (const file of Object.keys(generated)) keepPublished(file);
 const release: GalleryImageRelease = {
   schema: 1,
   project, dataset, pageContentMode,
-  files: await galleryImageChecksums(directory),
+  files: sorted({ ...generated, ...reused }),
   prints: sorted(prepared.prints),
   homeGalleryJpegs: sorted(prepared.homeGalleryJpegs),
   archiveGridWebps: sorted(prepared.archiveGridWebps),
@@ -63,4 +79,4 @@ const release: GalleryImageRelease = {
 const json = JSON.stringify(release);
 parseGalleryImageRelease(json);
 await writeFile(join(directory, "release.json"), json);
-console.log(`Built ${Object.keys(release.files).length} files in ${resolve(directory)}`);
+console.log(`Prepared ${Object.keys(release.files).length} files, reused ${Object.keys(reused).length} published variants, in ${resolve(directory)}`);

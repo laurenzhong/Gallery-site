@@ -193,7 +193,8 @@ async function originalHomeAvif(src: string, asset: string, width: number) {
 }
 
 export async function homePrintPreviews(sections: HomePrintSection[], base: string,
-  emit: (fileName: string, bytes: Buffer) => void) {
+  emit: (fileName: string, bytes: Buffer) => void, keepPublished: (file: string) => boolean,
+  previouslyPublished: Record<string, HomePrint[]> = {}) {
   const previews: Record<string, string> = {};
   const formats: Record<string, HomePrint[]> = {};
   // The cover has its own preview. Keep detailed placeholders for the first
@@ -220,10 +221,14 @@ export async function homePrintPreviews(sections: HomePrintSection[], base: stri
         // 640 is skipped: browsers choose 480 or 960 from the same srcset and the
         // extra rendition cost build time without changing the selected pixel size.
         const sizes = [...new Set([240, 480, 960, 1400, 1920, 2340].map(w => Math.min(w, widths.at(-1)!)))];
-        formats[asset] = [];
-        for (let start = 0; start < sizes.length; start += 3) {
+        const renditionWidth = (rendition: HomePrint) => typeof rendition === "number" ? rendition : rendition.width;
+        formats[asset] = (previouslyPublished[asset] ?? []).filter(rendition =>
+          sizes.includes(renditionWidth(rendition)) && keepPublished(homePrintPath(asset, rendition)));
+        const reusedWidths = new Set(formats[asset].map(renditionWidth));
+        const missing = sizes.filter(width => !reusedWidths.has(width));
+        for (let start = 0; start < missing.length; start += 3) {
           // A missing small rendition must not disable comparison at desktop widths.
-          const variants = await Promise.all(sizes.slice(start, start + 3).map(async width => ({
+          const variants = await Promise.all(missing.slice(start, start + 3).map(async width => ({
             width, original: await originalHomeAvif(src, asset, width).catch(() => null),
           })));
           for (const { width, original } of variants) {
@@ -234,6 +239,7 @@ export async function homePrintPreviews(sections: HomePrintSection[], base: stri
             formats[asset].push(rendition);
           }
         }
+        formats[asset].sort((a, b) => renditionWidth(a) - renditionWidth(b));
       } catch { /* A missing build copy continues through the public image proxy. */ }
     }
   }
@@ -242,7 +248,7 @@ export async function homePrintPreviews(sections: HomePrintSection[], base: stri
 
 // Archive grids reuse the same photos at 640/960; generate those AVIFs once so
 // the grid does not call the on-demand encoder for every tile.
-export async function buildPrintAvifs(prints: Prepared, base: string, destination: string) {
+export async function buildPrintAvifs(prints: Prepared, base: string, destination: string, keepPublished: (file: string) => boolean) {
   const archiveAvifs: Prepared = {};
   const printAvifs: Prepared = {};
   const pending = Object.entries(prints).values();
@@ -255,6 +261,10 @@ export async function buildPrintAvifs(prints: Prepared, base: string, destinatio
       ]) {
         for (const width of widths.filter(candidate => candidate <= maximum)) {
           const relative = quality === 70 ? printPath(asset, width, "avif") : avifPrintPath(asset, width);
+          if (keepPublished(relative)) {
+            (index[asset] ??= []).push(width);
+            continue;
+          }
           const archiveCache = join(cache, printDirectory, asset, `archive-${width}-q70.avif`);
           const effort = quality === 70 ? 3 : width >= 1400 ? 2 : 4;
           try {
