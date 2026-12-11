@@ -1,8 +1,19 @@
 import { createHash } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { galleryImageBase, galleryImageReleaseFile } from "../src/lib/galleryImagePaths.ts";
 import { parseGalleryImageRelease, releaseHash } from "./gallery-image-release.ts";
+
+// Vercel can restore this directory from deployments that encoded images.
+// Discard it in the hosted build so it cannot be uploaded back into the cache.
+if (process.env.VERCEL === "1" && process.env.VERCEL_DEPLOYMENT_ID && process.platform === "linux") {
+  const legacyCache = "node_modules/.cache/gallery";
+  if (existsSync(legacyCache)) {
+    await rm(legacyCache, { recursive: true, force: true });
+    console.log("Removed the legacy gallery image encoding cache from the Vercel build");
+  }
+}
 
 async function download(path: string) {
   const response = await fetch(galleryImageBase + path, { signal: AbortSignal.timeout(15000) });
