@@ -1,10 +1,15 @@
 import { readFile, rename, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { captureTime, normalizeCaptureTime } from "./capture-time.mjs";
 
-const output = new URL("../src/data/yearArchive.json", import.meta.url);
+const archive = new URL("../src/data/yearArchive.json", import.meta.url);
+const outputArgument = process.argv.indexOf("--output");
+const output = outputArgument < 0 ? archive : pathToFileURL(resolve(process.argv[outputArgument + 1]));
+const metadataOnly = process.argv.includes("--metadata-only");
 const previous = JSON.parse(await readFile(output, "utf8").catch((error) => {
-  if (error.code === "ENOENT") return "[]";
+  if (error.code === "ENOENT") return outputArgument < 0 ? "[]" : readFile(archive, "utf8");
   throw error;
 }));
 const project = process.env.VITE_SANITY_PROJECT_ID ?? process.env.SANITY_STUDIO_PROJECT_ID;
@@ -55,6 +60,7 @@ try {
 } catch (error) {
   if (!previous.length) throw error;
   console.warn(`Keeping the saved archive because the CMS is unavailable: ${error.message}`);
+  if (outputArgument >= 0) await writeFile(output, JSON.stringify(previous));
   process.exit(0);
 }
 const byHash = new Map();
@@ -77,7 +83,7 @@ async function worker() {
     let capturedAt = cached?.capturedAt;
     if (capturedAt === undefined) {
       capturedAt = normalizeCaptureTime(assetDate) ?? publishedDates[photo.hash];
-      if (!capturedAt) {
+      if (!capturedAt && !metadataOnly) {
         try {
           const date = await readCaptureTime(photo.src);
           if (date !== undefined) capturedAt = date;

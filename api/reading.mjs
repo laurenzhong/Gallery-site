@@ -2,13 +2,11 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-async function readingCoverStyle(markup) {
+function readingCoverStyle(markup, renderer) {
   const asset = / data-reading-cover="([a-f0-9]+-\d+x\d+\.(?:jpe?g|png|webp))"/i.exec(markup)?.[1];
   if (!asset) return "";
-  const frame = await readFile(resolve("dist/assets/prints-v1", asset, "160.webp")).catch(() => undefined);
-  if (!frame) return "";
-  return '<style>img[data-reading-cover="' + asset + '"]{background:center/cover no-repeat url(data:image/webp;base64,' +
-    frame.toString("base64") + ')}</style>';
+  const frame = renderer.readingCoverFrameUrl(asset);
+  return '<style>img[data-reading-cover="' + asset + '"]{background:center/cover no-repeat url("' + frame + '")}</style>';
 }
 
 let template;
@@ -33,7 +31,7 @@ export default async function handler(request, response) {
         const markup = slug ? renderer.storyMarkup(result, slug) : renderer.readingMarkup(result);
         if (markup) {
           const state = JSON.stringify(result).replace(/</g, "\\u003c");
-          const cover = await readingCoverStyle(markup);
+          const cover = readingCoverStyle(markup, renderer);
           const stateName = slug ? "__storyDocument" : "__readingDocument";
           const html = shell.replace('</head>', () => cover + '</head>').replace('<div id="root"></div>', () =>
             '<div id="root">' + markup + '</div><script>window.' + stateName + '=' + state + '</script>');

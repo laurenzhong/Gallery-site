@@ -1,10 +1,16 @@
 ﻿import { homePrintPath, printDirectory, printPath, type HomePrint } from "./publishedPrints.ts";
-import { originalPhotoUrl, photoDeliveryUrl } from "./photoDelivery.ts";
+import { galleryImageCdnEnabled, originalPhotoUrl, photoDeliveryUrl } from "./photoDelivery.ts";
+import { avifPrintPath } from "./galleryImagePaths.ts";
 
 declare const __PUBLISHED_PRINTS__: Record<string, number[]>;
 declare const __HOME_GALLERY_JPEGS__: Record<string, number[]>;
+declare const __PRINT_AVIFS__: Record<string, number[]>;
+declare const __ARCHIVE_AVIFS__: Record<string, number[]>;
 const published: Record<string, number[]> = typeof __PUBLISHED_PRINTS__ === "undefined" ? {} : __PUBLISHED_PRINTS__;
 const homeGalleryJpegs: Record<string, number[]> = typeof __HOME_GALLERY_JPEGS__ === "undefined" ? {} : __HOME_GALLERY_JPEGS__;
+const printAvifs = typeof __PRINT_AVIFS__ === "undefined" ? {} : __PRINT_AVIFS__;
+const archiveAvifs = typeof __ARCHIVE_AVIFS__ === "undefined" ? {} : __ARCHIVE_AVIFS__;
+export const archiveAvifWidths = [480, 640, 960, 1400];
 export const galleryAssetBase = "https://cdn.sanity.io/images/zj2ik922/production/";
 export const galleryMediaBase = "/gallery-media/";
 export const galleryDisplayQuery = "?w=2560&q=90&auto=format&fit=max";
@@ -24,14 +30,18 @@ export function sizedImageUrl(src: string, width: number, quality = 82) {
   return galleryImageUrl(sanityRenditionUrl(src, width, quality));
 }
 
+export function readingCoverFrameUrl(asset: string) {
+  return sizedImageUrl(galleryAssetBase + asset, 160, 78);
+}
+
 export function publishedAssetName(src: string) {
-  if (!src.startsWith(galleryAssetBase)) return;
+  if (!galleryImageCdnEnabled || !src.startsWith(galleryAssetBase)) return;
   const [asset, query] = src.slice(galleryAssetBase.length).split("?");
   if (published[asset] && (!query || "?" + query === galleryDisplayQuery)) return asset;
 }
 
 export function homeFormatSrcSet(src: string, formats?: Record<string, HomePrint[]> | null) {
-  if (!src.startsWith(galleryAssetBase)) return undefined;
+  if (!galleryImageCdnEnabled || !src.startsWith(galleryAssetBase)) return undefined;
   const asset = src.slice(galleryAssetBase.length).split("?")[0];
   const renditions = formats?.[asset];
   if (!asset || !renditions?.length) return undefined;
@@ -40,21 +50,24 @@ export function homeFormatSrcSet(src: string, formats?: Record<string, HomePrint
   ).join(", ");
 }
 
-// Large photos are rendered on demand and cached at the edge instead of being
-// generated for every published asset during the build.
 export function avifPhotoUrl(src: string, width: number) {
   const asset = publishedAssetName(src);
   if (!asset) return undefined;
-  return `/api/photo-avif?asset=${encodeURIComponent(asset)}&w=${width}&q=75`;
+  const candidate = Math.min(width, 1920);
+  if (printAvifs[asset]?.includes(candidate)) return photoDeliveryUrl("/" + avifPrintPath(asset, candidate));
 }
 
 export function avifPhotoSrcSet(src: string, widths: number[]) {
-  const asset = publishedAssetName(src);
-  if (!asset) return undefined;
-  const originalWidth = Number(/-(\d+)x\d+\./.exec(asset)?.[1]) || 0;
-  const candidates = widths.filter(width => !originalWidth || width <= originalWidth);
-  if (!candidates.length) return undefined;
-  return candidates.map(width => `${avifPhotoUrl(src, width)} ${width}w`).join(", ");
+  const candidates = [...new Set(widths.map(width => Math.min(width, 1920)))];
+  const sources = candidates.flatMap(width => {
+    const url = avifPhotoUrl(src, width);
+    return url ? [`${url} ${width}w`] : [];
+  });
+  return sources.length ? sources.join(", ") : undefined;
+}
+
+export function archiveAvifUrl(asset: string, width: number) {
+  if (archiveAvifs[asset]?.includes(width)) return photoDeliveryUrl("/" + printPath(asset, width, "avif"));
 }
 
 function publishedSize(src: string, width: number, quality: number) {
@@ -88,12 +101,12 @@ export function imageSrcSet(src: string, widths: number[], quality: number | ((w
   if (!src.includes("cdn.sanity.io")) return undefined;
   const candidates = new Map<number, string>();
   const avifAsset = publishedAssetName(src);
-  const avifLadder = [480, 640, 960, 1400];
   for (const width of widths) {
-    if (avifAsset && width >= avifLadder[0]) {
-      const avifWidth = avifLadder.find(candidate => candidate >= width);
-      if (avifWidth) {
-        candidates.set(avifWidth, photoDeliveryUrl("/" + printPath(avifAsset, avifWidth, "avif")));
+    if (avifAsset && width >= archiveAvifWidths[0]) {
+      const avifWidth = archiveAvifWidths.find(candidate => candidate >= width);
+      const avif = avifWidth && archiveAvifUrl(avifAsset, avifWidth);
+      if (avifWidth && avif) {
+        candidates.set(avifWidth, avif);
         continue;
       }
     }
@@ -129,7 +142,7 @@ export function loadedLightboxImages(src: string, loaded: string[], origin: stri
       const filename = asset.slice(galleryAssetBase.length);
       if (Number.isInteger(width) && width > 0 && asset.startsWith(galleryAssetBase) &&
           (!src.includes("?") || src === asset + galleryDisplayQuery) &&
-          /^\d+(?:\.[a-f0-9]{12})?\.avif$/.test(name) &&
+          /^\d+(?:\.[a-f0-9]{12}|\.q75)?\.avif$/.test(name) &&
           delivered === origin + "/" + printDirectory + "/" + filename + "/" + name) {
         candidates.push({ src: candidate, width, quality: 0 });
         continue;

@@ -1,10 +1,12 @@
 /// <reference lib="dom" />
 
 import mirroredFiles from "../data/bunnyMirror.json" with { type: "json" };
+import { galleryImageBase, galleryImageCdn, galleryImageFile } from "./galleryImagePaths.ts";
 
 declare const __GALLERY_IMAGE_CDN__: boolean;
+declare const __GALLERY_IMAGE_RELEASE__: boolean;
 
-export const photoCdnBase = "https://queenstown-gallery.b-cdn.net";
+export const photoCdnBase = galleryImageCdn;
 const mediaBase = photoCdnBase + "/gallery-media/";
 const liveAssets = photoCdnBase + "/";
 const files: Record<string, string[]> = mirroredFiles;
@@ -26,6 +28,9 @@ export function photoDeliveryUrl(path: string, enabled = galleryImageCdnEnabled)
   if (path.startsWith("/gallery-media/")) return mediaBase + path.slice("/gallery-media/".length);
   if (!path.startsWith("/assets/")) return path;
   const relative = path.slice("/assets/".length);
+  if (relative.startsWith("prints-v1/") && typeof __GALLERY_IMAGE_RELEASE__ !== "undefined" && __GALLERY_IMAGE_RELEASE__) {
+    return galleryImageFile(path.slice(1));
+  }
   if (editionFiles.has(relative)) return photoCdnBase + "/" + edition + path;
   const print = /^prints-v1\/([^/]+)\/([^/?]+)$/.exec(relative);
   const stored = print ? files[print[1]]?.includes(print[2]) : files[""].includes(relative);
@@ -33,6 +38,7 @@ export function photoDeliveryUrl(path: string, enabled = galleryImageCdnEnabled)
 }
 
 export function originalPhotoUrl(url: string) {
+  if (url.startsWith(galleryImageBase)) return "/" + url.slice(galleryImageBase.length);
   for (const [remote, local] of deliveryPrefixes) {
     if (url.startsWith(remote)) return local + url.slice(remote.length);
   }
@@ -40,7 +46,7 @@ export function originalPhotoUrl(url: string) {
 }
 
 // The early document script calls this before React or the preload scanner's images finish.
-export function retryCdnPhoto(event: Event, prefixes: [string, string][]) {
+export function retryCdnPhoto(event: Event, prefixes: [string, string][], externalImages: string) {
   const image = event.target;
   const restore = (value: string) => {
     for (const [remote, local] of prefixes) value = value.replaceAll(remote, local);
@@ -59,6 +65,15 @@ export function retryCdnPhoto(event: Event, prefixes: [string, string][]) {
   const sources = picture?.tagName === "PICTURE" ? Array.from(picture.querySelectorAll("source")) : [];
   const candidates = [image, ...sources];
   const selected = image.currentSrc;
+  if (selected?.startsWith(externalImages)) {
+    // A cover's img already carries the responsive Sanity fallback.
+    if (!image.src.startsWith(externalImages)) {
+      for (const source of sources) {
+        if (source.srcset.includes(externalImages)) source.removeAttribute("srcset");
+      }
+    }
+    return;
+  }
   if (selected ? restore(selected) === selected : !candidates.some(node =>
     ["src", "srcset"].some(key => {
       const value = node.getAttribute(key);

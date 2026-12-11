@@ -48,9 +48,9 @@ function LightboxPhoto({ photo, active, preview, frame, onReady, usePilotImages 
   const isCdnImage = photo.src.includes("cdn.sanity.io");
   const formats = typeof window !== "undefined" ? window.__photographyEntry?.formats : undefined;
   const staticAvifSrcSet = isCdnImage ? homeFormatSrcSet(photo.src, formats) : undefined;
-  const onDemandAvifSrcSet = isCdnImage
+  const libraryAvifSrcSet = isCdnImage
     ? avifPhotoSrcSet(photo.src, [1200, 1400, 1600, 1920, 2200, 2340]) : undefined;
-  const srcSet = staticAvifSrcSet ?? onDemandAvifSrcSet ?? (isCdnImage
+  const srcSet = staticAvifSrcSet ?? libraryAvifSrcSet ?? (isCdnImage
     ? imageSrcSet(photo.src, [480, 768, 960, 1200, 1400, 2200, 3000], width => width > 1200 ? 90 : 82)
     : undefined);
   const displayWidth = photo.width > 0 && photo.height > 0

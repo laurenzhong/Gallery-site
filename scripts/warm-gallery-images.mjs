@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { photoDeliveryUrl } from '../src/lib/photoDelivery.ts';
+import { galleryImageFile } from '../src/lib/galleryImagePaths.ts';
 import { galleryImageManifestPath } from './gallery-image-manifest.ts';
 
 const manifestFile = process.argv[2];
@@ -12,7 +13,8 @@ if (manifestFile) {
   if (response.status !== 200) throw new Error(`Live image manifest HTTP ${response.status}`);
   manifest = await response.json();
 }
-const files = Object.entries(manifest);
+const { files: publishedFiles, ...legacyManifest } = manifest;
+const files = Object.entries(publishedFiles ?? legacyManifest);
 const assets = new Set(files.map(([path]) => /^assets\/prints-v1\/([^/]+)\//.exec(path)?.[1]).filter(Boolean));
 
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -22,7 +24,8 @@ let matched = 0;
 let completed = 0;
 
 async function confirm(path, expected) {
-  const response = await fetch(photoDeliveryUrl("/" + path, true), { signal: AbortSignal.timeout(25000) });
+  const url = publishedFiles ? galleryImageFile(path) : photoDeliveryUrl("/" + path, true);
+  const response = await fetch(url, { signal: AbortSignal.timeout(25000) });
   if (response.status !== 200 || !response.headers.has('cdn-pullzone')) {
     await response.body?.cancel();
     throw new Error(`Bunny response HTTP ${response.status}`);

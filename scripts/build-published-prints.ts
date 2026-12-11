@@ -6,11 +6,10 @@ import { cmsHomeEntryModules, cmsPublicAssetUrlsQuery, sanityReadQueryUrl } from
 import { adaptPageContent } from "../src/lib/pageContentAdapter.ts";
 import { homeGalleryJpegWidths, homePrintPath, printDirectory, printPath, printWidths, type ArchiveGridWebps, type HomePrint, type PrintFormat } from "../src/lib/publishedPrints.ts";
 import type { CmsPageContent, HomePrintSection } from "../src/lib/cmsQueries.ts";
+import { avifPrintPath } from "../src/lib/galleryImagePaths.ts";
+import { cachedGalleryImage } from "./gallery-image-cache.ts";
 
 const cache = "node_modules/.cache/gallery";
-const clientIndex = "node_modules/.tmp/published-prints.json";
-const homeGalleryIndex = "node_modules/.tmp/home-gallery-jpegs.json";
-const archiveGridIndex = "node_modules/.tmp/archive-grid-webps.json";
 const archiveGridPilotAssets = new Set([
   "c9c9d112e60bc8e23fc684117fb6ba31b9cf509d-3984x2656.jpg",
   "5e92adcdfd6bccd5fab535e4967df16a03b31222-3984x2656.jpg",
@@ -20,14 +19,18 @@ const archiveGridWidths = [768, 1120];
 type Prepared = Record<string, number[]>;
 type PreparedPrints = { prints: Prepared; homeGalleryJpegs: Prepared; archiveGridWebps: ArchiveGridWebps };
 
-async function readSource<T>(url: URL | string, read: (response: Response) => Promise<T>, headers?: Record<string, string>, timeout = 30000): Promise<T> {
+export async function readGallerySource<T>(url: URL | string, read: (response: Response) => Promise<T>, headers?: Record<string, string>, timeout = 30000): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     try {
       const response = await fetch(url, { headers, signal: AbortSignal.timeout(timeout) });
-      if (!response.ok) throw Error("HTTP " + response.status);
+      if (!response.ok) {
+        await response.body?.cancel();
+        throw Error("HTTP " + response.status);
+      }
       return await read(response);
     } catch (error) {
       if (attempt >= 1) throw error;
+      await new Promise(resolve => setTimeout(resolve, 400));
     }
   }
 }
@@ -57,7 +60,7 @@ function homeGalleryWidths(page: CmsPageContent | null, base: string) {
 async function printInput(base: string, asset: string) {
   const url = new URL(base + asset);
   url.search = "w=2340&q=96&fm=webp&fit=max";
-  return readSource(url, async response => {
+  return readGallerySource(url, async response => {
     if (!response.headers.get("content-type")?.startsWith("image/")) throw Error("Unexpected photo format");
     return Buffer.from(await response.arrayBuffer());
   });
@@ -87,36 +90,20 @@ async function writeArchiveGridWebp(input: Buffer, asset: string, width: number)
   return { width, path };
 }
 
-export async function preparePrints(project: string, dataset: string, ssr: boolean): Promise<PreparedPrints> {
-  if (ssr) {
-    const [prints, homeGalleryJpegs, archiveGridWebps] = await Promise.all([
-      readFile(clientIndex, "utf8").then(JSON.parse),
-      readFile(homeGalleryIndex, "utf8").then(JSON.parse).catch(error => {
-        if (error.code === "ENOENT") return {};
-        throw error;
-      }),
-      readFile(archiveGridIndex, "utf8").then(JSON.parse),
-    ]);
-    return { prints, homeGalleryJpegs, archiveGridWebps };
-  }
+export async function preparePrints(project: string, dataset: string): Promise<PreparedPrints> {
   const base = `https://cdn.sanity.io/images/${project}/${dataset}/`;
   const ready: Prepared = {};
   const homeGalleryJpegs: Prepared = {};
   const archiveGridWebps: ArchiveGridWebps = {};
-  let assets: string[] = [];
   let galleryWidths = new Map<string, Set<number>>();
   const [catalogue, page] = await Promise.allSettled([
-    readSource(sanityReadQueryUrl(project, dataset, cmsPublicAssetUrlsQuery), res => res.json()),
-    readSource(sanityReadQueryUrl(project, dataset, cmsHomeEntryModules), res => res.json(), undefined, 8000),
+    readGallerySource(sanityReadQueryUrl(project, dataset, cmsPublicAssetUrlsQuery), res => res.json()),
+    readGallerySource(sanityReadQueryUrl(project, dataset, cmsHomeEntryModules), res => res.json(), undefined, 12000),
   ]);
-  try {
-    if (catalogue.status === "rejected") throw catalogue.reason;
-    const { result } = catalogue.value as { result: string[] };
-    assets = result.filter(src => src.startsWith(base)).map(src => src.slice(base.length))
-      .filter(key => /^[a-f0-9]+-\d+x\d+\.(jpe?g|png|webp)$/i.test(key));
-  } catch (error) {
-    console.warn("Published image catalogue unavailable; using the gallery image proxy.", String(error));
-  }
+  if (catalogue.status === "rejected") throw catalogue.reason;
+  const { result } = catalogue.value as { result: (string | null)[] };
+  const assets = result.filter(src => src?.startsWith(base)).map(src => src!.slice(base.length))
+    .filter(key => /^[a-f0-9]+-\d+x\d+\.(jpe?g|png|webp)$/i.test(key));
   try {
     if (page.status === "rejected") throw page.reason;
     galleryWidths = homeGalleryWidths((page.value as { result: CmsPageContent | null }).result, base);
@@ -170,12 +157,6 @@ export async function preparePrints(project: string, dataset: string, ssr: boole
     }
   }
   await Promise.all(Array.from({ length: 5 }, worker));
-  await mkdir("node_modules/.tmp", { recursive: true });
-  await Promise.all([
-    writeFile(clientIndex, JSON.stringify(ready)),
-    writeFile(homeGalleryIndex, JSON.stringify(homeGalleryJpegs)),
-    writeFile(archiveGridIndex, JSON.stringify(archiveGridWebps)),
-  ]);
   console.log(`Prepared static photographs: ${Object.keys(ready).length}/${assets.length}`);
   return { prints: ready, homeGalleryJpegs, archiveGridWebps };
 }
@@ -196,7 +177,7 @@ async function originalHomeAvif(src: string, asset: string, width: number) {
   if (cached) return cached;
   const url = new URL(src);
   url.search = `w=${width}&q=96&fm=jpg&fit=max`;
-  const source = await readSource(url, async response => {
+  const source = await readGallerySource(url, async response => {
     if (!response.headers.get("content-type")?.startsWith("image/jpeg")) {
       await response.body?.cancel();
       throw Error("JPEG unavailable");
@@ -230,8 +211,10 @@ export async function homePrintPreviews(sections: HomePrintSection[], base: stri
         const widths: number[] = JSON.parse(await readFile(join(cache, printDirectory, asset, "widths.json"), "utf8"));
         const inputWidth = widths.find(w => w >= 480) ?? widths.at(-1)!;
         const image = sharp(join(cache, printPath(asset, inputWidth)));
-        const frame = image.resize({ width: leadPreviews.has(src) ? 180 : 48, withoutEnlargement: true });
-        previews[asset] = (await frame.avif({ quality: 32, effort: 4 }).toBuffer()).toString("base64");
+        const frameWidth = leadPreviews.has(src) ? 180 : 48;
+        const frame = image.resize({ width: frameWidth, withoutEnlargement: true });
+        previews[asset] = (await cachedGalleryImage(`home-preview:${asset}:${inputWidth}:${frameWidth}`,
+          () => frame.avif({ quality: 32, effort: 4 }).toBuffer())).toString("base64");
         if (section.previewOnly) continue;
         const full = join(cache, printPath(asset, widths.at(-1)!));
         // 640 is skipped: browsers choose 480 or 960 from the same srcset and the
@@ -244,10 +227,9 @@ export async function homePrintPreviews(sections: HomePrintSection[], base: stri
             width, original: await originalHomeAvif(src, asset, width).catch(() => null),
           })));
           for (const { width, original } of variants) {
-            const bytes = original ?? await sharp(full).resize({ width }).avif({ quality: 70, effort: 3 }).toBuffer();
-            const rendition: HomePrint = original
-              ? { width, hash: createHash("sha256").update(bytes).digest("hex").slice(0, 12) }
-              : width;
+            const bytes = original ?? await cachedGalleryImage(`home-print-fallback:${asset}:${width}`,
+              () => sharp(full).resize({ width }).avif({ quality: 70, effort: 3 }).toBuffer());
+            const rendition: HomePrint = { width, hash: createHash("sha256").update(bytes).digest("hex").slice(0, 12) };
             emit(homePrintPath(asset, rendition), bytes);
             formats[asset].push(rendition);
           }
@@ -260,36 +242,38 @@ export async function homePrintPreviews(sections: HomePrintSection[], base: stri
 
 // Archive grids reuse the same photos at 640/960; generate those AVIFs once so
 // the grid does not call the on-demand encoder for every tile.
-export async function archivePrintAvif(assets: string[], base: string,
-  emit: (fileName: string, bytes: Buffer) => void, widths = [640, 960], quality = 70) {
-  let count = 0;
-  let cursor = 0;
+export async function buildPrintAvifs(prints: Prepared, base: string, destination: string) {
+  const archiveAvifs: Prepared = {};
+  const printAvifs: Prepared = {};
+  const pending = Object.entries(prints).values();
   async function worker() {
-    while (cursor < assets.length) {
-      const asset = assets[cursor++];
-      if (!/^[a-f0-9]+-\d+x\d+\.(jpe?g|png|webp)$/i.test(asset)) continue;
-      let available: number[];
-      try {
-        available = JSON.parse(await readFile(join(cache, printDirectory, asset, "widths.json"), "utf8"));
-      } catch {
-        continue;
-      }
+    for (const [asset, available] of pending) {
       const maximum = available.at(-1) ?? 0;
-      for (const width of widths.filter(candidate => candidate <= maximum)) {
-        const file = join(cache, printDirectory, asset, `archive-${width}-q${quality}.avif`);
-        let bytes: Buffer | null = await readFile(file).catch(() => null);
-        if (!bytes) {
-          const url = new URL(base + asset);
-          url.search = `w=${width}&q=96&fm=jpg&fit=max`;
-          const source = await readSource(url, response => response.arrayBuffer(), { Accept: "image/jpeg" }, 15000);
-          bytes = await sharp(Buffer.from(new Uint8Array(source))).avif({ quality, effort: 3 }).toBuffer();
-          await writeFile(file, bytes);
+      for (const { widths, quality, index } of [
+        { widths: [480, 640, 960, 1400], quality: 70, index: archiveAvifs },
+        { widths: [1200, 1400, 1600, 1920], quality: 75, index: printAvifs },
+      ]) {
+        for (const width of widths.filter(candidate => candidate <= maximum)) {
+          const relative = quality === 70 ? printPath(asset, width, "avif") : avifPrintPath(asset, width);
+          const archiveCache = join(cache, printDirectory, asset, `archive-${width}-q70.avif`);
+          const effort = quality === 70 ? 3 : width >= 1400 ? 2 : 4;
+          try {
+            const previous = quality === 70 ? await readFile(archiveCache).catch(() => undefined) : undefined;
+            const bytes = previous ?? await cachedGalleryImage(`print:${asset}:${width}:${quality}:${effort}`, async () => {
+              const url = new URL(base + asset);
+              url.search = `w=${width}&q=96&fm=jpg&fit=max`;
+              const source = await readGallerySource(url, response => response.arrayBuffer(), { Accept: "image/jpeg" }, 15000);
+              return sharp(Buffer.from(source)).avif({ quality, effort }).toBuffer();
+            });
+            await writeFile(join(destination, relative), bytes);
+            (index[asset] ??= []).push(width);
+          } catch (error) {
+            console.warn(`Using responsive Sanity delivery for ${relative}`, String(error));
+          }
         }
-        emit(printPath(asset, width, "avif"), bytes);
-        count++;
       }
     }
   }
-  await Promise.all(Array.from({ length: 6 }, worker));
-  return count;
+  await Promise.all(Array.from({ length: 4 }, worker));
+  return { archiveAvifs, printAvifs };
 }

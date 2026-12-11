@@ -1,8 +1,7 @@
 ﻿import { photos as localPhotos, type Photo } from "../data/photos";
-import { imageSrcSet, publishedAssetName, sizedImageUrl } from "./imageUrl";
+import { archiveAvifUrl, archiveAvifWidths, imageSrcSet, publishedAssetName, sizedImageUrl } from "./imageUrl";
 import { photoDeliveryUrl } from "./photoDelivery";
 import type { ArchiveGridWebps } from "./publishedPrints";
-import { printPath } from "./publishedPrints";
 
 declare const __ARCHIVE_GRID_WEBPS__: ArchiveGridWebps;
 const archiveGridWebps = typeof __ARCHIVE_GRID_WEBPS__ === "undefined" ? {} : __ARCHIVE_GRID_WEBPS__;
@@ -24,11 +23,10 @@ export function archiveImageSrcSet(src: string, justified = true) {
   const asset = publishedAssetName(src);
   const variants = justified && asset ? archiveGridWebps[asset] : undefined;
   if (!sources) return sources;
-  const originalWidth = Number(/-(\d+)x\d+\./.exec(asset ?? "")?.[1]) || 0;
-  const avif = asset
-    ? [480, 640, 960, 1400].filter(width => !originalWidth || width <= originalWidth)
-      .map(width => `${photoDeliveryUrl("/" + printPath(asset, width, "avif"))} ${width}w`)
-    : [];
+  const avif = asset ? archiveAvifWidths.flatMap(width => {
+    const url = archiveAvifUrl(asset, width);
+    return url ? [`${url} ${width}w`] : [];
+  }) : [];
   if (!avif.length && !variants?.length) return sources;
   return [avif.join(", "), sources, ...(variants?.map(({ width, path }) => `${photoDeliveryUrl("/" + path)} ${width}w`) ?? [])]
     .filter(Boolean).join(", ");
@@ -80,7 +78,7 @@ export function collectArchive(includeLocal: boolean, cmsPhotos: Photo[] | undef
   if (snapshot) {
     for (const photo of snapshot) {
       if (cmsPhotos && photo.id.startsWith("photo-live-")) continue;
-      originals.set(photo.hash, photo);
+    originals.set(photo.hash, { ...photo, capturedAt: __ARCHIVE_CAPTURE_DATES__[photo.hash] ?? photo.capturedAt });
     }
   }
   for (const photo of cmsPhotos ?? []) {

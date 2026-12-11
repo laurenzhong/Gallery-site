@@ -30,6 +30,46 @@ VITE_SANITY_PROJECT_ID=zj2ik922
 VITE_SANITY_DATASET=production
 ```
 
+### Published image pipeline
+
+The **Publish gallery images to Bunny** GitHub Actions workflow prepares homepage,
+Photobalcony, Archive, and lightbox variants from published Sanity assets. It
+verifies new uploads in the public `queenstown-gallery` Storage zone, verifies
+that the CDN can serve the release, then updates the active manifest. Code
+deployments read one release manifest. EXIF inspection is part of the image job,
+and the site build reads public archive metadata.
+
+1. Configure `BUNNY_GALLERY_STORAGE_KEY` in GitHub Actions secrets with the
+   password for the public `queenstown-gallery` Storage zone. The private
+   originals archive uses a different key. Set the repository variable
+   `GALLERY_IMAGE_PAGE_CONTENT_MODE=stable` only when the site's
+   `VITE_PAGE_CONTENT_MODE` is `stable`.
+2. Run the workflow once on `master`. For an initial run before merging, run
+   `npm run images:build` locally and pass its output directory to
+   `npm run images:publish -- <directory>` with the public Storage key in the
+   environment. The new CDN namespace is `/gallery-images/v1/`, which uses the
+   default Storage origin. Keep the legacy routes during the rollout.
+3. Use the printed release ID as `GALLERY_IMAGE_RELEASE` for a Vercel Preview.
+   Verify the homepage cover, Archive, Photobalcony, Journal and story covers,
+   and a lightbox at desktop and mobile widths. Confirm that the build has no
+   `dist/assets/prints-v1` and that responsive Sanity images work for new
+   content and on CDN failures.
+4. Set `GALLERY_IMAGE_RELEASE=latest` for production after Preview passes. For
+   the first production deployment, disable **Use existing Build Cache** so
+   Vercel drops the old encoded photo cache. The repository variable
+   `GALLERY_IMAGE_PIPELINE_ENABLED=1` enables scheduled
+   processing. Optionally set `GALLERY_IMAGE_DEPLOY_HOOK_URL` in GitHub Actions
+   to refresh the static homepage and bake in the new image manifest after a
+   successful release. If using this hook for the same content events, retire
+   the corresponding direct Sanity deploy hook to avoid a duplicate build.
+   The workflow's **Refresh the site** input retries a metadata refresh.
+
+On rollback, pin `GALLERY_IMAGE_RELEASE` to the previous verified ID and
+redeploy. With no release selected, the site uses Sanity's responsive delivery.
+New photos and missing renditions use Sanity until the new manifest reaches the
+site. Stable image paths are immutable, so a changed encoding recipe for an
+existing filename needs a new namespace version.
+
 ### Public photo delivery
 
 Deploy the Worker with `wrangler deploy --config cloudflare/wrangler.toml`

@@ -1,20 +1,17 @@
-﻿import { createHash } from "node:crypto"
-import sharp from "sharp"
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+﻿import { existsSync, readFileSync } from "node:fs"
 import { defineConfig, loadEnv, type Connect, type Plugin, type Rollup, type UserConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { build as bundleScript } from 'esbuild'
-import { buildBalconyImages } from './scripts/build-balcony-images.ts'
-import { archivePrintAvif, copyPrints, homePrintPreviews, preparePrints } from './scripts/build-published-prints.ts'
-import { writeGalleryImageManifest } from './scripts/gallery-image-manifest.ts'
-import { cmsHomePublicationQuery, cmsHomePrintSections, type HomePrintSection } from './src/lib/cmsQueries.ts'
+import type { GalleryImageRelease } from './scripts/gallery-image-release.ts'
+import { galleryImageBase, galleryImageReleaseFile } from './src/lib/galleryImagePaths.ts'
+import { cmsHomePublicationQuery, cmsHomePrintSections, cmsHomeEntryModules } from './src/lib/cmsQueries.ts'
 import archiveSnapshot from "./src/data/yearArchive.json" with { type: "json" }
 import { Agent } from 'node:https'
 import { balconyHeroImage, homeHeroImage, galleryAssetBase, galleryMediaBase, sanityRenditionUrl } from './src/lib/imageUrl.ts'
 import { bundledAboutPortrait } from './src/lib/aboutPortrait.ts'
 import { deliveryPrefixes, photoCdnBase, photoDeliveryUrl, retryCdnPhoto } from './src/lib/photoDelivery.ts'
-import { aboutContentCacheKey, cmsAboutQuery, cmsHomeEntryQuery, cmsHomeEntryModules, cmsJournalQuery, cmsCatalogQuery, cmsPublishedPagesQuery, cmsPhotosQuery, cmsSiteSettingsQuery, galleryReadQueryUrl, sanityReadQueryUrl } from './src/lib/cmsQueries.ts'
-import { adaptPageContent, homeSectionFrames } from './src/lib/pageContentAdapter.ts'
+import { retryPublishedPrint } from './src/lib/printFallback.ts'
+import { aboutContentCacheKey, cmsAboutQuery, cmsHomeEntryQuery, cmsJournalQuery, cmsCatalogQuery, cmsPublishedPagesQuery, cmsPhotosQuery, cmsSiteSettingsQuery, galleryReadQueryUrl, sanityReadQueryUrl } from './src/lib/cmsQueries.ts'
 
 // Match the public /privacy URL used by Vercel when running Vite locally.
 const privacyEntry: Connect.NextHandleFunction = (req, _res, next) => {
@@ -135,7 +132,7 @@ function routeAssetPreloadPlugin(mapCatalogUrl: string | undefined): Plugin {
   }
 }
 
-function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageContentMode: string | undefined, useImageCdn: boolean, useDesktopCoverCdn: boolean, archiveAssets: string[] = []): Plugin {
+function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageContentMode: string | undefined, useImageCdn: boolean, images?: GalleryImageRelease): Plugin {
   const publicMediaBase = photoDeliveryUrl(galleryMediaBase, useImageCdn)
   const aboutPortrait = bundledAboutPortrait(useImageCdn)
   return {
@@ -146,115 +143,7 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
       const queryUrl = sanityReadQueryUrl(projectId, dataset, pageContentMode === 'stable' ? entryQuery
         : `{...(${entryQuery}), "printSections": ${cmsHomePrintSections}, "homePage": ${cmsHomeEntryModules}}`.replace(/\s+/g, ' '))
       const assetBase = 'https://cdn.sanity.io/images/' + projectId + '/' + dataset + '/'
-      let coverFrame: { src: string; image: string } | undefined
-      const mirrorCover = async (hero: { src: string; width: number } | null | undefined, spec: Pick<typeof homeHeroImage, "widths" | "quality">, format: "webp" | "pjpg" = "webp", optionalWidth?: number) => {
-        if (!hero?.src?.startsWith(assetBase) || !(hero.width > 0)) return
-        const widths = [...new Set(spec.widths.map(width => Math.min(width, hero.width)))]
-        const type = format === 'pjpg' ? 'image/jpeg' : 'image/webp'
-        const download = async (width: number) => {
-          const url = new URL(sanityRenditionUrl(hero.src, width, spec.quality))
-          url.searchParams.delete('auto')
-          url.searchParams.set('fm', format)
-          const response = await fetch(url, { headers: { Accept: type }, signal: AbortSignal.timeout(45000) })
-          if (!response.ok || response.headers.get('content-type') !== type) throw new Error('Cover rendition ' + width + ': ' + response.status + ' ' + response.headers.get('content-type'))
-          const source = Buffer.from(await response.arrayBuffer())
-          const hash = createHash('sha256').update(source).digest('hex').slice(0, 12)
-          return { width, source, fileName: 'assets/cover-' + width + '-' + hash + (format === 'pjpg' ? '.jpg' : '.webp') }
-        }
-        const downloadWithRetry = (width: number) => download(width).catch(() => download(width))
-        const extra = optionalWidth && optionalWidth < hero.width && !widths.includes(optionalWidth)
-          ? downloadWithRetry(optionalWidth).catch(error => {
-            this.warn('Skipping optional homepage cover rendition ' + optionalWidth + 'w: ' + String(error))
-            return undefined
-          })
-          : undefined
-        const images = []
-        for (let start = 0; start < widths.length; start += 3) {
-          images.push(...await Promise.all(widths.slice(start, start + 3).map(downloadWithRetry)))
-        }
-        const added = await extra
-        if (added) {
-          images.push(added)
-          images.sort((a, b) => a.width - b.width)
-        }
-        for (const { source, fileName } of images) this.emitFile({ type: 'asset', fileName, source })
-        if (format === "webp") {
-          const frame = images.findLast(i => i.width >= Math.min(640, hero.width) && i.width <= 960 && i.source.length <= 64 * 1024)
-          if (frame) {
-            // The CDN supplies the full responsive cover. Embed only a smaller
-            // first frame so it can paint while that request is in flight.
-            const width = Math.min(384, Math.floor(frame.width / 2))
-            if (width > 0) {
-              const preview = await sharp(frame.source).resize({ width }).webp({ quality: 76 }).toBuffer()
-              if (preview.length < frame.source.length) coverFrame = { src: hero.src, image: preview.toString("base64") }
-            }
-          }
-        }
-        const urls = await Promise.all(images.map(async ({ fileName, source }) => {
-          const path = '/' + fileName
-          const url = photoDeliveryUrl(path, true)
-          if (useImageCdn) return url
-          if (format !== 'pjpg' || !useDesktopCoverCdn) return path
-          // A new CMS cover can be published before its matching CDN files are uploaded.
-          const signal = AbortSignal.timeout(15000)
-          for (let attempt = 0; attempt < 2 && !signal.aborted; attempt++) {
-            try {
-              const response = await fetch(url, { redirect: 'error', signal })
-              if (!response.ok || response.headers.get('content-type') !== type) {
-                await response.body?.cancel()
-                return path
-              }
-              return source.equals(Buffer.from(await response.arrayBuffer())) ? url : path
-            } catch {
-              // Retry a transient connection failure within the same time budget.
-            }
-          }
-          return path
-        }))
-        return { src: hero.src, type, srcset: images.map((image, index) => urls[index] + ' ' + image.width + 'w').join(', '),
-          fallback: urls.at(-1)! }
-      }
-      let mirror
-      let desktopMirror
-      let printPreviews: Record<string, string> = {}
-      let homeFormats: Awaited<ReturnType<typeof homePrintPreviews>>["formats"] = {}
-      try {
-        const response = await fetch(queryUrl, { signal: AbortSignal.timeout(8000) })
-        if (!response.ok) throw new Error('Could not read the published cover')
-        const { result } = await response.json() as { result: import("./src/lib/cmsQueries.ts").HomeEntry & { printSections?: HomePrintSection[], homePage?: import("./src/lib/cmsQueries.ts").CmsPageContent } }
-        const printSections = result?.printSections ?? []
-        if (result?.homePage) {
-          const sections = adaptPageContent(result.homePage, []).sections ?? []
-          printSections.push({ square: false, assets: homeSectionFrames(sections), previewOnly: true })
-        }
-        const home = await homePrintPreviews(printSections, assetBase,
-          (fileName, source) => { this.emitFile({ type: 'asset', fileName, source }) })
-        printPreviews = home.previews
-        homeFormats = home.formats
-        await archivePrintAvif(archiveAssets, assetBase,
-          (fileName, source) => { this.emitFile({ type: 'asset', fileName, source }) }, [480, 640, 960, 1400])
-        mirror = await mirrorCover(result?.hero, homeHeroImage)
-        desktopMirror = await mirrorCover(result?.hero, { widths: homeHeroImage.widths.filter(w => w >= 960), quality: 79 }, 'pjpg', 1600)
-      } catch (error) {
-        this.warn('Using the responsive Sanity CDN cover directly for this build: ' + String(error))
-      }
-      let balconyImages: import("./src/lib/imageUrl.ts").BalconyImages = { photos: [] }
-      if (pageContentMode !== 'stable') {
-        try {
-          const url = sanityReadQueryUrl(projectId, dataset, cmsPublishedPagesQuery)
-          const response = await fetch(url, { signal: AbortSignal.timeout(8000) })
-          if (!response.ok) throw new Error('Could not read the published Balcony page')
-          const { result } = await response.json() as { result: { pages: import("./src/lib/cmsQueries.ts").CmsPageContent[] } }
-          const page = result.pages.find(p => p.pageKey === 'photobalcony')
-          if (page) balconyImages = await buildBalconyImages(page, assetBase, useImageCdn,
-            (fileName, source) => { this.emitFile({ type: 'asset', fileName, source }) },
-            message => this.warn(message))
-        } catch (error) {
-          this.warn('Using the responsive Sanity CDN for the Balcony cover: ' + String(error))
-        }
-      }
-      mkdirSync("node_modules/.tmp", { recursive: true })
-      writeFileSync("node_modules/.tmp/balcony-images.json", JSON.stringify(balconyImages))
+      const { mirror, desktopMirror, coverFrame, printPreviews, homeFormats } = images?.entry ?? {}
       const fontFace = (name: string, style: string) => {
         const bytes = readFileSync(new URL('./src/assets/photography-fonts/' + name + '.woff2', import.meta.url))
         return "@font-face{font-family:" + name + ";font-style:" + style + ";font-weight:600;font-display:block;src:url(data:font/woff2;base64," + bytes.toString('base64') + ") format('woff2')}"
@@ -412,22 +301,29 @@ export default defineConfig(async ({ mode, command, isSsrBuild }): Promise<UserC
   const isPublishedGalleryBuild = command === 'build' && env.VITE_SANITY_PROJECT_ID === 'zj2ik922' &&
     (env.VITE_SANITY_DATASET ?? 'production') === 'production'
   const useImageCdn = isPublishedGalleryBuild && env.VITE_BUNNY_GALLERY_CDN !== '0'
-  const useDesktopCoverCdn = useImageCdn && env.VITE_GALLERY_COVER_CDN === '1'
   const sanityProjectId = env.VITE_SANITY_PROJECT_ID || 'zj2ik922'
   const cmsProxy = env.SANITY_DEV_HTTPS_PROXY
-  const prints = isPublishedGalleryBuild
-    ? await preparePrints(env.VITE_SANITY_PROJECT_ID, 'production', Boolean(isSsrBuild))
-    : { prints: {}, homeGalleryJpegs: {}, archiveGridWebps: {} }
+  const images: GalleryImageRelease | null = useImageCdn && existsSync(galleryImageReleaseFile)
+    ? JSON.parse(readFileSync(galleryImageReleaseFile, 'utf8'))
+    : null
+  if (images && (images.project !== env.VITE_SANITY_PROJECT_ID || images.dataset !== (env.VITE_SANITY_DATASET ?? 'production') ||
+      images.pageContentMode !== (env.VITE_PAGE_CONTENT_MODE === 'stable' ? 'stable' : 'published'))) {
+    throw new Error('Gallery image release does not match the Sanity project, dataset, or page content mode')
+  }
 
   return {
     define: {
-      __PUBLISHED_PRINTS__: JSON.stringify(prints.prints),
-      __HOME_GALLERY_JPEGS__: JSON.stringify(prints.homeGalleryJpegs),
-      __ARCHIVE_GRID_WEBPS__: JSON.stringify(prints.archiveGridWebps),
+      __PUBLISHED_PRINTS__: JSON.stringify(images?.prints ?? {}),
+      __HOME_GALLERY_JPEGS__: JSON.stringify(images?.homeGalleryJpegs ?? {}),
+      __ARCHIVE_GRID_WEBPS__: JSON.stringify(images?.archiveGridWebps ?? {}),
+      __ARCHIVE_AVIFS__: JSON.stringify(images?.archiveAvifs ?? {}),
+      __PRINT_AVIFS__: JSON.stringify(images?.printAvifs ?? {}),
+      __GALLERY_IMAGE_RELEASE__: JSON.stringify(Boolean(images)),
       __GALLERY_IMAGE_CDN__: JSON.stringify(useImageCdn),
-      __ARCHIVE_CAPTURE_DATES__: JSON.stringify(Object.fromEntries(archiveSnapshot
-        .filter(photo => photo.capturedAt)
-        .map(photo => [photo.hash, photo.capturedAt]))),
+      __ARCHIVE_CAPTURE_DATES__: JSON.stringify({
+        ...Object.fromEntries(archiveSnapshot.filter(photo => photo.capturedAt).map(photo => [photo.hash, photo.capturedAt])),
+        ...images?.archiveCaptureDates,
+      }),
       __LAST_UPDATE__: JSON.stringify(new Date().toISOString()),
     },
     build: {
@@ -443,9 +339,8 @@ export default defineConfig(async ({ mode, command, isSsrBuild }): Promise<UserC
           (_match, preload: string, rest: string, end: string) => rest + preload + end)
         this.emitFile({ type: 'asset', fileName: 'photography.html', source: photoShell })
         this.emitFile({ type: 'asset', fileName: 'entry.html', source: archiveShell() });
-        const images = "node_modules/.tmp/balcony-images.json";
-        if (env.VITE_SANITY_PROJECT_ID && existsSync(images)) {
-          this.emitFile({ type: 'asset', fileName: 'balcony-images.json', source: readFileSync(images) });
+        if (images) {
+          this.emitFile({ type: 'asset', fileName: 'balcony-images.json', source: JSON.stringify(images.entry.balconyImages) });
         }
         const result = await bundleScript({ entryPoints: ["src/archiveFirstRows.ts"], bundle: true, minify: true, format: "iife", write: false });
         this.emitFile({ type: "asset", fileName: "rows.js", source: result.outputFiles[0].text });
@@ -457,15 +352,16 @@ export default defineConfig(async ({ mode, command, isSsrBuild }): Promise<UserC
       {
         name: 'photo-cdn-fallback',
         transformIndexHtml(_html, context) {
-          if (!(useImageCdn || useDesktopCoverCdn) || context.path !== '/index.html') return
+          if (!useImageCdn || context.path !== '/index.html') return
           return [{ tag: 'script', injectTo: 'head-prepend', attrs: { id: 'photo-cdn-fallback' },
-            children: `document.addEventListener('error', event => (${retryCdnPhoto.toString()})(event, ${JSON.stringify(deliveryPrefixes)}), true);` }]
+            children: `document.addEventListener('error', event => {
+              (${retryPublishedPrint.toString()})(event, ${JSON.stringify(galleryImageBase)});
+              if (!event.cancelBubble) (${retryCdnPhoto.toString()})(event, ${JSON.stringify(deliveryPrefixes)}, ${JSON.stringify(galleryImageBase)});
+            }, true);` }]
         },
       },
-      { name: 'published-photo-files', apply: 'build', async writeBundle(options) {
-        const dist = options.dir ?? 'dist'
-        await copyPrints(prints, dist)
-        if (useImageCdn) await writeGalleryImageManifest(dist, prints.prints)
+      { name: 'published-photo-metadata', apply: 'build', generateBundle() {
+        if (images) this.emitFile({ type: 'asset', fileName: 'assets/gallery-image-manifest.json', source: JSON.stringify({ files: images.files }) })
       } },
       {
         name: 'privacy-entry',
@@ -476,7 +372,7 @@ export default defineConfig(async ({ mode, command, isSsrBuild }): Promise<UserC
       fontPreloadPlugin(),
       routeAssetPreloadPlugin(env.VITE_SANITY_PROJECT_ID && galleryReadQueryUrl(env.VITE_SANITY_PROJECT_ID,
         env.VITE_SANITY_DATASET ?? 'production', cmsCatalogQuery('map', env.VITE_PAGE_CONTENT_MODE !== 'stable'))),
-      cmsPreloadPlugin(env.VITE_SANITY_PROJECT_ID, env.VITE_SANITY_DATASET ?? 'production', env.VITE_PAGE_CONTENT_MODE, useImageCdn, useDesktopCoverCdn, Object.keys(prints.prints)),
+      cmsPreloadPlugin(env.VITE_SANITY_PROJECT_ID, env.VITE_SANITY_DATASET ?? 'production', env.VITE_PAGE_CONTENT_MODE, useImageCdn, images ?? undefined),
     ],
     server: {
       proxy: {
