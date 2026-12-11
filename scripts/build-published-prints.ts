@@ -212,8 +212,15 @@ async function originalHomeAvif(src: string, asset: string, width: number) {
 }
 
 export async function homePrintPreviews(sections: HomePrintSection[], base: string,
-  emit: (fileName: string, bytes: Buffer) => void) {  const previews: Record<string, string> = {};
+  emit: (fileName: string, bytes: Buffer) => void) {
+  const previews: Record<string, string> = {};
   const formats: Record<string, HomePrint[]> = {};
+  // The cover has its own preview. Keep detailed placeholders for the first
+  // group and each section's lead image, and use smaller ones deeper in a group.
+  const leadPreviews = new Set(sections.flatMap((section, index) => {
+    const assets = (section.assets ?? []).filter(Boolean);
+    return section.previewOnly ? assets : assets.slice(0, index === 0 ? 3 : 1);
+  }));
   for (const section of sections) {
     for (const src of section.assets ?? []) {
       if (!src?.startsWith(base)) continue;
@@ -223,7 +230,7 @@ export async function homePrintPreviews(sections: HomePrintSection[], base: stri
         const widths: number[] = JSON.parse(await readFile(join(cache, printDirectory, asset, "widths.json"), "utf8"));
         const inputWidth = widths.find(w => w >= 480) ?? widths.at(-1)!;
         const image = sharp(join(cache, printPath(asset, inputWidth)));
-        const frame = image.resize({ width: 180, withoutEnlargement: true });
+        const frame = image.resize({ width: leadPreviews.has(src) ? 180 : 48, withoutEnlargement: true });
         previews[asset] = (await frame.avif({ quality: 32, effort: 4 }).toBuffer()).toString("base64");
         if (section.previewOnly) continue;
         const full = join(cache, printPath(asset, widths.at(-1)!));
