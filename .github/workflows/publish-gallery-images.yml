@@ -36,6 +36,7 @@ jobs:
       - name: Test release verification and recovery
         run: node --test scripts/publish-gallery-images.test.ts
       - uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        id: image_cache
         with:
           path: node_modules/.cache/gallery
           key: gallery-images-${{ runner.os }}-${{ hashFiles('package-lock.json', 'scripts/build-entry-images.ts', 'scripts/build-balcony-images.ts', 'scripts/build-published-prints.ts', 'scripts/gallery-image-cache.ts') }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -50,7 +51,7 @@ jobs:
         env:
           BUNNY_GALLERY_STORAGE_KEY: ${{ secrets.BUNNY_GALLERY_STORAGE_KEY }}
       - uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
-        if: steps.publish.outputs.changed == 'true'
+        if: steps.image_cache.outputs.cache-matched-key == '' || steps.publish.outputs.changed == 'true'
         with:
           path: node_modules/.cache/gallery
           key: gallery-images-${{ runner.os }}-${{ hashFiles('package-lock.json', 'scripts/build-entry-images.ts', 'scripts/build-balcony-images.ts', 'scripts/build-published-prints.ts', 'scripts/gallery-image-cache.ts') }}-${{ github.run_id }}-${{ github.run_attempt }}
