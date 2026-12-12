@@ -133,6 +133,9 @@ try {
   existing = await listExistingWebhooks(apiToken);
 }
 const matches = existing.filter((hook) => hook.name === webhookName);
+if (existing.some(hook => hook.url === "https://queenstown-image-dispatch.3552219514.workers.dev/sanity")) {
+  throw new Error("The image dispatcher manages production refreshes. Edit the existing Sanity webhook instead.");
+}
 
 const body = {
   name: webhookName,
@@ -188,6 +191,5 @@ console.log(`Webhook ${mode}d successfully.`);
 if (result?.id) console.log(`  id: ${result.id}`);
 console.log(`  name: ${result?.name ?? body.name}`);
 console.log(`  dataset: ${result?.dataset ?? body.dataset}`);
-if (result?.url) console.log(`  url: ${result.url}`);
 console.log(`  filter: ${result?.rule?.filter ?? body.rule.filter}`);
 console.log("Verify deliveries at: https://www.sanity.io/manage/project/" + projectId + "/api/hooks");

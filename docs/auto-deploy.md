@@ -10,7 +10,33 @@ because it refreshes:
 - `public/robots.txt`
 - the static fallback data baked into the JS bundle
 
-## Flow
+## Image dispatcher
+
+Deploy the standalone Worker with `wrangler deploy -c cloudflare/image-dispatch.toml`.
+Keep `GALLERY_ACTIONS_TOKEN` (only Gallery-site, Actions read/write) and
+`SANITY_WEBHOOK_SECRET` in Worker secrets. Rotate the GitHub token before expiry.
+The Worker needs no Bunny, Sanity API, or Vercel credentials.
+
+After testing dispatch, edit the existing Sanity production rebuild webhook
+in place. Keep its dataset, create/update/delete events and document filter,
+with drafts and versions disabled. Set the URL to
+`https://queenstown-image-dispatch.3552219514.workers.dev/sanity`, use POST,
+set the projection to `{_id, _type}`, and use the same signing secret as the
+Worker. Leave the AI webhook alone. Do not add a second deploy webhook.
+
+Signed posts dispatch the image workflow on `master` with a site refresh for
+text-only edits too. Sanity should receive 202. A 503 means dispatch was not
+confirmed. The Worker checks every hour at :12 and :42 and skips a tick if a
+publish is pending. These checks refresh Vercel only on a changed release.
+Both paths appear as `workflow_dispatch` events titled `Gallery images / sanity`
+or `Gallery images / cloudflare`. Check successful completion times for
+freshness. An unchanged release legitimately leaves `current.json` untouched.
+
+## Direct deploy fallback
+
+To roll back, edit the same webhook to point directly at the current Vercel
+deploy hook, remove its signing secret and restore the original projection.
+The following setup instructions apply only to that direct route.
 
 ```text
 Publish in Sanity Studio
