@@ -26,8 +26,9 @@ Worker. Leave the AI webhook alone. Do not add a second deploy webhook.
 
 Signed posts dispatch the image workflow on `master` with a site refresh for
 text-only edits too. Sanity should receive 202. A 503 means dispatch was not
-confirmed. The Worker checks every hour at :12 and :42 and skips a tick if a
-publish is pending. These checks refresh Vercel only on a changed release.
+confirmed. The Worker checks once a day at 03:00 Beijing time (19:00 UTC)
+and skips the check if a publish is queued or running. The daily check
+refreshes Vercel only when the release changes.
 Both paths appear as `workflow_dispatch` events titled `Gallery images / sanity`
 or `Gallery images / cloudflare`. Check successful completion times for
 freshness. An unchanged release legitimately leaves `current.json` untouched.
@@ -41,10 +42,7 @@ freshness. An unchanged release legitimately leaves `current.json` untouched.
    uses the GitHub dispatch API. Filtering for GitHub's native `schedule` event
    will not show these runs. If runs stop, check the Worker's scheduled events,
    token expiration, and the repository variable `GALLERY_IMAGE_PIPELINE_ENABLED`.
-3. The local Codex alert checks GitHub's latest successful completion every
-   half hour and warns after two hours. It depends on the host being online.
-   The Worker and GitHub job run independently of that host.
-4. Keep `GALLERY_IMAGE_DEPLOY_HOOK_URL` in GitHub Actions in sync with the
+3. Keep `GALLERY_IMAGE_DEPLOY_HOOK_URL` in GitHub Actions in sync with the
    `Gallery image refresh` Vercel hook on `master`. A failed refresh can be
    retried using the manual workflow's **Refresh the site** input.
 

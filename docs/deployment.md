@@ -61,7 +61,8 @@ and the site build reads public archive metadata.
    Set `GALLERY_IMAGE_DEPLOY_HOOK_URL` in GitHub Actions to the production
    Vercel deploy hook for `master`. Configure [Cloudflare and Sanity](auto-deploy.md#image-dispatcher)
    to dispatch this workflow. Sanity publications refresh the site even if
-   only text changed. Half-hourly checks refresh it only for a changed manifest.
+   only text changed. The daily 03:00 Beijing time check refreshes the site
+   only when the manifest changes.
    The workflow's **Refresh the site** input retries a metadata refresh.
 
 On rollback, pin `GALLERY_IMAGE_RELEASE` to the previous verified ID and

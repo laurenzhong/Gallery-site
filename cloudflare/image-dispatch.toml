@@ -5,7 +5,8 @@ workers_dev = true
 preview_urls = false
 
 [triggers]
-crons = ["12,42 * * * *"]
+# Cloudflare uses UTC. 19:00 UTC is 03:00 the next day in Asia/Shanghai.
+crons = ["0 19 * * *"]
 
 [observability]
 enabled = true
