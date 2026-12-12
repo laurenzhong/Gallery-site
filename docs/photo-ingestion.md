@@ -172,11 +172,10 @@ npm run cms:classify-photos -- --limit 20
 npm run deploy:trigger     # 触发 Vercel rebuild
 ```
 
-或配置 Sanity Webhook 让 Studio publish 时自动重建：
-
-```bash
-npm run deploy:webhook
-```
+日常在 Studio 发布时，Sanity 会通过 [Cloudflare Worker](auto-deploy.md#image-dispatcher)
+触发图片流水线并刷新网站。上面的手动命令只刷新网站，不会生成图片。
+需要补跑图片任务时，在 GitHub Actions 中运行 `Publish gallery images to Bunny`。
+如需同时刷新网站，勾选 `Refresh the site`。不要重复添加直连 Vercel 的 webhook。
 
 AI 处理 webhook 需要单独配置一次：
 

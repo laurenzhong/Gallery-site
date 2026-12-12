@@ -18,7 +18,7 @@ function mockGithub(t, { status = 204, runs = [] } = {}) {
   const posts = [];
   t.mock.method(globalThis, "fetch", async (endpoint, options) => {
     assert.equal(options.headers.Authorization, "Bearer test-token");
-    assert.equal(options.redirect, "error");
+    assert.equal(options.redirect, "manual");
     const workflow = "https://api.github.com/repos/laurenzhong/Gallery-site/actions/workflows/publish-gallery-images.yml";
     if (!options.method) {
       assert.equal(endpoint, workflow + "/runs?branch=master&per_page=10");
@@ -64,4 +64,10 @@ test("GitHub errors cause a retryable webhook response and a failed scheduled ev
   mockGithub(t, { status: 403 });
   assert.equal((await worker.fetch(webhook(), env)).status, 503);
   await assert.rejects(worker.scheduled({}, env), /HTTP 403/);
+});
+
+test("GitHub redirects fail closed without resending authorization", async t => {
+  mockGithub(t, { status: 302 });
+  assert.equal((await worker.fetch(webhook(), env)).status, 503);
+  assert.equal(fetch.mock.callCount(), 1);
 });

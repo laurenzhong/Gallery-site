@@ -57,11 +57,11 @@ and the site build reads public archive metadata.
 4. Set `GALLERY_IMAGE_RELEASE=latest` for production after Preview passes. For
    the first production deployment, disable **Use existing Build Cache** so
    Vercel drops the old encoded photo cache. The repository variable
-   `GALLERY_IMAGE_PIPELINE_ENABLED=1` enables scheduled
-   processing. Optionally set `GALLERY_IMAGE_DEPLOY_HOOK_URL` in GitHub Actions
-   to refresh the static homepage and bake in the new image manifest after a
-   successful release. If using this hook for the same content events, retire
-   the corresponding direct Sanity deploy hook to avoid a duplicate build.
+   `GALLERY_IMAGE_PIPELINE_ENABLED=1` enables automated processing.
+   Set `GALLERY_IMAGE_DEPLOY_HOOK_URL` in GitHub Actions to the production
+   Vercel deploy hook for `master`. Configure [Cloudflare and Sanity](auto-deploy.md#image-dispatcher)
+   to dispatch this workflow. Sanity publications refresh the site even if
+   only text changed. Half-hourly checks refresh it only for a changed manifest.
    The workflow's **Refresh the site** input retries a metadata refresh.
 
 On rollback, pin `GALLERY_IMAGE_RELEASE` to the previous verified ID and

@@ -32,6 +32,22 @@ Both paths appear as `workflow_dispatch` events titled `Gallery images / sanity`
 or `Gallery images / cloudflare`. Check successful completion times for
 freshness. An unchanged release legitimately leaves `current.json` untouched.
 
+### Production checks
+
+1. Open the delivery log for **Gallery images and production refresh** in
+   Sanity after a publication. Check for HTTP 202, then follow the matching
+   `Gallery images / sanity` run on GitHub to its Vercel refresh step.
+2. Check for `Gallery images / cloudflare` in the workflow history. Cloudflare
+   uses the GitHub dispatch API. Filtering for GitHub's native `schedule` event
+   will not show these runs. If runs stop, check the Worker's scheduled events,
+   token expiration, and the repository variable `GALLERY_IMAGE_PIPELINE_ENABLED`.
+3. The local Codex alert checks GitHub's latest successful completion every
+   half hour and warns after two hours. It depends on the host being online.
+   The Worker and GitHub job run independently of that host.
+4. Keep `GALLERY_IMAGE_DEPLOY_HOOK_URL` in GitHub Actions in sync with the
+   `Gallery image refresh` Vercel hook on `master`. A failed refresh can be
+   retried using the manual workflow's **Refresh the site** input.
+
 ## Direct deploy fallback
 
 To roll back, edit the same webhook to point directly at the current Vercel
@@ -57,7 +73,7 @@ workspace changes.
 2. Select the `gallery-site` project.
 3. Go to `Settings -> Git -> Deploy Hooks`.
 4. Create a hook:
-   - Name: `Sanity CMS`
+   - Name: `Gallery image refresh`
    - Branch: `master`
 5. Copy the generated URL.
 

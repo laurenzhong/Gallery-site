@@ -24,7 +24,8 @@ async function github(token, path, options = {}) {
       "User-Agent": "queenstown-image-dispatch",
       "X-GitHub-Api-Version": "2022-11-28",
     },
-    redirect: "error",
+    // Workers supports manual redirects. Reject 3xx below without forwarding credentials.
+    redirect: "manual",
     signal: AbortSignal.timeout(8000),
   });
   if (!result.ok) throw new Error("GitHub Actions HTTP " + result.status);

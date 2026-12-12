@@ -1,5 +1,5 @@
 name: Publish gallery images to Bunny
-run-name: Gallery images / ${{ inputs.source || github.event_name }}
+run-name: Gallery images / ${{ inputs.source || 'manual' }}
 
 on:
   workflow_dispatch:
@@ -13,8 +13,6 @@ on:
         description: Refresh the site even if the image release did not change
         type: boolean
         default: false
-  schedule:
-    - cron: '*/30 * * * *'
 
 permissions:
   contents: read
