@@ -19,7 +19,7 @@ export function filenameSlug(filename: string) {
 type PhotoRoute = Pick<Photo, "filename" | "slug"> & Partial<Pick<Photo, "id">>;
 
 function importedPhotoSlug(photo: PhotoRoute) {
-  if (!photo.id || !/^photo-import-image-[a-f0-9]{40}-\d+x\d+-[a-z0-9]+(?:-\d+)?$/.test(photo.id)) return;
+  if (!photo.id || !/^photo-import-(?:image-[a-f0-9]{40}-\d+x\d+-[a-z0-9]+|file-[a-f0-9]{40}-[a-z0-9]+(?:-album-[a-f0-9]{16})?)(?:-\d+)?$/.test(photo.id)) return;
   // Compact snapshots may only contain the document ID and filename. Keep
   // that link unique and accept it when the full record becomes available.
   return photo.slug && /^[\p{L}\p{N}_-]+$/u.test(photo.slug) ? photo.slug : photo.id;

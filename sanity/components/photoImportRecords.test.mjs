@@ -7,13 +7,14 @@ import { writeReadyRecords } from "./photoImportRecords.ts";
 import { matchesPhotoSlug, photoPath } from "../../src/lib/routes.ts";
 import { cmsPhotosQuery } from "../../src/lib/cmsQueries.ts";
 
-function record(itemId, asset, { index = 0, name = "shared", album } = {}) {
+function record(itemId, asset, { index = 0, name = "shared", album, video } = {}) {
   return {
     index,
     alternateSlug: name + "-" + itemId,
     photo: {
       _type: "photo", _id: itemId, sourceFilename: name + ".jpg",
       image: { asset: { _type: "reference", _ref: asset } },
+      ...(video && { liveVideo: { _type: "file", asset: { _type: "reference", _ref: video } } }),
       slug: { _type: "slug", current: name },
       ...(album && { album: { _type: "reference", _ref: album } }),
     },
@@ -139,4 +140,110 @@ test("resume recognizes photos saved with a queue item ID by older Studio versio
   assert.equal(resumed.status, "saved");
   assert.equal(resumed.id, "old-queue-id");
   assert.equal(client.documents.size, 1);
+});
+
+const videoA = `file-${"a".repeat(40)}-mp4`;
+const videoB = `file-${"b".repeat(40)}-mov`;
+
+test("same-name Live Photos keep their individual MP4s and routes in the public catalog", async () => {
+  const client = memoryClient([{
+    _type: "sanity.imageAsset", _id: "image-cover", url: "https://cdn.example/cover.jpg",
+  }]);
+  for (const [index, video] of [videoA, videoB].entries()) {
+    client.documents.set(video, { _type: "sanity.fileAsset", _id: video, url: `https://cdn.example/${index}.mp4` });
+    const row = record("queue-" + index, "image-cover", { video, album: index ? "album" : undefined });
+    row.photo.title = "IMG_0123";
+    row.photo.sourceFilename = "IMG_0123.MOV";
+    await writeReadyRecords(client, [row], !!index);
+  }
+  const photos = await client.fetch(cmsPhotosQuery, {});
+  assert.equal(photos.length, 2);
+  assert.deepEqual(photos.map(photo => photo.liveVideoUrl).sort(), ["https://cdn.example/0.mp4", "https://cdn.example/1.mp4"]);
+  for (const photo of photos) {
+    assert.equal(photo.src, "https://cdn.example/cover.jpg");
+    assert.equal(photoPath(photo), "/photos/" + photo.slug);
+    for (const route of [photo.slug, photo.id]) {
+      assert.deepEqual(photos.filter(row => matchesPhotoSlug(row, route)), [photo]);
+    }
+  }
+});
+
+for (const folder of [false, true]) {
+  const album = folder ? "target" : undefined;
+  const mode = folder ? "folder" : "loose";
+
+  test(`${mode} imports keep separate videos and a still sharing a cover, skipping repeated videos`, async () => {
+    const client = memoryClient();
+    const [live, duplicate, other, still] = await writeReadyRecords(client, [
+      record("a", "image-cover", { album, video: videoA }),
+      record("b", "image-other", { album, video: videoA, index: 1 }),
+      record("c", "image-cover", { album, video: videoB, index: 2 }),
+      record("d", "image-cover", { album, index: 3 }),
+    ], folder);
+    assert.deepEqual([live.status, duplicate.status, other.status, still.status], ["saved", "skipped", "saved", "saved"]);
+    assert.equal(duplicate.id, live.id);
+    assert.equal(live.asset, videoA);
+    assert.equal(client.documents.size, 3);
+    assert.equal(new Set([...client.documents.values()].map(p => p.slug.current)).size, 3);
+    for (const row of [live, other]) {
+      const doc = client.documents.get(row.id);
+      assert.equal(doc.liveVideo.asset._ref, row.asset);
+      assert.equal(doc.studioImport.assetId, row.asset);
+      assert.ok(doc.slug.current.includes(row.asset));
+      assert.ok(doc._id.startsWith("photo-import-" + row.asset));
+    }
+    const [repeated] = await writeReadyRecords(client, [record("e", "image-new", { album, video: videoA })], folder);
+    assert.deepEqual([repeated.status, repeated.id], ["skipped", live.id]);
+  });
+
+  test(`${mode} imports recognize existing live photos without Studio metadata and keep their covers importable`, async () => {
+    const client = memoryClient([record("native", "image-cover", { album, video: videoA }).photo]);
+    const [still, repeated, live] = await writeReadyRecords(client, [
+      record("still", "image-cover", { album }),
+      record("repeated", "image-different", { album, video: videoA }),
+      record("live", "image-cover", { album, video: videoB }),
+    ], folder);
+    assert.deepEqual([still.status, repeated.status, live.status], ["saved", "skipped", "saved"]);
+    assert.equal(repeated.id, "native");
+  });
+
+  test(`${mode} live imports recover a lost acknowledgement even if the preview is regenerated`, async () => {
+    const client = memoryClient();
+    client.loseAcknowledgement = true;
+    const [saved] = await writeReadyRecords(client, [record("queue-id", "image-old", { album, video: videoA })], folder);
+    const [resumed] = await writeReadyRecords(client, [record("queue-id", "image-new", { album, video: videoA })], folder);
+    assert.equal(saved.status, "saved");
+    assert.deepEqual(resumed, saved);
+    assert.equal(client.documents.size, 1);
+    assert.equal(client.documents.get(saved.id).image.asset._ref, "image-old");
+  });
+
+  test(`${mode} simultaneous imports of a video with different covers create one record`, async () => {
+    const client = memoryClient();
+    const batches = await Promise.all(["a", "b"].map(item =>
+      writeReadyRecords(client, [record(item, "image-" + item, { album, video: videoA })], folder)));
+    assert.deepEqual(batches.map(([row]) => row.status).sort(), ["saved", "skipped"]);
+    assert.equal(client.documents.size, 1);
+  });
+}
+
+test("the same video can be imported once per folder album with distinct slugs", async () => {
+  const client = memoryClient();
+  const batches = await Promise.all(["first", "second"].map(album =>
+    writeReadyRecords(client, [record(album, "image-cover", { album, video: videoA })], true)));
+  assert.deepEqual(batches.map(([row]) => row.status), ["saved", "saved"]);
+  assert.equal(client.documents.size, 2);
+  assert.equal(new Set([...client.documents.values()].map(p => p.slug.current)).size, 2);
+  const [loose] = await writeReadyRecords(client, [record("loose", "image-other", { video: videoA })], false);
+  assert.equal(loose.status, "skipped");
+});
+
+test("replacing a video without changing its cover allows reimporting the original", async () => {
+  const client = memoryClient();
+  const [first] = await writeReadyRecords(client, [record("first", "image-cover", { video: videoA })], false);
+  client.documents.get(first.id).liveVideo.asset._ref = videoB;
+  const [second] = await writeReadyRecords(client, [record("second", "image-cover", { video: videoA })], false);
+  assert.equal(second.status, "saved");
+  assert.notEqual(first.id, second.id);
+  assert.equal(client.documents.size, 2);
 });

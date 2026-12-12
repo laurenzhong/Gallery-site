@@ -2,17 +2,22 @@ import type { useClient } from "sanity";
 
 export type ImportAsset = { _id: string; metadata?: { dimensions?: { width?: number; height?: number } } };
 type IndexedAsset = ImportAsset & { sha1hash: string; size: number; albumPhotoId?: string };
-type ImportIndex = { assets: IndexedAsset[]; lastSortOrder: number };
+type ImportIndex = { assets: IndexedAsset[]; videos?: IndexedAsset[]; lastSortOrder: number };
 
-export async function readImportIndex(client: ReturnType<typeof useClient>, files: File[], folderAlbum: string) {
+export async function readImportIndex(client: ReturnType<typeof useClient>, files: File[], folderAlbum: string, videos: File[] = []) {
   const sizes = [...new Set(files.map((file) => file.size))];
+  const videoSizes = [...new Set(videos.map((file) => file.size))];
   return client.fetch<ImportIndex>(`{
+    ${videoSizes.length ? `"videos": *[_type == "sanity.fileAsset" && size in $videoSizes && mimeType == "video/mp4" && defined(sha1hash)] {
+      _id, sha1hash, size
+    },` : ""}
     "assets": *[_type == "sanity.imageAsset" && size in $sizes && defined(sha1hash)] {
       _id, sha1hash, size, metadata { dimensions { width, height } },
-      "albumPhotoId": select($album != "" => *[_type == "photo" && album._ref == $album && image.asset._ref == ^._id][0]._id)
+      "albumPhotoId": select($album != "" => *[_type == "photo" && album._ref == $album &&
+        !defined(liveVideo.asset._ref) && image.asset._ref == ^._id][0]._id)
     },
     "lastSortOrder": coalesce(*[_type == "photo"] | order(sortOrder desc)[0].sortOrder, 0)
-  }`, { sizes, album: folderAlbum }, { perspective: "published" });
+  }`, { sizes, album: folderAlbum, ...(videoSizes.length ? { videoSizes } : {}) }, { perspective: "published" });
 }
 
 // Sanity identifies original assets by SHA-1. Only read the file when its size

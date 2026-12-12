@@ -57,8 +57,8 @@ export function collectArchive(includeLocal: boolean, cmsPhotos: Photo[] | undef
   const originals = new Map<string, ArchivePhoto>();
   if (snapshot) {
     for (const photo of snapshot) {
-      if (cmsPhotos && photo.id.startsWith("photo-live-")) continue;
-    originals.set(photo.hash, { ...photo, capturedAt: __ARCHIVE_CAPTURE_DATES__[photo.hash] ?? photo.capturedAt });
+      if (cmsPhotos && (photo.id.startsWith("photo-live-") || photo.id.startsWith("photo-import-file-"))) continue;
+      originals.set(photo.hash, { ...photo, capturedAt: __ARCHIVE_CAPTURE_DATES__[photo.hash] ?? photo.capturedAt });
     }
   }
   for (const photo of cmsPhotos ?? []) {

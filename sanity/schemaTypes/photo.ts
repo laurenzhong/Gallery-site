@@ -115,7 +115,7 @@ export const photoType = defineType({
       type: "file",
       fieldset: "identity",
       options: { accept: "video/mp4" },
-      description: "由 iPhone 上传端随封面一同导入。网站在大图中播放这段视频。",
+      description: "在「导入照片」中选择实况视频，系统会自动生成封面并关联视频。打开网站大图可播放。",
     }),
     defineField({
       name: "altText",
