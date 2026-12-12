@@ -798,5 +798,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .map-hub-demo *, .map-hub-demo *::before, .map-hub-demo *::after { transition-duration: .01ms !important; }
+  .map-hub-demo .leaflet-pane * { transition: none !important; }
+  .photo-map-experiment__controls button:is(:hover, :focus-visible) { transform: none; }
+  .photo-map-marker.is-active { transform: none; }
 }

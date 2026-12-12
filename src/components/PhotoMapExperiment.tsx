@@ -214,7 +214,10 @@ export function PhotoMapCanvas({ photos, onOpen, compact = false, atlas = false,
     if (!mapNode || mapRef.current) return undefined;
 
     const regionalStart = atlas && document.getElementById("root")?.hasAttribute("data-atlas-entry");
+    const animate = window.matchMedia("(prefers-reduced-motion: no-preference)").matches;
     const map = L.map(mapNode, {
+      zoomAnimation: animate,
+      fadeAnimation: animate,
       zoomControl: false,
       attributionControl: true,
       center: regionalStart ? atlasStart.center : [28.282375, 121.62319],
@@ -235,7 +238,7 @@ export function PhotoMapCanvas({ photos, onOpen, compact = false, atlas = false,
       maxClusterRadius,
       // Let Leaflet animate the map without the cluster plugin's synchronous
       // layout pass for moving every thumbnail between its old and new parent.
-      animate: !atlas,
+      animate: !atlas && animate,
       spiderfyOnMaxZoom: true,
       spiderfyShapePositions: atlas ? expandedPhotoPositions : undefined,
       spiderfyDistanceMultiplier: 1.35,
@@ -309,7 +312,7 @@ export function PhotoMapCanvas({ photos, onOpen, compact = false, atlas = false,
       L.circleMarker(event.latlng, { radius: 7, color: "#fff8eb", weight: 2, fillColor: "#315d5a", fillOpacity: 1 }).addTo(layer);
       if (event.accuracy > 0) L.circle(event.latlng, { radius: event.accuracy, color: "#315d5a", weight: 1, fillColor: "#315d5a", fillOpacity: 0.12 }).addTo(layer);
       map.setMaxBounds(L.latLngBounds([-85, -180], [85, 180]));
-      map.flyTo(event.latlng, Math.max(map.getZoom(), 12), { duration: 0.65 });
+      map.flyTo(event.latlng, Math.max(map.getZoom(), 12), { duration: 0.65, animate: map.options.zoomAnimation });
       setLocationStatus("found");
     };
     const handleError = () => setLocationStatus("error");
@@ -538,7 +541,7 @@ export function PhotoMapCanvas({ photos, onOpen, compact = false, atlas = false,
     }
     if (previousActiveIdRef.current === activeStop.photo.id) return;
     previousActiveIdRef.current = activeStop.photo.id;
-    map.flyTo([activeStop.lat, activeStop.lng], Math.max(map.getZoom(), 10.5), { duration: 0.65 });
+    map.flyTo([activeStop.lat, activeStop.lng], Math.max(map.getZoom(), 10.5), { duration: 0.65, animate: map.options.zoomAnimation });
   }, [activeStop, atlas, showRoutesOnly, stops]);
 
   useEffect(() => {

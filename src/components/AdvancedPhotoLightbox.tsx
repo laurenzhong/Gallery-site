@@ -87,7 +87,7 @@ function LightboxPhoto({ photo, active, preview, frame, onReady, usePilotImages,
   }, [active, deferNeighbors, onReady, photo, status]);
 
   return (
-    <div hidden={!active}>
+    <div hidden={!active} data-ready={Boolean(openingImage) || status === "loaded"}>
       {active && openingImage && status !== "loaded" && <img src={openingImage} alt={photo.altText || photo.title} />}
       <img
         src={source ?? sizedImageUrl(photo.src, 2200, 90)}
@@ -151,8 +151,11 @@ export function AdvancedPhotoLightbox({
   const story = photo ? photoStories[photo.filename]?.[0] : undefined;
   // Fix the column choice before this photo appears, even if its story arrives later.
   const hasStory = Boolean(story || (photo && storyCoverIds?.includes(photo.id)));
-  const [layout, setLayout] = useState({ id: photo?.id, withStory: hasStory });
-  if (layout.id !== photo?.id) setLayout({ id: photo?.id, withStory: hasStory });
+  const [layout, setLayout] = useState({ id: photo?.id, index, withStory: hasStory, direction: "" });
+  if (layout.id !== photo?.id) {
+    const direction = !layout.id || !photo ? "" : index > layout.index ? "next" : "prev";
+    setLayout({ id: photo?.id, index, withStory: hasStory, direction });
+  }
   const canGoPrev = index > 0;
   const canGoNext = index < photos.length - 1;
 
@@ -317,7 +320,7 @@ export function AdvancedPhotoLightbox({
 
         <div className={layout.withStory ? "advanced-lightbox-layout advanced-lightbox-layout--story" : "advanced-lightbox-layout"}>
           <div className="advanced-lightbox-main" ref={mainRef}>
-            <figure className="advanced-lightbox-photo" ref={figureRef}
+            <figure className="advanced-lightbox-photo" ref={figureRef} data-direction={layout.direction}
               style={{ aspectRatio: photo.width && photo.height ? `${photo.width} / ${photo.height}` : "3 / 2" }}>
               {frame && nearbyIndexes.map((photoIndex) => {
                 const candidate = photos[photoIndex];

@@ -1,6 +1,7 @@
 import { renderPage } from "./renderPage";
 import App from "./App";
 import "./styles/global.css";
+import "./styles/motion.css";
 import { referringStoryUrl } from "./lib/routes";
 
 const archiveDocument = window.__archiveDocument;

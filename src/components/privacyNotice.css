@@ -73,3 +73,5 @@ a.privacy-page__brand {
 .privacy-page__contact {
   margin-top: 24px;
 }
+
+.privacy-page a { transition: color var(--motion-fast) ease; }

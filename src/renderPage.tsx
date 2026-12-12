@@ -17,8 +17,62 @@ import "@fontsource/playfair-display/latin-500-italic.css";
 import "@fontsource/playfair-display/latin-600-italic.css";
 import "./styles/base.css";
 
+// When a history entry isn't cached, the browser can restore scroll before the
+// async photo list has any height. Keep the fallback local to that entry.
+function scrollKey() {
+  const key = window.navigation?.currentEntry?.key;
+  return key && `gallery:scroll:${key}`;
+}
+
+function restoreReadingPosition(root: HTMLElement) {
+  window.addEventListener("pagehide", event => {
+    if (event.persisted || !window.scrollY) return;
+    const key = scrollKey();
+    if (key) {
+      try {
+        sessionStorage.setItem(key, String(window.scrollY));
+        return;
+      } catch { /* Storage can be blocked in private browsing. */ }
+    }
+    history.replaceState({ ...history.state, galleryScrollY: window.scrollY }, "");
+  });
+  if (document.documentElement.dataset.arrival !== "restore" || location.hash) return;
+  const key = scrollKey();
+  let top = history.state?.galleryScrollY;
+  if (key) {
+    try {
+      top = Number(sessionStorage.getItem(key)) || top;
+      sessionStorage.removeItem(key);
+    } catch { /* Fall back to the history entry. */ }
+  }
+  if (!(top > 0)) return;
+
+  const input = new AbortController();
+  const observer = new ResizeObserver(() => {
+    if (document.documentElement.scrollHeight < top + innerHeight - 1) return;
+    window.scrollTo({ top, behavior: "instant" });
+    finish();
+  });
+  function finish() {
+    observer.disconnect();
+    input.abort();
+    clearTimeout(timeout);
+    delete root.dataset.restoring;
+  }
+  root.dataset.restoring = "";
+  const timeout = setTimeout(finish, 8000);
+  for (const event of ["wheel", "touchstart", "keydown", "pointerdown", "pagehide"]) {
+    window.addEventListener(event, finish, { passive: true, signal: input.signal });
+  }
+  observer.observe(root);
+}
+
 export function renderPage(page: ReactNode) {
-  createRoot(document.getElementById("root")!).render(
+  const root = document.getElementById("root")!;
+  restoreReadingPosition(root);
+  // The page title may have already appeared in the static document.
+  if (root.firstElementChild) root.dataset.prerendered = "";
+  createRoot(root).render(
     <StrictMode>
       {page}
       <Analytics />

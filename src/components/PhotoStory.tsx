@@ -10,6 +10,7 @@ import {
 } from "../data/stories";
 import { aboutPortraitSources } from "../lib/aboutPortrait";
 import { photoPath, storyPath } from "../lib/routes";
+import { revealOnScroll } from "../lib/revealOnScroll";
 import { imageSrcSet, publishedAssetName, readingImageSrcSet, sizedImageUrl } from "../lib/imageUrl";
 import { journalCoverSizes } from "../lib/photoSizes";
 
@@ -86,7 +87,7 @@ function StoryEntry({
           fetchPriority={priority ? "high" : undefined} decoding="async"
         />
       </div>
-      <div className="story-entry-body">
+      <div className="story-entry-body" ref={revealOnScroll}>
         <p className="story-entry-kicker">{photo.category} · {photo.filename}</p>
         <h2 className="story-entry-title">
           <a href={storyPath(story, photo.slug)}>{story.title}</a>
@@ -155,7 +156,7 @@ export function AboutSection({
             </figure>
           )}
           {standalone ? (
-            <h2 id="story-about-title" className="story-about-name">{aboutData.name}</h2>
+            <h2 id="story-about-title" className="story-about-name" ref={revealOnScroll}>{aboutData.name}</h2>
           ) : (
             <p className="story-about-name">{aboutData.name}</p>
           )}
@@ -166,7 +167,7 @@ export function AboutSection({
         </div>
 
         <aside className="story-about-side">
-          <div className="story-about-block">
+          <div className="story-about-block" ref={revealOnScroll}>
             <h2 className="story-about-block-title">器材</h2>
             <dl className="story-about-list">
               {aboutData.gear.map((item) => (
@@ -178,7 +179,7 @@ export function AboutSection({
             </dl>
           </div>
 
-          <div className="story-about-block">
+          <div className="story-about-block" ref={revealOnScroll}>
             <h2 className="story-about-block-title">联系</h2>
             <dl className="story-about-list">
               {aboutData.contact.map((item) => (

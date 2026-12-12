@@ -352,6 +352,18 @@ export default defineConfig(async ({ mode, command, isSsrBuild }): Promise<UserC
     }] : [
       react(),
       {
+        name: 'gallery-entry-motion',
+        transformIndexHtml() {
+          // Classify the visit before the static title or cover can paint.
+          return [
+            { tag: 'style', injectTo: 'head',
+              children: readFileSync(new URL('./src/styles/entryMotion.css', import.meta.url), 'utf8') },
+            { tag: 'script', injectTo: 'head',
+              children: readFileSync(new URL('./src/entryMotion.js', import.meta.url), 'utf8') },
+          ]
+        },
+      },
+      {
         name: 'photo-cdn-fallback',
         transformIndexHtml(_html, context) {
           if (!useImageCdn || context.path !== '/index.html') return

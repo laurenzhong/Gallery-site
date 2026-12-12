@@ -1,0 +1,18 @@
+/* The browser starts cross-document transitions before the application mounts. */
+/* Older implementations can crash when capturing a long, scrolled document.
+   Keep the short title fade there and opt into full-page fades on newer engines. */
+@supports (view-transition-group: contain) {
+  @view-transition { navigation: auto; }
+}
+
+:where(html) { background: #050505; }
+:root { --motion-switch: 200ms; }
+@media (prefers-reduced-motion: reduce) {
+  :root { --motion-switch: 120ms; }
+}
+
+::view-transition-group(root),
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: var(--motion-switch);
+}

@@ -264,6 +264,21 @@ main:has(> .trail-route-experiment) { margin-top: 0; }
   body:has(.trail-route-experiment) .site-header .menu-toggle { position: absolute; }
 }
 
+.trail-route-map-panel__list button { transition: background-color var(--motion-fast) ease; }
+.trail-route-map-panel__list button strong { transition: color var(--motion-fast) ease; }
+@media (prefers-reduced-motion: no-preference) {
+  .trail-route-map-panel__current strong {
+    --enter-y: 4px;
+    animation: gallery-enter var(--motion-fast) var(--motion-ease);
+  }
+}
+@media (max-width: 980px) and (prefers-reduced-motion: no-preference) {
+  .trail-route-map-panel.is-expanded {
+    --enter-y: -8px;
+    animation: gallery-enter var(--motion-enter) var(--motion-ease);
+  }
+}
 @media (prefers-reduced-motion: reduce) {
-  .trail-route-experiment *, .trail-route-experiment *::after { transition-duration: .01ms !important; }
+  .trail-route-experiment .leaflet-pane * { transition: none !important; }
+  .trail-route-marker.is-active { transform: rotate(-45deg); }
 }

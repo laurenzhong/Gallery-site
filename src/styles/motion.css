@@ -1,0 +1,144 @@
+.advanced-lightbox-photo:not([data-direction=""]) > [data-ready="true"]:not([hidden]) {
+  position: absolute;
+  inset: 0;
+}
+
+.story-about-bio a, .footer-column a, .footer-privacy-link {
+  transition: color var(--motion-fast) ease;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .menu-panel[data-open="true"] a {
+    --enter-y: 5px;
+    animation: gallery-enter 220ms var(--motion-ease) backwards;
+  }
+  .menu-panel[data-open="true"] a:nth-child(2) { animation-delay: 20ms; }
+  .menu-panel[data-open="true"] a:nth-child(3) { animation-delay: 40ms; }
+  .menu-panel[data-open="true"] a:nth-child(4) { animation-delay: 60ms; }
+  .menu-panel[data-open="true"] a:nth-child(5) { animation-delay: 80ms; }
+  .menu-panel[data-open="true"] a:nth-child(6) { animation-delay: 100ms; }
+  .menu-panel[data-open="true"] a:focus-visible { animation: none; }
+
+  .feature-card:nth-child(2) span { --enter-delay: 45ms; }
+  .feature-card:nth-child(3) span { --enter-delay: 90ms; }
+  .feature-card--link span, .footer-socials__arrow, .footer-top-btn svg, .floating-top-btn svg {
+    transition: transform var(--motion-enter) var(--motion-ease);
+  }
+  .feature-card--link img, .story-entry-photo img {
+    transition: transform 540ms var(--motion-ease), opacity var(--motion-fast) ease;
+  }
+  .feature-card--link:focus-visible img,
+  .story-entry:has(.story-entry-title a:focus-visible) .story-entry-photo img { transform: scale(1.025); }
+  .feature-card--link:focus-visible span { transform: translateY(-5px); }
+
+  .balcony-gallery {
+    --enter-opacity: .7;
+    --enter-y: 12px;
+  }
+  .story-entry-body { --enter-y: 16px; }
+  .story-entry-title a {
+    background: linear-gradient(currentColor, currentColor) left bottom / 0 1px no-repeat;
+    transition: color var(--motion-fast) ease, background-size var(--motion-enter) var(--motion-ease);
+  }
+  .story-entry-title a:is(:hover, :focus-visible) { background-size: 100% 1px; }
+  .story-about-list-row a {
+    background: linear-gradient(var(--aqua), var(--aqua)) bottom left / 0 1px no-repeat;
+    transition: color var(--motion-fast) ease, background-size var(--motion-enter) var(--motion-ease);
+  }
+  .story-about-list-row a:is(:hover, :focus-visible) { background-size: 100% 1px; }
+  .footer-socials a:is(:hover, :focus-visible) .footer-socials__arrow { transform: translate(2px, -2px); }
+  html:not([data-arrival="restore"]) .floating-top-btn { animation: gallery-enter 220ms var(--motion-ease); }
+  :is(.footer-top-btn, .floating-top-btn):is(:hover, :focus-visible) svg { transform: translateY(-3px); }
+
+  /* The figure is measured for responsive image selection. Only move its contents. */
+  .advanced-lightbox[open] {
+    --enter-y: 0px;
+    animation: gallery-enter 180ms ease-out;
+  }
+  .advanced-lightbox-photo[data-direction="next"] { --enter-x: 14px; }
+  .advanced-lightbox-photo[data-direction="prev"] { --enter-x: -14px; }
+  .advanced-lightbox-photo:not([data-direction=""]) > [data-ready="true"]:not([hidden]) {
+    animation: gallery-enter 230ms var(--motion-ease);
+  }
+  .advanced-lightbox-story {
+    --enter-y: 6px;
+    animation: gallery-enter var(--motion-enter) var(--motion-ease);
+  }
+
+  :is(.landscape-arrow, .balcony-carousel-arrow, .advanced-lightbox-close,
+     .advanced-lightbox-nav, .advanced-lightbox-copy) svg {
+    transition: scale var(--motion-fast) var(--motion-ease);
+  }
+  :is(.landscape-arrow, .balcony-carousel-arrow, .advanced-lightbox-close,
+     .advanced-lightbox-nav, .advanced-lightbox-copy):not([aria-disabled="true"]):active svg {
+    scale: .85;
+  }
+  :is(.feature-card--link, .rail-photo, .plants-reference-photo, .balcony-gallery button):active img {
+    opacity: .86;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .feature-card--link:hover img,
+  .story-entry:has(.story-entry-title a:hover) .story-entry-photo img { transform: scale(1.025); }
+  .feature-card--link:hover span { transform: translateY(-5px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cms-source-badge__dot { animation: none; }
+  .menu-toggle span { transition: none; }
+  .menu-panel, .menu-panel[data-open], .footer-top-btn, .footer-top-btn.is-visible {
+    transform: none;
+    transition: opacity var(--motion-switch) ease, visibility var(--motion-switch) ease;
+  }
+  :is(.menu-toggle, .menu-panel a, .story-meta-card, .detail-related-link, .story-test-cta,
+      .home-button, .advanced-lightbox .advanced-lightbox-close):is(:hover, :focus-visible),
+  .story-test-cta:is(:hover, :focus-visible) .story-test-cta-arrow,
+  .text-link:is(:hover, :focus-visible) span,
+  .home-project-card .home-project-card__action {
+    transform: none;
+  }
+  .advanced-lightbox-nav:is(:hover, :focus-visible) { transform: translateY(-50%); }
+  .home-explore__links a:is(:hover, :focus-visible) { padding-inline: 0; }
+
+  .story-meta-card:hover .story-meta-photo img,
+  .home-project-card:is(:hover, :focus-visible) .home-project-card__image img,
+  :is(.feature-card--link, .story-entry-photo, .rail-photo, .wide-banner, .archive-photo,
+      .plants-reference-photo, .balcony-gallery button, .story-meta-card .story-meta-photo,
+      .home-project-card .home-project-card__image) img {
+    transform: none;
+    transition: filter var(--motion-switch) ease;
+  }
+  .feature-card--link:is(:hover, :focus-visible) img,
+  .story-entry:has(.story-entry-title a:is(:hover, :focus-visible)) .story-entry-photo img {
+    filter: brightness(1.05);
+  }
+  .advanced-lightbox[open],
+  .advanced-lightbox-photo:not([data-direction=""]) > [data-ready="true"]:not([hidden]),
+  .landscape-image--previous + .landscape-image--active[data-ready="true"],
+  .balcony-carousel-image--active[data-ready="true"] {
+    animation: gallery-fade var(--motion-switch) ease-out;
+  }
+}
+
+/* The reading line follows the scroll position, ending before the site footer. */
+@supports (animation-timeline: view()) {
+  .story-detail-page { view-timeline-name: --reading; }
+  .story-detail-page::after {
+    content: "";
+    position: fixed;
+    z-index: 31;
+    inset: 0 0 auto;
+    height: 2px;
+    pointer-events: none;
+    background: var(--aqua);
+    transform-origin: left;
+    animation: reading-progress linear both;
+    animation-timeline: --reading;
+    animation-range: contain;
+  }
+  @keyframes reading-progress {
+    from { transform: scaleX(0); }
+    to { transform: scaleX(1); }
+  }
+}

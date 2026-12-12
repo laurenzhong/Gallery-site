@@ -3,7 +3,8 @@ import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
 import type { Photo } from "../data/photos";
 import { homeFormatSrcSet, imageSrcSet, publishedAssetName, sizedImageUrl } from "../lib/imageUrl";
 import { DocumentPrintFormats } from "../lib/printFormats";
-import { GalleryThumbnail } from "./GalleryThumbnail";
+import { revealOnScroll } from "../lib/revealOnScroll";
+import { GalleryThumbnail, GalleryThumbnailsPaused } from "./GalleryThumbnail";
 
 const ARROW_PATH_NEXT = "m9 18 6-6-6-6";
 const ARROW_PATH_PREV = "m15 18-6-6 6-6";
@@ -62,8 +63,9 @@ export function LandscapeSection({
 }: LandscapeSectionProps) {
   const [activeIndex, setActiveIndex] = useState(0);
   const [previousIndex, setPreviousIndex] = useState<number | null>(null);
-  const [transitionDirection, setTransitionDirection] = useState<"next" | "prev">("next");
   const [isPaused, setIsPaused] = useState(false);
+  const [hasFocus, setHasFocus] = useState(false);
+  const galleryPaused = useContext(GalleryThumbnailsPaused);
   const [isInView, setIsInView] = useState(false);
   const [imageStatus, setImageStatus] = useState<{ src: string; ready: boolean }>();
   const mainRef = useRef<HTMLButtonElement>(null);
@@ -111,34 +113,29 @@ export function LandscapeSection({
   }, []);
 
   useEffect(() => {
-    if (!isInView || isPaused || !hasMultiplePhotos || !activeImageSettled) return undefined;
+    if (!isInView || isPaused || hasFocus || galleryPaused || !hasMultiplePhotos || !activeImageSettled) return;
+    const motion = window.matchMedia("(prefers-reduced-motion: no-preference)");
     const advance = () => {
-      if (mainRef.current?.matches(":hover, :focus-visible")) {
-        setIsPaused(true);
-        return;
-      }
-      setActiveIndex((index) => {
-        const nextIndex = (index + 1) % total;
-        if (nextIndex !== index) {
-          setTransitionDirection("next");
-          if (activeImageReady) setPreviousIndex(index);
-        }
-        return nextIndex;
-      });
+      if (activeImageReady) setPreviousIndex(activeIndex);
+      setActiveIndex((activeIndex + 1) % total);
     };
     let timer: number | undefined;
-    const start = () => { timer = window.setTimeout(advance, AUTOPLAY_MS); };
+    const start = () => {
+      window.clearTimeout(timer);
+      if (motion.matches && (!deferAutoplayUntilLoad || document.readyState === "complete")) {
+        timer = window.setTimeout(advance, AUTOPLAY_MS);
+      }
+    };
     // An automatic advance requests an eager image. Keep it out of the initial load.
-    if (deferAutoplayUntilLoad && document.readyState !== "complete") {
-      window.addEventListener("load", start, { once: true });
-    } else {
-      start();
-    }
+    start();
+    motion.addEventListener("change", start);
+    if (deferAutoplayUntilLoad && document.readyState !== "complete") window.addEventListener("load", start, { once: true });
     return () => {
+      motion.removeEventListener("change", start);
       window.removeEventListener("load", start);
       if (timer !== undefined) window.clearTimeout(timer);
     };
-  }, [activeImageReady, activeImageSettled, activeIndex, deferAutoplayUntilLoad, hasMultiplePhotos, isInView, isPaused, total]);
+  }, [activeImageReady, activeImageSettled, activeIndex, deferAutoplayUntilLoad, galleryPaused, hasFocus, hasMultiplePhotos, isInView, isPaused, total]);
 
   useEffect(() => {
     if (previousIndex === null || !activeImageReady) return undefined;
@@ -163,18 +160,13 @@ export function LandscapeSection({
 
   if (!active) return null;
 
-  const changeActiveIndex = (getNextIndex: (index: number) => number, direction?: "next" | "prev") => {
-    setActiveIndex((index) => {
-      const nextIndex = getNextIndex(index);
-      if (nextIndex !== index) {
-        setTransitionDirection(direction ?? (nextIndex > index ? "next" : "prev"));
-        if (activeImageReady) setPreviousIndex(index);
-      }
-      return nextIndex;
-    });
+  const changeActiveIndex = (nextIndex: number) => {
+    if (nextIndex === activeIndex) return;
+    if (activeImageReady) setPreviousIndex(activeIndex);
+    setActiveIndex(nextIndex);
   };
-  const goPrev = () => changeActiveIndex((index) => (index - 1 + total) % total, "prev");
-  const goNext = () => changeActiveIndex((index) => (index + 1) % total, "next");
+  const goPrev = () => changeActiveIndex((activeIndex - 1 + total) % total);
+  const goNext = () => changeActiveIndex((activeIndex + 1) % total);
   const handlePointerDown = (event: ReactPointerEvent<HTMLButtonElement>) => {
     if (event.pointerType === "touch") {
       touchStartRef.current = { x: event.clientX, y: event.clientY };
@@ -219,10 +211,12 @@ export function LandscapeSection({
       id={id}
       aria-label={showTitle ? undefined : `${title} gallery`}
       aria-labelledby={showTitle ? `${id}-title` : undefined}
+      onFocus={() => setHasFocus(true)}
+      onBlur={() => setHasFocus(false)}
     >
       {showTitle ? (
         <div className="featured-title-bar">
-          <h2 id={`${id}-title`}>{title}</h2>
+          <h2 ref={revealOnScroll} id={`${id}-title`}>{title}</h2>
         </div>
       ) : null}
       {description ? <p className="page-module-description">{description}</p> : null}
@@ -259,8 +253,6 @@ export function LandscapeSection({
           data-home-frame={publishedAssetName(active.src)}
           style={{ "--landscape-photo-ratio": active.width / active.height } as CSSProperties}
           onClick={handleOpen}
-          onBlur={() => setIsPaused(false)}
-          onFocus={() => setIsPaused(true)}
           onMouseEnter={() => setIsPaused(true)}
           onMouseLeave={() => setIsPaused(false)}
           onPointerEnter={() => setIsPaused(true)}
@@ -275,7 +267,7 @@ export function LandscapeSection({
           {previous ? (
             <img
               key={`${previousIndex}-${previous.id}`}
-              className={`landscape-image landscape-image--previous${activeImageReady ? ` landscape-image--${transitionDirection}` : ""}`}
+              className="landscape-image landscape-image--previous"
               src={sizedImageUrl(previous.src, 1800, 84)}
               srcSet={previousSrcSet ?? imageSrcSet(previous.src, IMAGE_WIDTHS, 84, galleryJpegWidths)}
               sizes={mainImageSizes(previous)}
@@ -286,7 +278,7 @@ export function LandscapeSection({
           <GalleryThumbnail
             key={`${activeIndex}-${active.id}`}
             homepageSlot={`${id}:main`}
-            className={`landscape-image landscape-image--active${previous && activeImageReady ? ` landscape-image--${transitionDirection}` : ""}`}
+            className="landscape-image landscape-image--active"
             src={sizedImageUrl(active.src, 1800, 84)}
             srcSet={activeSrcSet ?? imageSrcSet(active.src, IMAGE_WIDTHS, 84, galleryJpegWidths)}
             sizes={mainImageSizes(active)}
@@ -351,7 +343,7 @@ export function LandscapeSection({
               className={`landscape-thumb ${index === activeIndex ? "is-active" : ""}`}
               aria-selected={index === activeIndex}
               aria-label={`Select ${photo.title}`}
-              onClick={() => changeActiveIndex(() => index)}
+              onClick={() => changeActiveIndex(index)}
             >
               <GalleryThumbnail
                 key={showSelectedThumbnail ? photo.src : undefined}

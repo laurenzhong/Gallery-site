@@ -7,6 +7,7 @@ import { featureCardSizes, squareRailSizes } from "../lib/photoSizes";
 import { homeFormatSrcSet, publishedAssetName, imageSrcSet, sizedImageUrl } from "../lib/imageUrl";
 import { DocumentPrintFormats } from "../lib/printFormats";
 import { enablePinnedGalleryScroll } from "../lib/pinnedGalleryScroll";
+import { revealOnScroll } from "../lib/revealOnScroll";
 import { LandscapeSection } from "./LandscapeSection";
 import { GalleryThumbnail } from "./GalleryThumbnail";
 import { PanoramaGallery } from "./PanoramaGallery";
@@ -112,7 +113,7 @@ function GalleryRail({
     >
       {showTitle ? (
         <div className="section-title-row">
-          <h2 id={`${group.id}-title`}>{group.title}</h2>
+          <h2 ref={revealOnScroll} id={`${group.id}-title`}>{group.title}</h2>
         </div>
       ) : null}
       {description ? <p className="page-module-description">{description}</p> : null}
@@ -346,7 +347,7 @@ function SectionTitle({ title, description }: { title?: string; description?: st
   if (!title && !description) return null;
   return (
     <>
-      {title && <div className="section-title-row section-title-row--compact"><h2>{title}</h2></div>}
+      {title && <div className="section-title-row section-title-row--compact"><h2 ref={revealOnScroll}>{title}</h2></div>}
       {description && <p className="page-module-description">{description}</p>}
     </>
   );
@@ -432,7 +433,7 @@ export function PageSections({
                 const cardContent = (
                   <>
                     <FeatureCardImage key={card.photo.src} photo={card.photo} title={card.title} count={section.cards.length} homepageSlot={`${section.id}:card:${cardIndex}`} />
-                    <span>{card.title}{card.href && card.linkLabel && <small>{card.linkLabel}</small>}</span>
+                    <span ref={revealOnScroll}>{card.title}{card.href && card.linkLabel && <small>{card.linkLabel}</small>}</span>
                   </>
                 );
 
@@ -670,7 +671,7 @@ export function GallerySections({ photos, homepageLayout, onOpen }: GallerySecti
           const cardContent = (
             <>
               <FeatureCardImage key={photo.src} photo={photo} title={title} count={featureCards.length} />
-              <span>{title}</span>
+              <span ref={revealOnScroll}>{title}</span>
             </>
           );
 

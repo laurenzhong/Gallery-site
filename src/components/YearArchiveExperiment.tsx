@@ -139,6 +139,17 @@ export default function YearArchiveExperiment({ includeLocal, justifyRows, cmsPh
   const activeYear = archive.years.find((year) => year.label === selection.year);
   const visibleYears = activeYear ? [activeYear] : archive.years;
   const firstYearLabel = visibleYears[0]?.label;
+  const previousYear = useRef(firstYearLabel);
+
+  // Keep the initial document and an already visible first year still.
+  useLayoutEffect(() => {
+    const changed = previousYear.current && previousYear.current !== firstYearLabel;
+    previousYear.current = firstYearLabel;
+    const year = firstYearPhotosRef.current?.parentElement;
+    if (!changed || !year) return;
+    year.setAttribute("data-year-change", "");
+    return () => year.removeAttribute("data-year-change");
+  }, [firstYearLabel]);
 
   useLayoutEffect(() => {
     const track = firstYearPhotosRef.current;

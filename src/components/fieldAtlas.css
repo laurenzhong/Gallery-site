@@ -140,8 +140,36 @@
   .atlas-card__actions > div button { width: 38px; border: 0; }
   .atlas-route__note .atlas-print { height: 180px; }
 }
-@media (prefers-reduced-motion: reduce) {
-  .map-hub-demo *, .map-hub-demo *::after, .map-hub-demo *::before { transition-duration: .01ms !important; }
+.map-hub-demo__tabs :is(button, a) {
+  transition: background-color var(--motion-fast) ease, color var(--motion-fast) ease;
+}
+.atlas-route__stops button { transition: color var(--motion-fast) ease; }
+.atlas-card__actions > div button { transition: background-color var(--motion-fast) ease; }
+.atlas-card__actions > div button:active { background-color: var(--atlas-line); }
+@media (prefers-reduced-motion: no-preference) {
+  /* Leaflet owns the position of the marker. Keep its pin anchored to the map. */
+  .leaflet-marker-pane .atlas-pin__frame {
+    transform-origin: bottom center;
+    transition: transform var(--motion-fast) var(--motion-ease);
+  }
+  .leaflet-marker-pane .atlas-pin:is(.is-selected, :focus-visible) .atlas-pin__frame {
+    transform: scale(1.08);
+  }
+  .atlas-card {
+    --enter-x: 8px;
+    --enter-y: 0px;
+    animation: gallery-enter var(--motion-enter) var(--motion-ease);
+  }
+  .atlas-route__note > p { --enter-y: 5px; animation: gallery-enter 220ms var(--motion-ease); }
+  .atlas-print > span { transition: transform var(--motion-fast) var(--motion-ease); }
+  .atlas-print:focus-visible > span { transform: translate(2px, -2px); }
+}
+@media (max-width: 980px) and (prefers-reduced-motion: no-preference) {
+  .atlas-card { --enter-x: 0px; --enter-y: 8px; }
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .leaflet-marker-pane .atlas-pin:not(.is-selected):hover .atlas-pin__frame { transform: scale(1.05); }
+  .atlas-print:hover > span { transform: translate(2px, -2px); }
 }
 
 .atlas-pin--area::after, .atlas-pin--area::before { display: none; }

@@ -70,3 +70,18 @@
   min-height: 0;
   object-fit: contain;
 }
+
+.advanced-lightbox-filmstrip__thumbnail {
+  transition: border-color var(--motion-fast) ease, opacity var(--motion-fast) ease;
+}
+.advanced-lightbox-filmstrip__thumbnail:not([aria-current], :hover, :focus-visible) { opacity: .78; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .advanced-lightbox-filmstrip__toggle svg:last-child {
+    transition: transform var(--motion-enter) var(--motion-ease);
+  }
+  .advanced-lightbox .advanced-lightbox-filmstrip__rail:not([hidden]) {
+    --enter-y: -6px;
+    animation: gallery-enter 220ms var(--motion-ease);
+  }
+}

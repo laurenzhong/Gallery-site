@@ -109,7 +109,7 @@ export function AtlasRouteCard({ routes, route, stopIndex, stopPhotos, onRoute, 
       )}</div>
       {stop && <div className="atlas-route__note" aria-live="polite">
         {stopPhotos[0] && <AtlasPrint photo={stopPhotos[0]} onOpen={() => onOpen(stopPhotos[0])} />}
-        {stop.note && <p>{stop.note}</p>}
+        {stop.note && <p key={stop.id}>{stop.note}</p>}
       </div>}
   </aside>;
 }

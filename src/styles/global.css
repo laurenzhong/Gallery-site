@@ -494,12 +494,6 @@ html[data-entry-route="balcony"] #root:empty::before {
   outline-offset: -3px;
 }
 
-.feature-card:hover img,
-.feature-card:focus-visible img {
-  filter: none;
-  transform: none;
-}
-
 .rail-photo:hover img,
 .rail-photo:focus-visible img,
 .wide-banner:hover img,
@@ -614,34 +608,17 @@ html[data-entry-route="balcony"] #root:empty::before {
   z-index: 0;
 }
 
-.landscape-image--active.landscape-image--next,
-.balcony-carousel-image--active.balcony-carousel-image--next {
-  animation: carousel-image-fade-in 600ms ease both;
-}
-
-.landscape-image--active.landscape-image--prev,
-.balcony-carousel-image--active.balcony-carousel-image--prev {
-  animation: carousel-image-fade-in 600ms ease both;
-}
-
-.landscape-image--previous.landscape-image--next,
-.balcony-carousel-image--previous.balcony-carousel-image--next {
-  animation: carousel-image-fade-out 600ms ease both;
-}
-
-.landscape-image--previous.landscape-image--prev,
-.balcony-carousel-image--previous.balcony-carousel-image--prev {
-  animation: carousel-image-fade-out 600ms ease both;
+/* Keep the old print opaque underneath so the background never flashes through. */
+@media (prefers-reduced-motion: no-preference) {
+  .landscape-image--previous + .landscape-image--active[data-ready="true"],
+  .balcony-carousel-image--active[data-ready="true"] {
+    animation: carousel-image-fade-in 600ms ease both;
+  }
 }
 
 @keyframes carousel-image-fade-in {
   from { opacity: 0; }
   to { opacity: 1; }
-}
-
-@keyframes carousel-image-fade-out {
-  from { opacity: 1; }
-  to { opacity: 0; }
 }
 
 .landscape-caption {
@@ -1201,17 +1178,6 @@ html[data-entry-route="balcony"] #root:empty::before {
   text-align: center;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .balcony-month-title h2[data-reveal="pending"] {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-
-  .balcony-month-title h2[data-reveal="shown"] {
-    transition: opacity 300ms ease-out, transform 300ms ease-out;
-  }
-}
-
 .balcony-carousel {
   position: relative;
   display: flex;
@@ -1277,6 +1243,10 @@ html[data-entry-route="balcony"] #root:empty::before {
 
 .balcony-carousel-main .balcony-carousel-image--active {
   z-index: 2;
+}
+
+.balcony-carousel-image--active[data-ready="false"] {
+  opacity: 0;
 }
 
 .balcony-carousel-main:hover img,
@@ -3430,20 +3400,6 @@ html[data-entry-route="balcony"] #root:empty::before {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  html {
-    scroll-behavior: auto;
-  }
-
-  *,
-  *::before,
-  *::after {
-    transition-duration: 0.001ms !important;
-    animation-duration: 0.001ms !important;
-    animation-iteration-count: 1 !important;
-  }
-}
-
 .cms-source-badge {
   position: fixed;
   top: 12px;
@@ -3471,6 +3427,11 @@ html[data-entry-route="balcony"] #root:empty::before {
   border-radius: 50%;
   background: #0a0a0a;
   animation: cms-source-badge-pulse 1.6s ease-in-out infinite;
+}
+
+/* Leave the mobile menu and its close control visible in the local preview. */
+@media (max-width: 640px) {
+  .cms-source-badge { inset: auto auto max(8px, env(safe-area-inset-bottom)) 8px; }
 }
 
 /* Editorial home and complete archive */

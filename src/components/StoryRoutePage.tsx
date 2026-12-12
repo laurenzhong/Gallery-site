@@ -207,7 +207,10 @@ export function StoryRoutePage({ route, photos, onOpen, publicStory = false, ini
   useEffect(() => {
     const element = mapElement.current;
     if (!element || mapRef.current || !route.stops.length) return undefined;
+    const animate = window.matchMedia("(prefers-reduced-motion: no-preference)").matches;
     const map = L.map(element, {
+      zoomAnimation: animate,
+      fadeAnimation: animate,
       zoomControl: false,
       scrollWheelZoom: false,
       minZoom: 8,
@@ -331,7 +334,7 @@ export function StoryRoutePage({ route, photos, onOpen, publicStory = false, ini
   const currentStop = (
     <div className="trail-route-map-panel__current">
       <span>Stop {activeIndex + 1} of {stops.length}</span>
-      <strong>{activeStop.title}</strong>
+      <strong key={activeStop.id}>{activeStop.title}</strong>
       <small>{[
         activeStop.time,
         activeStop.elevationM === undefined ? undefined : `${activeStop.elevationM} m`,

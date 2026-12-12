@@ -4,6 +4,7 @@ import type { PhotoStory } from "../data/stories";
 import { avifPhotoSrcSet, avifPhotoUrl, imageSrcSet, publishedAssetName, readingImageSrcSet, sizedImageUrl } from "../lib/imageUrl";
 import { storyCoverSizes } from "../lib/photoSizes";
 import { photoPath } from "../lib/routes";
+import { revealOnScroll } from "../lib/revealOnScroll";
 import { internalPageHref } from "../lib/pageContentPages";
 
 type StoryDetailProps = {
@@ -62,7 +63,7 @@ export function StoryDetail({ photo, story, onOpen }: StoryDetailProps) {
         ))}
       </div>
 
-      <footer className="detail-related">
+      <footer className="detail-related" ref={revealOnScroll}>
         <h2>{relatedPhotos.length > 1 ? "Related Photos" : "Related Photo"}</h2>
         <div className="detail-related-list">
           {relatedPhotos.map((item) => (

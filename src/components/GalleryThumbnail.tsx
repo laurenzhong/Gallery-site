@@ -2,13 +2,12 @@ import { createContext, useContext, useEffect, useRef, useState, type ImgHTMLAtt
 
 import { watchVisiblePhoto } from "../lib/visiblePhotos";
 import { watchHomepagePhoto } from "../lib/homepagePhotos";
+import { GalleryThumbnailsPaused, HomepagePhotoLoading } from "../lib/galleryLoading";
+
+export { GalleryThumbnailsPaused, HomepagePhotoLoading };
 
 const scheduledContext = createContext(false);
 export const ScheduleVisiblePhotos = scheduledContext.Provider;
-export const HomepagePhotoLoading = createContext<"document" | "interactive" | undefined>(undefined);
-
-const pauseContext = createContext<boolean | undefined>(undefined);
-export const GalleryThumbnailsPaused = pauseContext.Provider;
 
 const lookAheadContext = createContext(false);
 export const GalleryThumbnailLookAhead = lookAheadContext.Provider;
@@ -44,7 +43,7 @@ export function GalleryThumbnail({ src, srcSet, loading, style, homepageSlot, ra
   railThumbnail?: boolean;
 }) {
   const homepage = useContext(HomepagePhotoLoading);
-  const paused = useContext(pauseContext);
+  const paused = useContext(GalleryThumbnailsPaused);
   const lookAhead = useContext(lookAheadContext);
   const scheduled = useContext(scheduledContext);
   const ref = useRef<HTMLImageElement>(null);

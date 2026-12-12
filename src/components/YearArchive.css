@@ -89,6 +89,14 @@ main:has(.chronicle-loading) + .site-footer { display: none; }
 .chronicle-month + .chronicle-month { margin-top: clamp(28px, 3vw, 48px); }
 .chronicle-month h3 { display: flex; align-items: baseline; gap: 8px; margin: 0 0 12px; font-size: 1.125rem; font-weight: 500; }
 .chronicle-month h3 span { font-size: .8125rem; color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+.chronicle-month:target h3::after {
+  content: "";
+  align-self: center;
+  width: 48px;
+  height: 1px;
+  background: #45604d;
+  transform-origin: left;
+}
 .chronicle-grid {
   --grid-gap: clamp(5px, .75vw, 12px);
   --grid-columns: 4;
@@ -197,4 +205,29 @@ main:has(.chronicle-loading) + .site-footer { display: none; }
   .chronicle-all-years { display: none; }
   .chronicle-filter :is(button, a) { padding-inline: 5px; }
 }
-@media (prefers-reduced-motion: reduce) { .chronicle-grid img { transition: none; } }
+@keyframes chronicle-mark-month {
+  from { transform: scaleX(0); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .chronicle-filter :is(button, a), .chronicle-month-picker summary {
+    transition: background-color var(--motion-fast) ease, color var(--motion-fast) ease, scale var(--motion-fast) var(--motion-ease);
+  }
+  .chronicle-filter :is(button, a):active, .chronicle-month-picker summary:active { scale: .96; }
+  .chronicle-year[data-year-change] .chronicle-year-label,
+  .chronicle-year[data-year-change] .chronicle-month:first-child .chronicle-row:first-child {
+    --enter-y: 6px;
+    animation: gallery-enter var(--motion-enter) var(--motion-ease);
+  }
+  .chronicle-month-picker summary svg { transition: transform var(--motion-fast) var(--motion-ease); }
+  .chronicle-month-picker[open] .chronicle-month-menu {
+    --enter-y: -5px;
+    animation: gallery-enter var(--motion-fast) var(--motion-ease);
+  }
+  .chronicle-month:target h3::after { animation: chronicle-mark-month var(--motion-enter) var(--motion-ease); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chronicle-grid img { transition: none; }
+  .chronicle-filter :is(button, a), .chronicle-month-picker summary {
+    transition: background-color var(--motion-switch) ease, color var(--motion-switch) ease;
+  }
+}

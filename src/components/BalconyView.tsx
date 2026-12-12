@@ -1,4 +1,4 @@
-import { createContext, useContext, type ImgHTMLAttributes, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createContext, useContext, type ImgHTMLAttributes, useEffect, useMemo, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { Photo } from "../data/photos";
@@ -6,6 +6,7 @@ import type { PhotoMeta, PhotoStory } from "../data/stories";
 import { balconyHeroImage, type BalconyChapterImage, type CoverMirror, galleryOriginalSource, imageSrcSet, sizedImageUrl } from "../lib/imageUrl";
 import { chaptersFromLegacyBalcony, type BalconyGallery, type PhotobalconyLayout, type PhotobalconyPeriod } from "../lib/photobalconyLayout";
 import { photoPath } from "../lib/routes";
+import { revealOnScroll } from "../lib/revealOnScroll";
 import { balconyGridSizes, balconyHeroSizes } from "../lib/photoSizes";
 import { GalleryThumbnail, GalleryThumbnailLookAhead, GalleryThumbnailsPaused } from "./GalleryThumbnail";
 import { AdvancedPhotoLightbox } from "./AdvancedPhotoLightbox";
@@ -86,7 +87,7 @@ function BalconyThumbnail({ photo, src, srcSet, ...props }: ImgHTMLAttributes<HT
   const [failed, setFailed] = useState(false);
   const local = !failed && mirror;
   return <GalleryThumbnail {...props} src={local ? local.fallback : src} srcSet={local ? local.srcset : srcSet}
-    onError={local ? () => setFailed(true) : undefined} />;
+    onError={local ? () => setFailed(true) : props.onError} />;
 }
 
 function PhotoButton({
@@ -147,7 +148,7 @@ function BalconyHero({ photo, mirror, firstFrame }: { photo: Photo; mirror?: Cov
 
 function BalconyCarousel({ title, photos, onOpen }: BalconyCarouselProps) {
   const [activeId, setActiveId] = useState(photos[0]?.id);
-  const [transition, setTransition] = useState<{ previous: Photo; direction: "next" | "prev" }>();
+  const [transition, setTransition] = useState<{ previous: Photo; ready: boolean }>();
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const ignoreNextClickRef = useRef(false);
   const activeIndex = Math.max(0, photos.findIndex((photo) => photo.id === activeId));
@@ -155,15 +156,17 @@ function BalconyCarousel({ title, photos, onOpen }: BalconyCarouselProps) {
   const image = useBalconyImage(active);
 
   useEffect(() => {
-    if (!transition) return;
+    if (!transition?.ready) return;
     const timer = window.setTimeout(() => setTransition(undefined), CAROUSEL_TRANSITION_MS);
     return () => window.clearTimeout(timer);
   }, [transition]);
 
   const changeSlide = (direction: "next" | "prev") => {
     const offset = direction === "next" ? 1 : -1;
-    setTransition({ previous: active, direction });
-    setActiveId(photos[(activeIndex + offset + photos.length) % photos.length].id);
+    const next = photos[(activeIndex + offset + photos.length) % photos.length];
+    const previous = transition && !transition.ready ? transition.previous : active;
+    setTransition(next.id === previous.id ? undefined : { previous, ready: false });
+    setActiveId(next.id);
   };
   const goPrev = () => changeSlide("prev");
   const goNext = () => changeSlide("next");
@@ -229,8 +232,8 @@ function BalconyCarousel({ title, photos, onOpen }: BalconyCarouselProps) {
         <BalconyPreview photo={active} image={image} />
         {transition ? (
           <BalconyThumbnail photo={transition.previous} loading="eager"
-            key={`previous-${transition.previous.id}`}
-            className={`balcony-carousel-image balcony-carousel-image--previous balcony-carousel-image--${transition.direction}`}
+            key={transition.previous.id}
+            className="balcony-carousel-image balcony-carousel-image--previous"
             src={sizedImageUrl(transition.previous.src, 1500, 82)}
             srcSet={imageSrcSet(transition.previous.src, [480, 800, 1100, 1440, 1700], 82)}
             sizes="(max-width: 900px) 100vw, 92vw"
@@ -239,8 +242,13 @@ function BalconyCarousel({ title, photos, onOpen }: BalconyCarouselProps) {
           />
         ) : null}
         <BalconyThumbnail photo={active}
-          key={`active-${active.id}`}
-          className={`balcony-carousel-image${transition ? ` balcony-carousel-image--active balcony-carousel-image--${transition.direction}` : ""}`}
+          key={active.id}
+          className={`balcony-carousel-image${transition ? " balcony-carousel-image--active" : ""}`}
+          data-ready={transition?.ready}
+          onLoad={() => {
+            if (transition && !transition.ready) setTransition({ ...transition, ready: true });
+          }}
+          onError={() => setTransition(undefined)}
           src={sizedImageUrl(active.src, 1500, 82)}
           srcSet={imageSrcSet(active.src, [480, 800, 1100, 1440, 1700], 82)}
           sizes="(max-width: 900px) 100vw, 92vw"
@@ -270,7 +278,6 @@ function BalconyCarousel({ title, photos, onOpen }: BalconyCarouselProps) {
 export function BalconyView({ photos, layout, photoMeta, photoStories, storyCoverIds, coverMirror, firstFrame, galleryMirrors, serverDocument }: BalconyViewProps) {
   const [lightboxState, setLightboxState] = useState<{ photos: Photo[]; index: number } | null>(null);
   const mirrors = useMemo(() => new Map(galleryMirrors?.map(photo => [galleryOriginalSource(photo.src), photo])), [galleryMirrors]);
-  const pageRef = useRef<HTMLElement>(null);
   const openingPreview = useRef<{ photoId: string; src: string } | undefined>(undefined);
 
   const content = useMemo(() => {
@@ -311,22 +318,6 @@ export function BalconyView({ photos, layout, photoMeta, photoStories, storyCove
     };
   }, [layout, photos]);
 
-  useLayoutEffect(() => {
-    if (!window.IntersectionObserver || !pageRef.current) return;
-    const observer = new IntersectionObserver((entries) => {
-      for (const entry of entries) {
-        if (!entry.isIntersecting) continue;
-        entry.target.setAttribute("data-reveal", "shown");
-        observer.unobserve(entry.target);
-      }
-    });
-    for (const heading of pageRef.current.querySelectorAll(".balcony-month-title h2:not([data-reveal=shown])")) {
-      heading.setAttribute("data-reveal", "pending");
-      observer.observe(heading);
-    }
-    return () => observer.disconnect();
-  }, [content.chapters]);
-
   const openPhoto = (photo: Photo, lightboxPhotos: Photo[], trigger: HTMLButtonElement) => {
     const index = lightboxPhotos.findIndex((item) => item.id === photo.id);
     if (index >= 0) {
@@ -338,11 +329,11 @@ export function BalconyView({ photos, layout, photoMeta, photoStories, storyCove
   };
 
   return (
-    <article ref={pageRef} className="balcony-page" aria-labelledby="balcony-title">
+    <article className="balcony-page" aria-labelledby="balcony-title">
       {content.hero && <BalconyHero key={galleryOriginalSource(content.hero.src)} photo={content.hero} mirror={coverMirror}
         firstFrame={firstFrame && galleryOriginalSource(firstFrame.src) === galleryOriginalSource(content.hero.src) ? firstFrame.image : undefined} />}
 
-      <header className="balcony-intro">
+      <header className="balcony-intro" ref={revealOnScroll}>
         <h1 id="balcony-title">{layout?.title?.trim() || DEFAULT_BALCONY_TITLE}</h1>
         {layout?.subtitle?.trim() ? <p>{layout.subtitle}</p> : null}
       </header>
@@ -353,10 +344,10 @@ export function BalconyView({ photos, layout, photoMeta, photoStories, storyCove
             {content.chapters.map((chapter) => (
               <section className="balcony-chapter" key={chapter.id} aria-labelledby={`balcony-${chapter.id}`}>
                 <header className="balcony-month-title">
-                  <h2 id={`balcony-${chapter.id}`}>{chapter.title}</h2>
+                  <h2 id={`balcony-${chapter.id}`} ref={revealOnScroll}>{chapter.title}</h2>
                 </header>
                 {chapter.galleries.map((gallery) => (
-                  <div className="balcony-gallery" key={gallery.id}>
+                  <div className="balcony-gallery" key={gallery.id} ref={revealOnScroll}>
                     <BalconyPhotoGroup title={chapter.title} photos={gallery.photos} presentation={gallery.presentation} onOpen={(photo, trigger) => openPhoto(photo, gallery.photos, trigger)} />
                   </div>
                 ))}
