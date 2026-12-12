@@ -6,6 +6,7 @@ import type { PhotoMeta, PhotoStory } from "../data/stories";
 import { balconyHeroImage, type BalconyChapterImage, type CoverMirror, galleryOriginalSource, imageSrcSet, sizedImageUrl } from "../lib/imageUrl";
 import { chaptersFromLegacyBalcony, type BalconyGallery, type PhotobalconyLayout, type PhotobalconyPeriod } from "../lib/photobalconyLayout";
 import { photoPath } from "../lib/routes";
+import { balconyGridSizes, balconyHeroSizes } from "../lib/photoSizes";
 import { GalleryThumbnail, GalleryThumbnailLookAhead, GalleryThumbnailsPaused } from "./GalleryThumbnail";
 import { AdvancedPhotoLightbox } from "./AdvancedPhotoLightbox";
 
@@ -123,6 +124,7 @@ function BalconyHero({ photo, mirror, firstFrame }: { photo: Photo; mirror?: Cov
   const [mirrorFailed, setMirrorFailed] = useState(false);
   const source = galleryOriginalSource(photo.src);
   const useMirror = !mirrorFailed && mirror && galleryOriginalSource(mirror.src) === source;
+  const sizes = balconyHeroSizes(photo);
   return (
     <div className="balcony-hero" data-balcony-photo={source}>
       <picture>
@@ -131,11 +133,11 @@ function BalconyHero({ photo, mirror, firstFrame }: { photo: Photo; mirror?: Cov
           alt="" width={photo.width} height={photo.height} />
       </picture>
       <picture>
-        {useMirror && <source type={mirror.type} srcSet={mirror.srcset} sizes={balconyHeroImage.sizes} />}
+        {useMirror && <source type={mirror.type} srcSet={mirror.srcset} sizes={sizes} />}
         <img className="balcony-hero-detail"
           src={sizedImageUrl(photo.src, balconyHeroImage.fallbackWidth, balconyHeroImage.quality)}
           srcSet={imageSrcSet(photo.src, balconyHeroImage.widths, balconyHeroImage.quality)}
-          sizes={balconyHeroImage.sizes} alt={photo.altText || photo.title}
+          sizes={sizes} alt={photo.altText || photo.title}
           width={photo.width} height={photo.height} loading="eager" fetchPriority="high"
           onError={useMirror ? () => setMirrorFailed(true) : undefined} />
       </picture>
@@ -425,7 +427,7 @@ export function BalconyPhotoGroup({ photos, presentation, title, homepageSection
     return (
       <div className={`balcony-grid${featured ? " balcony-grid--wide" : ""}`} role="group" aria-label={`${title} photo grid`}>
         {photos.map((photo, index) => {
-          const wide = featured && (index === 0 || (index === photos.length - 1 && photos.length % 2 === 0));
+          const wide = featured && index === 0;
           return (
             <PhotoButton
               key={photo.id}
@@ -433,8 +435,8 @@ export function BalconyPhotoGroup({ photos, presentation, title, homepageSection
               className={`balcony-grid-photo${wide ? " balcony-grid-photo--wide" : ""}`}
               homepageSlot={homepageSection ? `${homepageSection}:photo:${index}` : undefined}
               src={sizedImageUrl(photo.src, wide ? 1700 : 900, 82)}
-              srcSet={imageSrcSet(photo.src, wide ? [480, 800, 1100, 1440, 1700, 2200] : [400, 640, 900, 1300], 82)}
-              sizes={wide ? "100vw" : featured ? "50vw" : "(max-width: 700px) 100vw, 50vw"}
+              srcSet={imageSrcSet(photo.src, wide ? [480, 800, 1100, 1440, 1700, 2200] : [400, 640, 900, 1300, 1920], 82)}
+              sizes={balconyGridSizes(photo, wide)}
               onOpen={onOpen}
             />
           );

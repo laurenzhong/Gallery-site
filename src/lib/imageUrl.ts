@@ -1,6 +1,9 @@
-﻿import { homePrintPath, printDirectory, printPath, type HomePrint } from "./publishedPrints.ts";
+﻿import { homePrintPath, printDirectory, printPath, type ArchiveGridWebps, type HomePrint } from "./publishedPrints.ts";
 import { galleryImageCdnEnabled, originalPhotoUrl, photoDeliveryUrl } from "./photoDelivery.ts";
 import { avifPrintPath } from "./galleryImagePaths.ts";
+
+declare const __ARCHIVE_GRID_WEBPS__: ArchiveGridWebps;
+const archiveGridWebps = typeof __ARCHIVE_GRID_WEBPS__ === "undefined" ? {} : __ARCHIVE_GRID_WEBPS__;
 
 declare const __PUBLISHED_PRINTS__: Record<string, number[]>;
 declare const __HOME_GALLERY_JPEGS__: Record<string, number[]>;
@@ -40,14 +43,20 @@ export function publishedAssetName(src: string) {
   if (published[asset] && (!query || "?" + query === galleryDisplayQuery)) return asset;
 }
 
-export function homeFormatSrcSet(src: string, formats?: Record<string, HomePrint[]> | null) {
+export function homeFormatSrcSet(src: string, formats?: Record<string, HomePrint[]> | null, extraWidth?: number) {
   if (!galleryImageCdnEnabled || !src.startsWith(galleryAssetBase)) return undefined;
   const asset = src.slice(galleryAssetBase.length).split("?")[0];
   const renditions = formats?.[asset];
   if (!asset || !renditions?.length) return undefined;
-  return renditions.map(rendition =>
-    `${photoDeliveryUrl("/" + homePrintPath(asset, rendition))} ${typeof rendition === "number" ? rendition : rendition.width}w`
-  ).join(", ");
+  const candidates = renditions.map(rendition => ({
+    url: photoDeliveryUrl("/" + homePrintPath(asset, rendition)),
+    width: typeof rendition === "number" ? rendition : rendition.width,
+  }));
+  if (extraWidth && extraWidth <= 1920 && !candidates.some(item => item.width === extraWidth)) {
+    const url = avifPhotoUrl(src, extraWidth);
+    if (url) candidates.push({ url, width: extraWidth });
+  }
+  return candidates.map(({ url, width }) => `${url} ${width}w`).join(", ");
 }
 
 export function avifPhotoUrl(src: string, width: number) {
@@ -68,6 +77,25 @@ export function avifPhotoSrcSet(src: string, widths: number[]) {
 
 export function archiveAvifUrl(asset: string, width: number) {
   if (archiveAvifs[asset]?.includes(width)) return photoDeliveryUrl("/" + printPath(asset, width, "avif"));
+}
+
+// Keep identical URLs across the reading list and detail page. Only offer
+// sizes in the release, with the base print as a fallback for missing AVIFs.
+export function readingImageSrcSet(src: string, usage: "journal" | "story") {
+  const asset = publishedAssetName(src);
+  if (!asset) return undefined;
+  const sources: string[] = [];
+  // Keep the Journal's existing resolution steps, including 2340 for large
+  // layouts. The detail page uses higher-quality prints at 1200 and above.
+  const widths = usage === "journal" ? [480, 640, 960, 1400, 1920, 2340] : [1200, 1600, 1920];
+  const largest = published[asset].at(-1);
+  if (largest && largest < widths.at(-1)! && !widths.includes(largest)) widths.push(largest);
+  for (const width of widths) {
+    const url = archiveAvifUrl(asset, width) ?? (width <= 1920 ? avifPhotoUrl(src, width) : undefined) ??
+      (published[asset].includes(width) ? photoDeliveryUrl("/" + printPath(asset, width)) : undefined);
+    if (url) sources.push(`${url} ${width}w`);
+  }
+  return sources.length ? sources.join(", ") : undefined;
 }
 
 function publishedSize(src: string, width: number, quality: number) {
@@ -97,7 +125,7 @@ export function sanityRenditionUrl(src: string, width: number, quality = 82) {
   }
 }
 
-export function imageSrcSet(src: string, widths: number[], quality: number | ((width: number) => number) = 82, galleryJpegWidths?: readonly number[]) {
+function imageCandidates(src: string, widths: number[], quality: number | ((width: number) => number), galleryJpegWidths?: readonly number[]) {
   if (!src.includes("cdn.sanity.io")) return undefined;
   const candidates = new Map<number, string>();
   const avifAsset = publishedAssetName(src);
@@ -122,7 +150,58 @@ export function imageSrcSet(src: string, widths: number[], quality: number | ((w
       }
     }
   }
+  return candidates;
+}
+
+function serializeCandidates(candidates: Map<number, string>) {
   return Array.from(candidates).sort(([a], [b]) => a - b).map(([width, url]) => `${url} ${width}w`).join(", ");
+}
+
+export function imageSrcSet(src: string, widths: number[], quality: number | ((width: number) => number) = 82, galleryJpegWidths?: readonly number[]) {
+  const candidates = imageCandidates(src, widths, quality, galleryJpegWidths);
+  return candidates && serializeCandidates(candidates);
+}
+
+export function archiveImageSrcSet(src: string, justified = true) {
+  const widths = justified ? [320, 480, 640, 768, 960, 1200, 1440] : [320, 640, 960];
+  const candidates = imageCandidates(src, widths, 82);
+  if (!candidates) return;
+  const asset = publishedAssetName(src);
+  if (asset) {
+    // The compact grid also needs the 480 and 1400 AVIFs. A larger
+    // candidate may already be present after rounding up a smaller size.
+    for (const width of archiveAvifWidths) {
+      const url = archiveAvifUrl(asset, width);
+      if (url) candidates.set(width, url);
+    }
+    if (justified) {
+      for (const { width, path } of archiveGridWebps[asset] ?? []) {
+        if (!candidates.has(width)) candidates.set(width, photoDeliveryUrl("/" + path));
+      }
+    }
+  }
+  return serializeCandidates(candidates);
+}
+
+// The filmstrip normally requests at most 320w. Index decoded prints once
+// when opening the dialog, without scanning the whole grid for each button.
+export function loadedThumbnailPrints(loaded: readonly string[]) {
+  const thumbnails = new Map<string, { src: string; width: number }>();
+  const prefix = "/" + printDirectory + "/";
+  for (const src of loaded) {
+    const path = originalPhotoUrl(src);
+    if (!path.startsWith(prefix)) continue;
+    const [asset, name] = path.slice(prefix.length).split("/");
+    const width = Number(name?.split(".")[0]);
+    if (!Number.isInteger(width) || width < 320 || width > 1400 || !published[asset]) continue;
+    if ((thumbnails.get(asset)?.width ?? Infinity) <= width) continue;
+    if (archiveAvifUrl(asset, width) === src ||
+        (published[asset].includes(width) && photoDeliveryUrl("/" + printPath(asset, width)) === src) ||
+        archiveGridWebps[asset]?.some(file => file.width === width && photoDeliveryUrl("/" + file.path) === src)) {
+      thumbnails.set(asset, { src, width });
+    }
+  }
+  return thumbnails;
 }
 
 // A lightbox may reuse only an already loaded rendition with the same image
@@ -132,7 +211,7 @@ export function loadedLightboxImages(src: string, loaded: string[], origin: stri
   if (!asset.startsWith("https://cdn.sanity.io/images/")) return [];
 
   const publicAsset = new URL(originalPhotoUrl(galleryImageUrl(asset)), origin).href;
-  const candidates: { src: string; width: number; quality: number }[] = [];
+  const candidates: { src: string; width: number; quality: number; detailAvif?: boolean }[] = [];
   for (const candidate of new Set(loaded)) {
     const fallback = originalPhotoUrl(candidate);
     const delivered = fallback === candidate ? candidate : origin + fallback;
@@ -144,6 +223,13 @@ export function loadedLightboxImages(src: string, loaded: string[], origin: stri
           (!src.includes("?") || src === asset + galleryDisplayQuery) &&
           /^\d+(?:\.[a-f0-9]{12}|\.q75)?\.avif$/.test(name) &&
           delivered === origin + "/" + printDirectory + "/" + filename + "/" + name) {
+        // AVIF and JPEG quality numbers are not comparable. Only an exact
+        // match in the detail manifest qualifies as a full-size AVIF.
+        candidates.push({ src: candidate, width, quality: 0, detailAvif: avifPhotoUrl(src, width) === candidate });
+        continue;
+      }
+      if (publishedAssetName(src) === filename &&
+          archiveGridWebps[filename]?.some(file => file.width === width && photoDeliveryUrl("/" + file.path) === candidate)) {
         candidates.push({ src: candidate, width, quality: 0 });
         continue;
       }
@@ -185,6 +271,5 @@ export const balconyHeroImage = {
   widths: [480, 640, 800, 960, 1200, 1440, 1600, 1920, 2400],
   fallbackWidth: 1600,
   quality: 82,
-  sizes: "100vw",
 };
 

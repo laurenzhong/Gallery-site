@@ -5,6 +5,7 @@ import { Header } from "./components/Header";
 import { cmsPublishedPagesQuery, sanityReadQueryUrl } from "./lib/cmsQueries";
 import { balconyHeroImage, galleryOriginalSource, imageSrcSet, sizedImageUrl, type BalconyImages } from "./lib/imageUrl";
 import { adaptPublishedPages } from "./lib/pageContentAdapter";
+import { balconyHeroSizes } from "./lib/photoSizes";
 import type { PublishedPages } from "./lib/sanity";
 
 const project = import.meta.env.VITE_SANITY_PROJECT_ID;
@@ -32,7 +33,7 @@ export function balconyDocument(pages: PublishedPages, assets: BalconyImages | n
     type={mirror?.type}
     href={mirror?.fallback ?? sizedImageUrl(hero.src, balconyHeroImage.fallbackWidth, balconyHeroImage.quality)}
     imageSrcSet={mirror?.srcset ?? imageSrcSet(hero.src, balconyHeroImage.widths, balconyHeroImage.quality)}
-    imageSizes={balconyHeroImage.sizes} />);
+    imageSizes={balconyHeroSizes(hero)} />);
   const modules = page.sections && <PageSections sections={page.sections} onOpen={() => {}} />;
   const markup = renderToStaticMarkup(<>
     <Header currentSection="photobalcony" scrollWithPage="mobile" />

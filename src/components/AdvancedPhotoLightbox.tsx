@@ -7,7 +7,7 @@ import {
   type PhotoMeta,
   type PhotoStory,
 } from "../data/stories";
-import { avifPhotoSrcSet, homeFormatSrcSet, imageSrcSet, loadedLightboxImages, sizedImageUrl } from "../lib/imageUrl";
+import { avifPhotoSrcSet, homeFormatSrcSet, imageSrcSet, loadedLightboxImages, loadedThumbnailPrints, publishedAssetName, sizedImageUrl } from "../lib/imageUrl";
 import { pilotLightboxUrl } from "../lib/lightboxPilot";
 import { LightboxFilmstrip } from "./LightboxFilmstrip";
 import { LivePhotoPlayer } from "./LivePhotoPlayer";
@@ -38,11 +38,15 @@ function MetaRow({ label, value }: { label: string; value?: string | number }) {
   );
 }
 
-type PhotoFrame = { width: number; height: number; pixelRatio: number; loaded: string[] };
+type PhotoFrame = {
+  width: number; height: number; pixelRatio: number; loaded: string[];
+  thumbnails: ReturnType<typeof loadedThumbnailPrints>;
+};
 
-function LightboxPhoto({ photo, active, preview, frame, onReady, usePilotImages }: {
+function LightboxPhoto({ photo, active, preview, frame, onReady, usePilotImages, deferNeighbors }: {
   photo: Photo; active: boolean; preview?: string; frame: PhotoFrame; onReady?: (photo: Photo) => void;
   usePilotImages: boolean;
+  deferNeighbors: boolean;
 }) {
   const [status, setStatus] = useState<"loading" | "loaded" | "error">("loading");
   const isCdnImage = photo.src.includes("cdn.sanity.io");
@@ -65,15 +69,22 @@ function LightboxPhoto({ photo, active, preview, frame, onReady, usePilotImages 
   const requiredWidth = Math.ceil(displayWidth * frame.pixelRatio);
   const quality = requiredWidth > 1200 ? 90 : 82;
   const cached = reuseFailed ? undefined
-    : reusable.find((image) => image.width >= requiredWidth && image.quality >= quality)?.src;
+    : reusable.find((image) => image.width >= requiredWidth &&
+      (image.quality >= quality || (!staticAvifSrcSet && image.detailAvif)))?.src;
   const pilot = usePilotImages && !cached && !pilotFailed
     ? pilotLightboxUrl(photo.src, requiredWidth, photo.width) : undefined;
   const source = cached ?? pilot;
   const openingImage = preview ?? reusable.at(-1)?.src;
 
   useEffect(() => {
-    if (active && status === "loaded") onReady?.(photo);
-  }, [active, onReady, photo, status]);
+    if (!active || status !== "loaded" || !onReady) return;
+    if (!deferNeighbors) {
+      onReady(photo);
+      return;
+    }
+    const timer = window.setTimeout(() => onReady(photo), 200);
+    return () => window.clearTimeout(timer);
+  }, [active, deferNeighbors, onReady, photo, status]);
 
   return (
     <div hidden={!active}>
@@ -159,6 +170,7 @@ export function AdvancedPhotoLightbox({
     const loaded = Array.from(document.images)
       .filter((image) => image.complete && image.naturalWidth > 0)
       .map((image) => image.currentSrc);
+    const thumbnails = loadedThumbnailPrints(loaded);
     let resolution: MediaQueryList;
     const measure = () => {
       const pixelRatio = window.devicePixelRatio;
@@ -171,7 +183,7 @@ export function AdvancedPhotoLightbox({
       if (width > 0 && height > 0) {
         setFrame((current) => {
           if (current?.width === width && current.height === height && current.pixelRatio === pixelRatio) return current;
-          return { width, height, pixelRatio, loaded };
+          return { width, height, pixelRatio, loaded, thumbnails };
         });
       }
     };
@@ -203,6 +215,13 @@ export function AdvancedPhotoLightbox({
   // Keep already-admitted neighbors mounted on navigation. Start new preloads
   // once the selected image has loaded.
   const readyIndex = readyPhoto ? photos.indexOf(readyPhoto) : -1;
+  // Allow a brief close gesture only on entry, and only when every neighbor
+  // already has a decoded preview wide enough for the whole frame.
+  const deferNeighbors = !readyPhoto && !!frame && [photos[index - 1], photos[index + 1]].every(neighbor => {
+    if (!neighbor) return true;
+    const asset = publishedAssetName(neighbor.src);
+    return asset && (frame.thumbnails.get(asset)?.width ?? 0) >= frame.width * frame.pixelRatio;
+  });
   const nearbyIndexes = [index, index + 1, index - 1].filter((candidate) =>
     !prioritizeCurrentPhoto || candidate === index || (readyIndex >= 0 && Math.abs(candidate - readyIndex) <= 1));
 
@@ -306,7 +325,8 @@ export function AdvancedPhotoLightbox({
                 if (!candidate || (!active && !candidate.src.includes("cdn.sanity.io"))) return null;
                 return (
                   <LightboxPhoto key={`${photoIndex}:${candidate.id}:${candidate.src}`} photo={candidate} active={active}
-                    frame={frame} usePilotImages={usePilotImages} onReady={prioritizeCurrentPhoto ? setReadyPhoto : undefined}
+                    frame={frame} usePilotImages={usePilotImages} deferNeighbors={deferNeighbors}
+                    onReady={prioritizeCurrentPhoto ? setReadyPhoto : undefined}
                     preview={openingPreview?.photoId === candidate.id ? openingPreview.src : undefined} />
                 );
               })}
@@ -335,7 +355,7 @@ export function AdvancedPhotoLightbox({
               </button>
             </section>
 
-            <LightboxFilmstrip photos={photos} index={index} onNavigate={onNavigate} />
+            <LightboxFilmstrip photos={photos} index={index} onNavigate={onNavigate} thumbnails={frame?.thumbnails} />
 
             {!layout.withStory && storyPanel}
           </div>

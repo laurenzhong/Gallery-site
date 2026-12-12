@@ -1,7 +1,7 @@
 import { ChevronDown, Images } from "lucide-react";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import type { Photo } from "../data/photos";
-import { imageSrcSet, sizedImageUrl } from "../lib/imageUrl";
+import { imageSrcSet, publishedAssetName, sizedImageUrl } from "../lib/imageUrl";
 import { GalleryThumbnail, GalleryThumbnailsPaused, ScheduleVisiblePhotos } from "./GalleryThumbnail";
 import "./lightboxFilmstrip.css";
 
@@ -10,9 +10,10 @@ type Props = {
   index: number;
   onNavigate: (index: number) => void;
   railOnly?: boolean;
+  thumbnails?: ReadonlyMap<string, { src: string }>;
 };
 
-export function LightboxFilmstrip({ photos, index, onNavigate, railOnly = false }: Props) {
+export function LightboxFilmstrip({ photos, index, onNavigate, railOnly = false, thumbnails }: Props) {
   const [expanded, setExpanded] = useState(true);
   const railId = useId();
   const railRef = useRef<HTMLDivElement>(null);
@@ -65,7 +66,8 @@ export function LightboxFilmstrip({ photos, index, onNavigate, railOnly = false 
         <ScheduleVisiblePhotos value><GalleryThumbnailsPaused value={false}>
         {expanded && photos.map((photo, photoIndex) => {
           const active = photoIndex === index;
-          const preview = photo.mapSrc ?? photo.previewSrc;
+          const asset = thumbnails?.size ? publishedAssetName(photo.src) : undefined;
+          const preview = photo.mapSrc ?? photo.previewSrc ?? (asset ? thumbnails?.get(asset)?.src : undefined);
           return (
             <button className="advanced-lightbox-filmstrip__thumbnail" type="button" key={`${photoIndex}:${photo.id}`}
               aria-label={`${photoIndex + 1}. ${photo.title}`} aria-current={active ? "true" : undefined}

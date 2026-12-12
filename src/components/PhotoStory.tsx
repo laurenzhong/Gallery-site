@@ -10,7 +10,8 @@ import {
 } from "../data/stories";
 import { aboutPortraitSources } from "../lib/aboutPortrait";
 import { photoPath, storyPath } from "../lib/routes";
-import { imageSrcSet, publishedAssetName, sizedImageUrl } from "../lib/imageUrl";
+import { imageSrcSet, publishedAssetName, readingImageSrcSet, sizedImageUrl } from "../lib/imageUrl";
+import { journalCoverSizes } from "../lib/photoSizes";
 
 type PhotoStoryProps = {
   photos: Photo[];
@@ -79,8 +80,8 @@ function StoryEntry({
         <img
           data-reading-cover={priority ? publishedAssetName(photo.src) : undefined}
           src={sizedImageUrl(photo.src, 960, 85)}
-          srcSet={imageSrcSet(photo.src, [360, 600, 800, 960, 1280, 1600, 2000], w => w < 960 ? 84 : 85)}
-          sizes="(max-width: 640px) calc(100vw - 32px), (max-width: 1000px) 92vw, (max-width: 1320px) 46vw, 610px"
+          srcSet={readingImageSrcSet(photo.src, "journal") ?? imageSrcSet(photo.src, [360, 600, 800, 960, 1280, 1600, 2000], w => w < 960 ? 84 : 85)}
+          sizes={journalCoverSizes(photo, align)}
           width={photo.width} height={photo.height} alt={alt} loading={priority ? "eager" : "lazy"}
           fetchPriority={priority ? "high" : undefined} decoding="async"
         />

@@ -1,7 +1,8 @@
 import { PortableText, type PortableTextComponents } from "@portabletext/react";
 import type { Photo } from "../data/photos";
 import type { PhotoStory } from "../data/stories";
-import { avifPhotoSrcSet, avifPhotoUrl, imageSrcSet, publishedAssetName, sizedImageUrl } from "../lib/imageUrl";
+import { avifPhotoSrcSet, avifPhotoUrl, imageSrcSet, publishedAssetName, readingImageSrcSet, sizedImageUrl } from "../lib/imageUrl";
+import { storyCoverSizes } from "../lib/photoSizes";
 import { photoPath } from "../lib/routes";
 import { internalPageHref } from "../lib/pageContentPages";
 
@@ -44,8 +45,8 @@ export function StoryDetail({ photo, story, onOpen }: StoryDetailProps) {
         <img
           data-reading-cover={publishedAssetName(photo.src)}
           src={avifPhotoUrl(photo.src, 2200) ?? sizedImageUrl(photo.src, 2200, 88)}
-          srcSet={avifPhotoSrcSet(photo.src, [1600, 2200, 2400]) ?? imageSrcSet(photo.src, [480, 800, 1000, 1600, 2400], 88)}
-          sizes="(max-width: 640px) calc(100vw - 32px), (max-width: 1180px) 92vw, 1086px"
+          srcSet={readingImageSrcSet(photo.src, "story") ?? imageSrcSet(photo.src, [480, 800, 1000, 1600, 2400], 88)}
+          sizes={storyCoverSizes(photo)}
           alt={photo.altText || `${photo.category} ${photo.title}`}
           width={photo.width}
           height={photo.height}

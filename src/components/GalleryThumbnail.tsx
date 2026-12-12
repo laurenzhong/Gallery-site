@@ -14,15 +14,19 @@ const lookAheadContext = createContext(false);
 export const GalleryThumbnailLookAhead = lookAheadContext.Provider;
 
 const pending = new Map<Element, () => void>();
-const observers = new Map<boolean, IntersectionObserver>();
+const observers = new Map<string, IntersectionObserver>();
 
 function watchThumbnail(image: HTMLImageElement, reveal: () => void, lookAhead: boolean) {
-  const observer = observers.get(lookAhead) ?? new IntersectionObserver((entries) => {
+  // Two rows of full-width grid photos are enough to get a head start
+  // on scrolling without competing with the visible mobile photographs.
+  const mobileGrid = lookAhead && image.closest(".balcony-grid") && window.matchMedia("(max-width: 640px)").matches;
+  const rootMargin = mobileGrid ? "640px 0px" : lookAhead ? "1500px 320px" : "320px 0px";
+  const observer = observers.get(rootMargin) ?? new IntersectionObserver((entries) => {
     for (const entry of entries) {
       if (entry.isIntersecting) pending.get(entry.target)?.();
     }
-  }, { rootMargin: lookAhead ? "1500px 320px" : "320px 0px" });
-  observers.set(lookAhead, observer);
+  }, { rootMargin });
+  observers.set(rootMargin, observer);
   pending.set(image, reveal);
   observer.observe(image);
   return () => {

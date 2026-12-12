@@ -4,6 +4,7 @@ import react from '@vitejs/plugin-react'
 import { build as bundleScript } from 'esbuild'
 import type { GalleryImageRelease } from './scripts/gallery-image-release.ts'
 import { galleryImageBase, galleryImageReleaseFile } from './src/lib/galleryImagePaths.ts'
+import { sharedHomeFormats } from './src/lib/publishedPrints.ts'
 import { cmsHomePublicationQuery, cmsHomePrintSections, cmsHomeEntryModules } from './src/lib/cmsQueries.ts'
 import archiveSnapshot from "./src/data/yearArchive.json" with { type: "json" }
 import { Agent } from 'node:https'
@@ -143,7 +144,8 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
       const queryUrl = sanityReadQueryUrl(projectId, dataset, pageContentMode === 'stable' ? entryQuery
         : `{...(${entryQuery}), "printSections": ${cmsHomePrintSections}, "homePage": ${cmsHomeEntryModules}}`.replace(/\s+/g, ' '))
       const assetBase = 'https://cdn.sanity.io/images/' + projectId + '/' + dataset + '/'
-      const { mirror, desktopMirror, coverFrame, printPreviews, homeFormats } = images?.entry ?? {}
+      const { mirror, desktopMirror, coverFrame, printPreviews } = images?.entry ?? {}
+      const homeFormats = images && sharedHomeFormats(images.entry.homeFormats, images.files, images.archiveAvifs)
       const fontFace = (name: string, style: string) => {
         const bytes = readFileSync(new URL('./src/assets/photography-fonts/' + name + '.woff2', import.meta.url))
         return "@font-face{font-family:" + name + ";font-style:" + style + ";font-weight:600;font-display:block;src:url(data:font/woff2;base64," + bytes.toString('base64') + ") format('woff2')}"
@@ -261,7 +263,7 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
                 const hero = [page?.heroPhoto, ...(page?.sections ?? [])
                   .filter(slot => slot.type === 'heroSlot' && slot.isVisible !== false).map(slot => slot.photo)]
                   .find(photo => photo?.id && photo.title && photo.src && !photo.isHidden && photo.categoryIsVisible !== false);
-                showCover(hero, ${renditions(balconyHeroImage)});
+                showCover(hero, ${renditions({ ...balconyHeroImage, sizes: '100vw' })});
                 return result;
               }).catch(() => undefined);
             } else preload(pagesUrl);

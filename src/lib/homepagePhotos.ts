@@ -142,6 +142,9 @@ function schedule() {
     } else if (!active.length && !warmed) {
       const next = items.filter(item => item.nearby).sort((a, b) => distance(a) - distance(b))[0];
       if (!next || !hasSettled()) return;
+      // Wait for reading intent before fetching a large, still offscreen
+      // square crop. Visible photos always go through the queue above.
+      if (!hasScrolled && next.strip?.classList.contains("gallery-rail--square")) return;
       // Warm one nearby image after scrolling stops, at low priority.
       warmed = true;
       start(next);

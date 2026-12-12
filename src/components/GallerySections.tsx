@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import type { Photo } from "../data/photos";
 import type { HomepageContentSection, HomepageLayout } from "../lib/homepageLayout";
 import { homeGalleryJpegWidths } from "../lib/publishedPrints";
+import { featureCardSizes, squareRailSizes } from "../lib/photoSizes";
 import { homeFormatSrcSet, publishedAssetName, imageSrcSet, sizedImageUrl } from "../lib/imageUrl";
 import { DocumentPrintFormats } from "../lib/printFormats";
 import { enablePinnedGalleryScroll } from "../lib/pinnedGalleryScroll";
@@ -131,8 +132,8 @@ function GalleryRail({
             <GalleryThumbnail
               homepageSlot={`${group.id}:rail:${index}`}
               src={sizedImageUrl(photo.src, group.variant === "square" ? 720 : 980)}
-              srcSet={imageSrcSet(photo.src, group.variant === "square" ? [420, 720, 960] : [640, 980, 1320])}
-              sizes={group.variant === "square" ? "(max-width: 640px) 48vw, 25vw" : "(max-width: 640px) 82vw, 34vw"}
+              srcSet={imageSrcSet(photo.src, group.variant === "square" ? [480, 640, 960, 1400, 1920] : [640, 980, 1320])}
+              sizes={group.variant === "square" ? squareRailSizes(photo) : "(max-width: 640px) 82vw, 34vw"}
               alt={`${photo.category} ${photo.title}`}
               loading="lazy"
               decoding="async"
@@ -351,11 +352,11 @@ function SectionTitle({ title, description }: { title?: string; description?: st
   );
 }
 
-function FeatureCardImage({ photo, title, homepageSlot }: { photo: Photo; title: string; homepageSlot?: string }) {
+function FeatureCardImage({ photo, title, count, homepageSlot }: { photo: Photo; title: string; count: number; homepageSlot?: string }) {
   const [loaded, setLoaded] = useState(false);
   const documentFormats = useContext(DocumentPrintFormats);
   const formats = documentFormats ?? (typeof window !== "undefined" ? window.__photographyEntry?.formats : undefined);
-  const avifSrcSet = homeFormatSrcSet(photo.src, formats);
+  const cardSrcSet = homeFormatSrcSet(photo.src, formats, 1200);
 
   // Production uses Sanity and does not include the local source photos.
   if (import.meta.env.PROD && photo.src.startsWith("/photos/")) return null;
@@ -364,11 +365,11 @@ function FeatureCardImage({ photo, title, homepageSlot }: { photo: Photo; title:
     <GalleryThumbnail
       homepageSlot={homepageSlot}
       src={sizedImageUrl(photo.src, 900, 82)}
-      srcSet={avifSrcSet ?? imageSrcSet(photo.src, [520, 820, 1100], 82)}
-      sizes="(max-width: 640px) 100vw, 33vw"
+      srcSet={cardSrcSet ?? imageSrcSet(photo.src, [520, 820, 1100], 82)}
+      sizes={featureCardSizes(photo, count)}
       alt={photo.altText || `${title} ${photo.title}`}
-        width={photo.width}
-        height={photo.height}
+      width={photo.width}
+      height={photo.height}
       loading="lazy"
       fetchPriority="low"
       decoding="async"
@@ -430,7 +431,7 @@ export function PageSections({
               <div className="feature-grid" data-card-count={section.cards.length}>{section.cards.map((card, cardIndex) => {
                 const cardContent = (
                   <>
-                    <FeatureCardImage key={card.photo.src} photo={card.photo} title={card.title} homepageSlot={`${section.id}:card:${cardIndex}`} />
+                    <FeatureCardImage key={card.photo.src} photo={card.photo} title={card.title} count={section.cards.length} homepageSlot={`${section.id}:card:${cardIndex}`} />
                     <span>{card.title}{card.href && card.linkLabel && <small>{card.linkLabel}</small>}</span>
                   </>
                 );
@@ -668,7 +669,7 @@ export function GallerySections({ photos, homepageLayout, onOpen }: GallerySecti
         {featureCards.map(({ id, title, photo, href }) => {
           const cardContent = (
             <>
-              <FeatureCardImage key={photo.src} photo={photo} title={title} />
+              <FeatureCardImage key={photo.src} photo={photo} title={title} count={featureCards.length} />
               <span>{title}</span>
             </>
           );

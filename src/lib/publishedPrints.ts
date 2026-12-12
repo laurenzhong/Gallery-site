@@ -16,3 +16,16 @@ export type PrintFormat = "jpg" | "webp" | "avif";
 export function printPath(asset: string, width: number, format: PrintFormat = width >= 960 ? "jpg" : "webp") {
   return `${printDirectory}/${asset}/${width}.${format}`;
 }
+
+// Only share the Archive URL when the release certifies identical bytes.
+// Keep the immutable home URL if either file is missing or re-encoded.
+export function sharedHomeFormats(formats: Record<string, HomePrint[]>, files: Record<string, string>, archiveAvifs: Record<string, number[]>) {
+  return Object.fromEntries(Object.entries(formats).map(([asset, prints]) => [
+    asset,
+    prints.map(print => {
+      if (typeof print === "number" || !archiveAvifs[asset]?.includes(print.width)) return print;
+      const hash = files[homePrintPath(asset, print)];
+      return hash && hash === files[printPath(asset, print.width, "avif")] ? print.width : print;
+    }),
+  ]));
+}
