@@ -246,20 +246,29 @@ export async function homePrintPreviews(sections: HomePrintSection[], base: stri
   return { previews, formats };
 }
 
-// Archive grids reuse the same photos at 640/960; generate those AVIFs once so
-// the grid does not call the on-demand encoder for every tile.
+// Covers need one AVIF for every fallback width, including the actual
+// last width of a smaller original. Avoid duplicate terminal encodings.
+export function avifWidths(maximum: number) {
+  const archive = [480, 640, 960, 1400].filter(w => w <= maximum);
+  const detail = [1200, 1400, 1600, 1920].filter(w => w <= maximum);
+  if (maximum > 0 && maximum < 1920 && !archive.includes(maximum) && !detail.includes(maximum)) {
+    (maximum < 1200 ? archive : detail).push(maximum);
+  }
+  return { archive, detail };
+}
+
 export async function buildPrintAvifs(prints: Prepared, base: string, destination: string, keepPublished: (file: string) => boolean) {
   const archiveAvifs: Prepared = {};
   const printAvifs: Prepared = {};
   const pending = Object.entries(prints).values();
   async function worker() {
     for (const [asset, available] of pending) {
-      const maximum = available.at(-1) ?? 0;
+      const { archive, detail } = avifWidths(available.at(-1) ?? 0);
       for (const { widths, quality, index } of [
-        { widths: [480, 640, 960, 1400], quality: 70, index: archiveAvifs },
-        { widths: [1200, 1400, 1600, 1920], quality: 75, index: printAvifs },
+        { widths: archive, quality: 70, index: archiveAvifs },
+        { widths: detail, quality: 75, index: printAvifs },
       ]) {
-        for (const width of widths.filter(candidate => candidate <= maximum)) {
+        for (const width of widths) {
           const relative = quality === 70 ? printPath(asset, width, "avif") : avifPrintPath(asset, width);
           if (keepPublished(relative)) {
             (index[asset] ??= []).push(width);
@@ -272,8 +281,13 @@ export async function buildPrintAvifs(prints: Prepared, base: string, destinatio
             const bytes = previous ?? await cachedGalleryImage(`print:${asset}:${width}:${quality}:${effort}`, async () => {
               const url = new URL(base + asset);
               url.search = `w=${width}&q=96&fm=jpg&fit=max`;
-              const source = await readGallerySource(url, response => response.arrayBuffer(), { Accept: "image/jpeg" }, 15000);
-              return sharp(Buffer.from(source)).avif({ quality, effort }).toBuffer();
+              const source = await readGallerySource(url, async response => {
+                const bytes = Buffer.from(await response.arrayBuffer());
+                const meta = await sharp(bytes).metadata();
+                if (meta.format !== "jpeg" || meta.width !== width) throw Error("Unexpected AVIF source format or width");
+                return bytes;
+              }, { Accept: "image/jpeg" }, 15000);
+              return sharp(source).avif({ quality, effort }).toBuffer();
             });
             await writeFile(join(destination, relative), bytes);
             (index[asset] ??= []).push(width);

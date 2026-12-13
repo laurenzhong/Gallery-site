@@ -12,6 +12,13 @@ import { homePrintPreviews, readGallerySource } from "./build-published-prints.t
 import { cachedGalleryImage } from "./gallery-image-cache.ts"
 import type { GalleryImageRelease, ImageMirror } from "./gallery-image-release.ts"
 
+// A detailed photo can exceed 64 KiB at every mobile width. Prefer the
+// original lightweight choice, then downsample the smallest usable source.
+export function homePreviewSource<T extends { width: number; source: Buffer }>(images: T[], originalWidth: number) {
+  const mobile = images.filter(i => i.width >= Math.min(640, originalWidth) && i.width <= 960)
+  return mobile.findLast(i => i.source.length <= 64 * 1024) ?? mobile[0]
+}
+
 export async function buildEntryImages(
   projectId: string,
   dataset: string,
@@ -60,7 +67,7 @@ export async function buildEntryImages(
     }
     for (const { source, fileName } of images) emit(fileName, source)
     if (format === "webp") {
-      const frame = images.findLast(i => i.width >= Math.min(640, hero.width) && i.width <= 960 && i.source.length <= 64 * 1024)
+      const frame = homePreviewSource(images, hero.width)
       if (frame) {
         // The CDN supplies the full responsive cover. Embed only a smaller
         // first frame so it can paint while that request is in flight.

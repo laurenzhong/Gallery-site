@@ -61,7 +61,7 @@ export async function buildBalconyImages(page: CmsPageContent, assetBase: string
         () => resize(32).webp({ quality: 45 }).toBuffer());
       const photo = await renditions(portrait ? [400, 640, 800, 1200, 1600] : [480, 800, 1200, 1600, 2000, 2400], "webp");
       const hash = createHash("sha256").update(base).digest("hex").slice(0, 12);
-      const frameFile = "assets/cover-" + (portrait ? 320 : 480) + "-" + hash + ".avif";
+      const frameFile = "assets/cover-" + Math.min(meta.width, portrait ? 320 : 480) + "-" + hash + ".avif";
       emit(frameFile, base);
       assets.photos.push({ ...photo, firstFrameUrl: galleryImageFile(frameFile),
         placeholder: "data:image/webp;base64," + placeholder.toString("base64") });

@@ -18,8 +18,11 @@ Keep `GALLERY_ACTIONS_TOKEN` (only Gallery-site, Actions read/write) and
 The Worker needs no Bunny, Sanity API, or Vercel credentials.
 
 After testing dispatch, edit the existing Sanity production rebuild webhook
-in place. Keep its dataset, create/update/delete events and document filter,
-with drafts and versions disabled. Set the URL to
+in place. Keep its dataset, create/update/delete events and existing document
+types, with drafts and versions disabled. Verify that the live filter also
+includes `exhibitionProgram`, `lightClockSettings`, `yearbookSettings`,
+`archiveSettings` and `atlasSettings`. A repository update cannot change the
+live webhook filter. Set the URL to
 `https://queenstown-image-dispatch.3552219514.workers.dev/sanity`, use POST,
 set the projection to `{_id, _type}`, and use the same signing secret as the
 Worker. Leave the AI webhook alone. Do not add a second deploy webhook.
@@ -89,7 +92,8 @@ npm run deploy:trigger
 
 ## Create Or Update The Sanity Webhook
 
-The repository includes a setup script:
+The following fallback script can replace a webhook. Do not run it to
+check an existing dispatcher or to update its filter.
 
 ```bash
 npm run deploy:webhook
@@ -98,7 +102,7 @@ npm run deploy:webhook
 It creates or updates a Sanity webhook with this filter:
 
 ```groq
-_type in ["photo", "story", "siteSettings", "category", "homepageLayout", "photobalconyLayout", "pageLayout", "pageContent", "siteCopy"]
+_type in ["photo", "story", "siteSettings", "category", "homepageLayout", "photobalconyLayout", "pageLayout", "pageContent", "siteCopy", "exhibitionProgram", "lightClockSettings", "yearbookSettings", "archiveSettings", "atlasSettings"]
 ```
 
 The webhook posts to `VERCEL_DEPLOY_HOOK_URL` whenever one of those documents is

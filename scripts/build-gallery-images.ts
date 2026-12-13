@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { buildEntryImages } from "./build-entry-images.ts";
 import { buildPrintAvifs, copyPrints, preparePrints } from "./build-published-prints.ts";
-import { galleryImageChecksums } from "./gallery-image-manifest.ts";
+import { galleryImageChecksums, verifyImageReferences } from "./gallery-image-manifest.ts";
 import { downloadGalleryImageRelease, parseGalleryImageRelease, type GalleryImageRelease } from "./gallery-image-release.ts";
 
 function sorted<T>(index: Record<string, T>) {
@@ -61,9 +61,7 @@ const avifStart = performance.now();
 const { archiveAvifs, printAvifs } = await buildPrintAvifs(prepared.prints, base, directory, keepPublished);
 console.log(`Archive and lightbox AVIFs: ${Math.round((performance.now() - avifStart) / 1000)}s`);
 
-const generated = await galleryImageChecksums(directory);
-// Keep the verified bytes at an existing URL across encoder platforms.
-for (const file of Object.keys(generated)) keepPublished(file);
+const generated = await galleryImageChecksums(directory, keepPublished);
 const release: GalleryImageRelease = {
   schema: 1,
   project, dataset, pageContentMode,
@@ -78,5 +76,6 @@ const release: GalleryImageRelease = {
 };
 const json = JSON.stringify(release);
 parseGalleryImageRelease(json);
+await verifyImageReferences(release);
 await writeFile(join(directory, "release.json"), json);
 console.log(`Prepared ${Object.keys(release.files).length} files, reused ${Object.keys(reused).length} published variants, in ${resolve(directory)}`);

@@ -54,9 +54,11 @@ test("the exhibition placeholder follows only the first visible cover and its ve
   assert.equal(request.mock.callCount(), 1);
 
   const warn = t.mock.method(console, "warn", () => {});
-  assert.equal(await exhibitionPreviewStyle(published, { [path]: "0".repeat(64) }), "");
+  const unavailable = [];
+  assert.equal(await exhibitionPreviewStyle(published, { [path]: "0".repeat(64) }, asset => unavailable.push(asset)), "");
   request.mock.mockImplementation(async () => new Response(null, { status: 404 }));
-  assert.equal(await exhibitionPreviewStyle(published, files), "");
+  assert.equal(await exhibitionPreviewStyle(published, files, asset => unavailable.push(asset)), "");
+  assert.deepEqual(unavailable, [name, name]);
   assert.equal(warn.mock.callCount(), 2);
 });
 

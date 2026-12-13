@@ -3,9 +3,9 @@ import { execFile } from "node:child_process";
 import path from "node:path";
 import { promisify } from "node:util";
 import { galleryPresentations } from "../src/lib/homepageLayout.ts";
+import { usesPublishedPageContent } from "../src/lib/pageContentPages.ts";
 
 const projectRoot = path.resolve(import.meta.dirname, "..");
-const requirePages = process.argv.includes("--require");
 const execFileAsync = promisify(execFile);
 const pageKeys = new Set(["home", "photobalcony", "archive", "map", "journal", "about"]);
 
@@ -163,8 +163,10 @@ function validatePhotobalcony(page, photos) {
 await loadEnvFile(".env.local");
 await loadEnvFile(".env");
 
-const projectId = process.env.SANITY_STUDIO_PROJECT_ID ?? process.env.VITE_SANITY_PROJECT_ID;
-const dataset = process.env.SANITY_STUDIO_DATASET ?? process.env.VITE_SANITY_DATASET ?? "production";
+const requirePages = process.argv.includes("--require") ||
+  (process.argv.includes("--release") && usesPublishedPageContent(process.env.VITE_PAGE_CONTENT_MODE));
+const projectId = process.env.VITE_SANITY_PROJECT_ID ?? process.env.SANITY_STUDIO_PROJECT_ID;
+const dataset = process.env.VITE_SANITY_DATASET ?? process.env.SANITY_STUDIO_DATASET ?? "production";
 if (!projectId || projectId === "your_sanity_project_id" || projectId === "yourprojectid") {
   fail("Sanity project is not configured");
 }

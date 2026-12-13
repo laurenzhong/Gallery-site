@@ -106,6 +106,15 @@ function routeAssetPreloadPlugin(mapCatalogUrl: string | undefined): Plugin {
       }))
       const printAssets = assetsFor(chunks.find(chunk => chunk.facadeModuleId?.endsWith('/archivePrintView.ts')))
       const prints = [...printAssets].filter(file => !shell.has(file) && !routes['/archive'].includes(file))
+      // Keep the budget check independent of content hashes and chunk names.
+      // Only public asset names leave the build, never local source paths.
+      const printModules = /\/components\/explore\/(?:frames\.json|archiveFrames\.ts|archivePrintView\.ts|Prints\.tsx|PrintGrid\.tsx|printColours\.ts|prints\.css)(?:\?|$)/
+      const printChunks = chunks.filter(chunk => chunk.moduleIds.some(id => printModules.test(id.replaceAll('\\', '/'))))
+        .map(chunk => chunk.fileName)
+      this.emitFile({
+        type: 'asset', fileName: '.vite/route-preloads.json',
+        source: JSON.stringify({ shell: [...shell], routes, prints, printChunks }),
+      })
       // The public atlas has a static document. Let the HTML preload scanner
       // discover its files without running the bootstrap for every gallery page.
       const atlasLinks = routes['/map'].map(file => file.endsWith('.css')
@@ -381,7 +390,10 @@ export default defineConfig(async ({ mode, command, isSsrBuild }): Promise<UserC
       async generateBundle() {
         const photoShell = styledEntryShell().replace(/(<script id="gallery-cms-preload"[^>]*>[\s\S]*?<\/script>)([\s\S]*?)(<\/body>)/,
           (_match, preload: string, rest: string, end: string) => rest + preload + end)
-        const preview = images ? await exhibitionPreviewStyle(features, images.files) : ''
+        const preview = images ? await exhibitionPreviewStyle(features, images.files, asset => {
+          // Distinguish a failed CDN read from a template dropping a verified preview.
+          this.emitFile({ type: 'asset', fileName: 'unavailable-preview.json', source: JSON.stringify(asset) })
+        }) : ''
         this.emitFile({ type: 'asset', fileName: 'photography.html', source: photoShell.replace('</head>', () => preview + '</head>') })
         this.emitFile({ type: 'asset', fileName: 'entry.html', source: archiveShell() });
         if (images) {

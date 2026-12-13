@@ -6,7 +6,7 @@ import { printPath } from "../src/lib/publishedPrints.ts";
 
 // Only the home document needs this preview. Key the style by asset so a
 // live programme change cannot leave the previous image behind a new cover.
-export async function exhibitionPreviewStyle(documents: GalleryFeatureDocuments, files: Record<string, string>) {
+export async function exhibitionPreviewStyle(documents: GalleryFeatureDocuments, files: Record<string, string>, onUnavailable?: (asset: string) => void) {
   if (!documents.exhibitionProgram && !documents.availableCovers) return "";
   const program = resolveGalleryFeatures(documents).exhibitionProgram;
   const cover = program.editions[0]?.cover;
@@ -25,6 +25,7 @@ export async function exhibitionPreviewStyle(documents: GalleryFeatureDocuments,
     }
     return `<style>.featured-exhibition[data-print="${asset}"]{background-image:url(data:image/webp;base64,${bytes.toString("base64")})}</style>`;
   } catch (error) {
+    onUnavailable?.(asset);
     console.warn("Exhibition preview unavailable. The full cover will still load.", String(error));
     return "";
   }

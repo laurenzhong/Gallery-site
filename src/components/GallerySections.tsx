@@ -360,7 +360,9 @@ function FeatureCardImage({ photo, title, count, homepageSlot }: { photo: Photo;
   const formats = documentFormats ?? (typeof window !== "undefined" ? window.__photographyEntry?.formats : undefined);
   const cardSrcSet = homeFormatSrcSet(photo.src, formats, 1200);
   const homepage = useContext(HomepagePhotoLoading);
-  const fallback = homepage && homepageSlot && cardSrcSet ? coverPrints(photo.src)?.fallback : undefined;
+  // A newly selected card may already have archive prints but no home
+  // renditions yet. Keep AVIF separate from the native fallback then too.
+  const prints = homepage && homepageSlot ? coverPrints(photo.src) : undefined;
 
   // Production uses Sanity and does not include the local source photos.
   if (import.meta.env.PROD && photo.src.startsWith("/photos/")) return null;
@@ -369,8 +371,8 @@ function FeatureCardImage({ photo, title, count, homepageSlot }: { photo: Photo;
     <GalleryThumbnail
       homepageSlot={homepageSlot}
       src={sizedImageUrl(photo.src, 900, 82)}
-      homepageAvif={fallback ? cardSrcSet : undefined}
-      srcSet={fallback ?? cardSrcSet ?? imageSrcSet(photo.src, [520, 820, 1100], 82)}
+      homepageAvif={prints ? cardSrcSet ?? prints.avif : undefined}
+      srcSet={prints?.fallback ?? cardSrcSet ?? imageSrcSet(photo.src, [520, 820, 1100], 82)}
       sizes={featureCardSizes(photo, count)}
       alt={photo.altText || `${title} ${photo.title}`}
       width={photo.width}

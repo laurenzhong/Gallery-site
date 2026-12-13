@@ -51,13 +51,10 @@ Check whether the configured Sanity dataset has the expected imported content:
 npm run cms:status
 ```
 
-If an older dataset has a hero flag but no `Site Settings → 首页主视觉照片`,
-repair the singleton reference with a dry run first, then apply it:
-
-```bash
-npm run cms:backfill-hero
-node scripts/backfill-site-settings-hero.mjs --apply
-```
+In published mode, the page hero in `pageContent-home` takes priority.
+An unset Site Settings fallback is a warning when the page hero is valid.
+Stable mode requires the Site Settings hero. A configured but broken
+reference fails the check in either mode where it is used.
 
 Run the full content sync after `.env.local` is configured:
 
@@ -83,7 +80,9 @@ The public site uses local static data as a fallback. When `VITE_SANITY_PROJECT_
 npm run build
 ```
 
-The build script syncs photos, runs TypeScript, and creates the production output in `dist/`.
+The build syncs photos, builds Studio and the public site, and checks the
+generated homepage and route sizes. Run `npm run verify:performance` to
+repeat those checks against the existing build.
 
 ## Photo Sync
 
@@ -127,10 +126,12 @@ Narrative and EXIF-like sample content lives in `src/data/stories.ts`.
 
 ## Verification Checklist
 
-Before handing off changes:
+Before handing off a release, match the target CMS and image configuration
+and follow the [release and performance checklist](docs/performance-release.md).
+The following command includes a production build and makes no deployment.
 
 ```bash
-npm run build
+npm run verify:release
 ```
 
 For a local, network-independent content check, run:

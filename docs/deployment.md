@@ -21,6 +21,11 @@ Vercel should detect this as a Vite project.
 | Output Directory | `dist` |
 | Install Command | `npm install` |
 
+Before a release, run [the release checks](performance-release.md) using the
+same content mode and image release as the deployment. Keep the hosted build
+command as `npm run build` so the homepage and bundle checks in `postbuild`
+also run on CMS-triggered rebuilds.
+
 ## Vercel Environment Variables
 
 Set the public frontend variables:
@@ -185,12 +190,10 @@ This keeps local tokens, generated builds, source photos, synced public photos, 
 
 ## Production Verification
 
-Before pushing:
+Before pushing, run the [release checks](performance-release.md).
 
 ```bash
-npm run lint
-npm run build
-npm run cms:status
+npm run verify:release
 ```
 
 Expected CMS status:

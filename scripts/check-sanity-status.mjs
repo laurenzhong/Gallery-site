@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { execFile } from "node:child_process";
 import path from "node:path";
 import { promisify } from "node:util";
+import { checkSanityStatus, sanityStatusUrl } from "./sanity-status.mjs";
 
 const projectRoot = path.resolve(import.meta.dirname, "..");
 const execFileAsync = promisify(execFile);
@@ -46,32 +47,18 @@ async function loadEnv() {
 }
 
 function getConfig() {
-  const projectId = process.env.SANITY_STUDIO_PROJECT_ID ?? process.env.VITE_SANITY_PROJECT_ID;
-  const dataset = process.env.SANITY_STUDIO_DATASET ?? process.env.VITE_SANITY_DATASET ?? "production";
+  const projectId = process.env.VITE_SANITY_PROJECT_ID ?? process.env.SANITY_STUDIO_PROJECT_ID;
+  const dataset = process.env.VITE_SANITY_DATASET ?? process.env.SANITY_STUDIO_DATASET ?? "production";
   const token = process.env.SANITY_WRITE_TOKEN ?? process.env.SANITY_AUTH_TOKEN;
 
-  return { projectId, dataset, token };
+  return { projectId, dataset, token, mode: process.env.VITE_PAGE_CONTENT_MODE };
 }
 
 function isMissingProjectId(projectId) {
   return !projectId || projectId === "your_sanity_project_id" || projectId === "yourprojectid";
 }
 
-async function fetchStatusCounts({ projectId, dataset, token }) {
-  const query = `{
-    "categories": count(*[_type == "category"]),
-    "photos": count(*[_type == "photo"]),
-    "photosWithImages": count(*[_type == "photo" && defined(image.asset)]),
-    "stories": count(*[_type == "story"]),
-    "siteSettings": count(*[_type == "siteSettings"]),
-    "pageLayouts": count(*[_type == "pageLayout"]),
-    "siteCopy": count(*[_type == "siteCopy"]),
-    "siteHeroCount": count(*[_type == "siteSettings" && defined(heroPhoto._ref)]),
-    "heroPhotos": count(*[_type == "photo" && isHero == true])
-  }`;
-  const url = new URL(`https://${projectId}.api.sanity.io/v2025-02-19/data/query/${dataset}`);
-  url.searchParams.set("query", query);
-
+async function fetchStatusCounts({ url, token }) {
   const response = await fetch(url, {
     headers: token ? { Authorization: `Bearer ${token}` } : undefined,
     signal: AbortSignal.timeout(15000),
@@ -85,21 +72,7 @@ async function fetchStatusCounts({ projectId, dataset, token }) {
   return payload.result;
 }
 
-async function fetchStatusCountsWithPowerShell({ projectId, dataset, token }) {
-  const query = `{
-    "categories": count(*[_type == "category"]),
-    "photos": count(*[_type == "photo"]),
-    "photosWithImages": count(*[_type == "photo" && defined(image.asset)]),
-    "stories": count(*[_type == "story"]),
-    "siteSettings": count(*[_type == "siteSettings"]),
-    "pageLayouts": count(*[_type == "pageLayout"]),
-    "siteCopy": count(*[_type == "siteCopy"]),
-    "siteHeroCount": count(*[_type == "siteSettings" && defined(heroPhoto._ref)]),
-    "heroPhotos": count(*[_type == "photo" && isHero == true])
-  }`;
-  const url = new URL(`https://${projectId}.api.sanity.io/v2025-02-19/data/query/${dataset}`);
-  url.searchParams.set("query", query);
-
+async function fetchStatusCountsWithPowerShell({ url, token }) {
   const command = [
     "$headers = @{}",
     "if ($env:SANITY_STATUS_TOKEN) { $headers.Authorization = \"Bearer $env:SANITY_STATUS_TOKEN\" }",
@@ -143,7 +116,8 @@ async function getStatusCounts(config) {
 async function main() {
   await loadEnv();
 
-  const { projectId, dataset, token } = getConfig();
+  const config = getConfig();
+  const { projectId, dataset, token } = config;
 
   console.log("Sanity CMS status");
   console.log(`Dataset: ${dataset}`);
@@ -153,49 +127,19 @@ async function main() {
   if (isMissingProjectId(projectId)) {
     console.log("Status: not configured");
     console.log("Add SANITY_STUDIO_PROJECT_ID and VITE_SANITY_PROJECT_ID to .env.local before remote checks.");
+    process.exitCode = 1;
     return;
   }
 
-  const result = await getStatusCounts({ projectId, dataset, token });
+  const result = await getStatusCounts({ url: sanityStatusUrl(config), token });
+  const { counts, issues, warnings } = checkSanityStatus(result, config);
 
   console.log("Remote counts:");
-  console.log(JSON.stringify(result, null, 2));
-
-  const issues = [];
-
-  if (result.categories < 1) {
-    issues.push("No categories found.");
-  }
-
-  if (result.photos < 1) {
-    issues.push("No photos found.");
-  }
-
-  if (result.photosWithImages < result.photos) {
-    issues.push(`Image upload is incomplete: ${result.photosWithImages}/${result.photos} photos have images.`);
-  }
-
-  if (result.siteSettings < 1) {
-    issues.push("No site settings document found.");
-  }
-
-  if (result.pageLayouts < 2) {
-    issues.push(`Expected homepage and Photobalcony page layouts, found ${result.pageLayouts}.`);
-  }
-
-  if (result.siteCopy < 1) {
-    issues.push("No site copy document found.");
-  }
-
-  if (result.heroPhotos !== 1) {
-    issues.push(`Expected exactly 1 homepage hero photo, got ${result.heroPhotos}.`);
-  }
-
-  if (result.siteHeroCount !== 1) {
-    issues.push(`Expected exactly 1 Site Settings hero reference, got ${result.siteHeroCount}.`);
-  }
+  console.log(JSON.stringify(counts, null, 2));
+  for (const warning of warnings) console.warn(`Warning: ${warning}`);
 
   if (issues.length > 0) {
+    process.exitCode = 1;
     console.log("Status: connected, but content needs attention.");
     for (const issue of issues) {
       console.log(`- ${issue}`);
