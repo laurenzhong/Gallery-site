@@ -1,10 +1,22 @@
 import type { Photo } from "../../data/photos";
 import { fieldArea, photoKey, type FieldArea } from "./fieldLinks.ts";
 
-export function canReturnToMap() {
-  if (!window.document.referrer || window.history.length < 2) return false;
+export function readerBackTarget() {
+  if (!window.document.referrer || window.history.length < 2) return;
   const referrer = new URL(window.document.referrer);
-  return referrer.origin === window.location.origin && /^\/map\/?$/.test(referrer.pathname);
+  if (referrer.origin !== window.location.origin) return;
+  if (/^\/map\/?$/.test(referrer.pathname)) return "map";
+  if (/^\/field-notes\/?$/.test(referrer.pathname) && referrer.searchParams.has("photo")) return "photo";
+}
+
+// A print can illustrate several stations. Prefer the one the viewer opened
+// from, even if the reader's debounced URL has not caught up to the scroll.
+export function readerPhotoReturn(entries: { photos: Photo[] }[], id: string, openedAt?: number) {
+  const matches = (photo: Photo) => photo.id === id || photo.legacyId === id;
+  const current = openedAt ?? Number(new URLSearchParams(window.location.search).get("stop"));
+  const index = entries[current]?.photos.some(matches) ? current : entries.findIndex(entry => entry.photos.some(matches));
+  if (index < 0) return;
+  return { index, photo: entries[index].photos.find(matches)!, keepPosition: index === openedAt };
 }
 
 export function readerVisible() {

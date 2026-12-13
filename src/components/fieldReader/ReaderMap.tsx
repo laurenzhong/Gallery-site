@@ -62,14 +62,23 @@ function cluster(points: Point[], current: number, zoom: number) {
 
 export function ReaderMap({ entries, current, sample, overview, onMode, onJump }: MapProps) {
   const box = useRef<HTMLDivElement>(null);
-  const [{ width, height }, setSize] = useState({ width: 0, height: 0 });
+  const [{ width, height, obstacles }, setSize] = useState({
+    width: 0, height: 0, obstacles: [] as { left: number; top: number; right: number; bottom: number }[],
+  });
   const [offset, setOffset] = useState(1);
   useLayoutEffect(() => {
     const node = box.current!;
-    function resize() { setSize({ width: node.clientWidth, height: node.clientHeight }); }
+    const overlays = Array.from(node.querySelectorAll<HTMLElement>(".fn-key, .fn-controls, .fn-credit, .fn-coords, .fn-station"));
+    function resize() {
+      const obstacles = overlays.filter(el => el.offsetWidth).map(el => ({
+        left: el.offsetLeft, top: el.offsetTop, right: el.offsetLeft + el.offsetWidth, bottom: el.offsetTop + el.offsetHeight,
+      }));
+      setSize({ width: node.clientWidth, height: node.clientHeight, obstacles });
+    }
     resize();
     const observer = new ResizeObserver(resize);
     observer.observe(node);
+    overlays.forEach(el => observer.observe(el));
     return () => observer.disconnect();
   }, []);
 
@@ -88,8 +97,8 @@ export function ReaderMap({ entries, current, sample, overview, onMode, onJump }
   const cursor = project(coordinate);
   const center = overview ? bounds : cursor;
   const viewLeft = center.x * scale - width / 2;
-  // Centre the small map between the legend and the attribution strip.
-  const viewTop = center.y * scale - (height / 2 + (overview || (trail && height < 255) ? 18 : 0));
+  // Keep the attribution clear of the last few stations on short screens.
+  const viewTop = center.y * scale - (height - 20) / 2;
   const line = useMemo(() => trail ? path.map(point =>
     `${(point.x * scale - x).toFixed(2)},${(point.y * scale - y).toFixed(2)}`).join(" ") : "", [trail, scale, x, y]);
   const groups = useMemo(() => cluster(points, current, scale), [points, current, scale]);
@@ -119,7 +128,11 @@ export function ReaderMap({ entries, current, sample, overview, onMode, onJump }
           const next = active ? group.ids.find(id => id > current) ?? group.ids[1] ?? current : i;
           const count = group.ids.length;
           const cx = group.x * scale, cy = group.y * scale;
-          if (cx - viewLeft < 8 || cx - viewLeft > width - 8 || cy - viewTop < 8 || cy - viewTop > height - 8) return null;
+          const px = cx - viewLeft, py = cy - viewTop;
+          const right = px + (count > 1 ? 27 : 17);
+          if (px < 17 || right > width || py < 21 || py + 17 > height) return null;
+          if (obstacles.some(rect => px - 17 < rect.right && right > rect.left &&
+            py - 21 < rect.bottom && py + 17 > rect.top)) return null;
           return <button type="button" key={i} style={{ left: cx - x, top: cy - y }}
             data-count={count > 1 ? count : undefined} aria-current={active}
             aria-label={`${count > 1 ? "同区 " + count + (trail ? " 站，" : " 张，") : ""}查看 ${entries[next].title}`}
@@ -127,6 +140,11 @@ export function ReaderMap({ entries, current, sample, overview, onMode, onJump }
         })}
       </div>
     </div>}
+    <a className="fn-station" href={entries[current].mapHref} aria-live="polite"
+      aria-label={`在地图上查看${entries[current].title}`}>
+      <b>{numberLabel(current)}<span> / {entries.length.toString().padStart(2, "0")}</span></b>
+      {trail && entries[current].title} ↗
+    </a>
     {distances && <div className="fn-key">
       <span>已走 <b>{distances.travelled} km</b></span>
       <span>余程 <b>{distances.remaining} km</b></span>

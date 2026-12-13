@@ -1,4 +1,5 @@
 import "../styles/trailRoute.css";
+import "../styles/routeMarkers.css";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import L, { type LayerGroup, type Map as LeafletMap, type Marker, type Polyline } from "leaflet";
 import "leaflet/dist/leaflet.css";
@@ -7,6 +8,8 @@ import type { ResolvedStoryRouteStop, RouteCoordinate, StoryRoute } from "../dat
 import { imageSrcSet, sizedImageUrl } from "../lib/imageUrl";
 import { getRouteStopPhotoCoordinate, resolveRouteStopPhotos } from "../lib/routePhotos";
 import { addMapBasemap } from "../lib/mapBasemap";
+import { enableAtlasGestures } from "../lib/atlasGestures";
+import { spaceRouteMarkers } from "../lib/routeMarkers";
 import { mapRouteHref } from "../lib/mapRoutes";
 import { RouteStoryMinimap } from "./RouteStoryMinimap";
 
@@ -118,14 +121,20 @@ export function StoryRoutePage({ route, photos, onOpen, publicStory = false, ini
     if (!chapter) return;
     anchoredChapter.current = index;
     setRouteProgress(index);
-    if (publicStory) {
-      const url = new URL(window.location.href);
-      url.searchParams.set("stop", route.stops[index].id);
-      window.history.replaceState(window.history.state, "", url);
-    }
     chapter.focus({ preventScroll: true });
     chapter.scrollIntoView({ behavior: "instant", block: "start" });
-  }, [publicStory, route.stops]);
+  }, []);
+
+  // The visible chapter owns both Back to map links and the shareable URL.
+  // Do not replace the lightbox's temporary /photos/ entry.
+  useEffect(() => {
+    if (!publicStory || !activeStop || !/^\/map\/route\/?$/.test(location.pathname)) return;
+    const url = new URL(location.href);
+    const previous = url.searchParams.get("stop");
+    if (previous === activeStop.id || (!previous && activeIndex === 0)) return;
+    url.searchParams.set("stop", activeStop.id);
+    window.history.replaceState(window.history.state, "", url);
+  }, [publicStory, activeIndex, activeStop]);
 
   useLayoutEffect(() => {
     if (initialStopIndex < 0) return;
@@ -219,6 +228,7 @@ export function StoryRoutePage({ route, photos, onOpen, publicStory = false, ini
       maxBoundsViscosity: 0.7,
     });
     mapRef.current = map;
+    const removeGestures = publicStory ? enableAtlasGestures(map, () => {}) : undefined;
     let wasVisible = element.clientWidth > 0 && element.clientHeight > 0;
     if (wasVisible) fitRoute();
     else map.setView(route.stops[0].coordinate, route.focusZoom ?? 13, { animate: false });
@@ -254,19 +264,21 @@ export function StoryRoutePage({ route, photos, onOpen, publicStory = false, ini
     observer?.observe(element);
     return () => {
       observer?.disconnect();
+      removeGestures?.();
       map.off("zoomend", onZoomEnd);
       map.remove();
       mapRef.current = null;
       markerLayerRef.current = null;
       visitedLineRef.current = null;
     };
-  }, [fitRoute, route]);
+  }, [fitRoute, route, publicStory]);
 
   useEffect(() => {
     const markerLayer = markerLayerRef.current;
-    if (!markerLayer) return;
+    const map = mapRef.current;
+    if (!markerLayer || !map) return;
     markerLayer.clearLayers();
-    stops.forEach((stop, index) => {
+    const stations = stops.map((stop, index) => {
       const marker = L.marker(stop.coordinate, {
         icon: L.divIcon({
           className: "trail-route-marker-shell",
@@ -280,6 +292,7 @@ export function StoryRoutePage({ route, photos, onOpen, publicStory = false, ini
       marker.on("click", () => scrollToStop(index));
       markerLayer.addLayer(marker);
       marker.getElement()?.setAttribute("aria-label", `${String(index + 1).padStart(2, "0")} ${stop.title}`);
+      return marker;
     });
     visibleMapPoints.forEach((point, index) => {
       const pointPhotos = resolvePhotos(point.photoIds, photos);
@@ -321,7 +334,8 @@ export function StoryRoutePage({ route, photos, onOpen, publicStory = false, ini
       marker.on("click", () => onOpen(photos.indexOf(photo), [photo]));
       markerLayer.addLayer(marker);
     });
-  }, [activeIndex, mapZoom, onOpen, photoPoints, photos, scrollToStop, stops, visibleMapPoints]);
+    if (publicStory) return spaceRouteMarkers(map, stations, true);
+  }, [activeIndex, mapZoom, onOpen, photoPoints, photos, publicStory, scrollToStop, stops, visibleMapPoints]);
 
   useEffect(() => {
     visitedLineRef.current?.setLatLngs(visitedTrack);

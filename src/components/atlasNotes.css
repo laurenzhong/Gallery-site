@@ -171,6 +171,7 @@
 .atlas-walk .atlas-route__stops button[aria-pressed="true"] { border-color: var(--atlas-accent); color: var(--atlas-accent); }
 .atlas-walk__detail, .atlas-walk__actions { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .atlas-walk__detail { flex-wrap: wrap; }
+.atlas-walk__swipe { display: none; }
 .atlas-walk .atlas-walk__actions button {
   display: grid;
   place-items: center;
@@ -244,11 +245,16 @@
   .atlas-v2 .atlas-toolbar .atlas-visible-count { font-size: 12px; }
   .atlas-v2 .photo-map-experiment__controls { right: 8px; top: 8px; }
   .atlas-v2 .atlas-walk { grid-template-columns: minmax(0, .82fr) minmax(0, 1fr); padding: 10px; gap: 10px 14px; }
-  .atlas-v2 .atlas-walk .atlas-route__stops { display: none; }
-  .atlas-v2 .atlas-walk__detail { gap: 6px; }
-  .atlas-v2 .atlas-walk .atlas-print { min-height: 122px; }
+  .atlas-v2 .atlas-walk .atlas-print { min-height: 106px; }
   .atlas-v2 .atlas-place-link:not(.atlas-walk__read) { min-height: 40px; }
   .atlas-v2 .atlas-card__caption h2 { font-size: 23px; }
+}
+@media (max-width: 800px), (max-height: 475px) and (max-width: 980px) {
+  .atlas-v2 .atlas-walk { touch-action: pan-y pinch-zoom; }
+  .atlas-v2 .atlas-walk .atlas-route__stops,
+  .atlas-v2 .atlas-walk__actions { display: none; }
+  .atlas-v2 .atlas-walk__detail { gap: 5px; }
+  .atlas-walk__swipe { display: block; color: #536157; font: 12px/1.4 system-ui, sans-serif; }
 }
 @media (max-width: 560px) {
   .atlas-v2 .map-hub-demo__tabs svg { display: none; }

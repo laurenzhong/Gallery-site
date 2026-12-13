@@ -5,7 +5,8 @@ import { MACLEHOSE_TRAIL_SECTION_2_TRACK as track } from "../../data/maclehoseTr
 import { areaPhotos, captureTime, fieldArea, fieldHref, illustrations, photoKey, stationPhotos } from "./locations.ts";
 import { migratedStoryUrl, routeStoryHref, trailId } from "../../lib/routeStoryLinks.ts";
 import { atlasDefaults } from "../../lib/atlasSettings.ts";
-import { canReturnToMap, replaceReadingPosition } from "./readerHistory.ts";
+import { readerBackTarget, readerPhotoReturn, replaceReadingPosition } from "./readerHistory.ts";
+import { readingIndex } from "./readingPosition.ts";
 import { km, routeDistances, total } from "./routeProfile.ts";
 import profile from "./profile.json" with { type: "json" };
 import frames from "../explore/frames.json" with { type: "json" };
@@ -31,6 +32,17 @@ test("chapter photos use the public cover first and deduplicate references from 
   assert.deepEqual(stationPhotos({ photo: "b", extraPhotos: ["a", "gone", "b", "a"] }, photos), [b, a]);
   assert.deepEqual(stationPhotos({ photo: "gone", extraPhotos: ["a"] }, photos), [a]);
   assert.deepEqual(stationPhotos({}, photos), []);
+});
+
+test("a tall photograph keeps its chapter until the next heading reaches the reading area", () => {
+  const anchors = [260, 830, 1358, 2172, 2742, 3337];
+  for (const height of [289, 429, 610, 876]) {
+    assert.equal(readingIndex(anchors, 0, height), 0);
+    assert.equal(readingIndex(anchors, 1358 + 425, height), 2);
+    assert.equal(readingIndex(anchors, 2172 - 70, height), 3);
+    assert.equal(readingIndex(anchors, 3600, height), 5);
+    for (const [index, top] of anchors.entries()) assert.equal(readingIndex(anchors, top, height), index);
+  }
 });
 
 test("the elevation profile stays aligned with the 741 public GPX points and six stations", () => {
@@ -99,19 +111,38 @@ function readerWindow(t, referrer) {
   return window;
 }
 
-test("only an existing same-tab map entry can offer a return to the original map", t => {
+test("return labels distinguish the original map from a linked regional photo in this tab", t => {
   for (const [source, expected] of [
-    ["https://gallery.test/map?mode=routes", true],
-    ["https://gallery.test/map/", true],
-    ["https://gallery.test/map/route", false],
-    ["https://other.test/map", false],
-    [undefined, false],
+    ["https://gallery.test/map?mode=routes", "map"],
+    ["https://gallery.test/map/", "map"],
+    ["https://gallery.test/field-notes?area=saiKung&photo=frame", "photo"],
+    ["https://gallery.test/field-notes/?photo=frame", "photo"],
+    ["https://gallery.test/field-notes?stop=2", undefined],
+    ["https://gallery.test/map/route", undefined],
+    ["https://other.test/map", undefined],
+    ["https://other.test/field-notes?photo=frame", undefined],
+    [undefined, undefined],
   ]) {
     const { history } = readerWindow(t, source);
-    assert.equal(canReturnToMap(), false);
+    assert.equal(readerBackTarget(), undefined);
     history.pushState(null, "", "/field-notes");
-    assert.equal(canReturnToMap(), expected);
+    assert.equal(readerBackTarget(), expected);
   }
+});
+
+test("closing a print preserves the reading offset until the viewer moves to another chapter", t => {
+  const { history } = readerWindow(t);
+  const shared = { id: "shared" }, alternate = { id: "extra" }, last = { id: "last", legacyId: "alias" };
+  const entries = [{ photos: [shared] }, { photos: [shared, alternate] }, { photos: [last] }];
+  history.replaceState(null, "", "/field-notes?stop=0");
+  // The scroll may have reached the next card before its address was saved.
+  assert.deepEqual(readerPhotoReturn(entries, "shared", 1), { index: 1, photo: shared, keepPosition: true });
+  assert.deepEqual(readerPhotoReturn(entries, "extra", 1), { index: 1, photo: alternate, keepPosition: true });
+  assert.deepEqual(readerPhotoReturn(entries, "alias", 1), { index: 2, photo: last, keepPosition: false });
+  assert.equal(readerPhotoReturn(entries, "missing", 1), undefined);
+  history.replaceState(null, "", "/field-notes?stop=1");
+  // A reload inside the viewer leaves only the previous public address.
+  assert.deepEqual(readerPhotoReturn(entries, "shared"), { index: 1, photo: shared, keepPosition: false });
 });
 
 test("reader shares the current selection in place and leaves lightbox history alone", t => {

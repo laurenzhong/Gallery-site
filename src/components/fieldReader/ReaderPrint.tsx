@@ -13,7 +13,7 @@ export function ReaderPrint({ photo, trail, priority, onOpen }: PrintProps) {
   const visible = priority || entered || !window.IntersectionObserver;
   const ratio = photo.width / photo.height;
   const title = photo.title || photo.filename;
-  const sizes = `(max-width: 800px) min(92vw, ${((trail ? 68 : 52) * ratio).toFixed(2)}svh), min(${trail ? "50.46vw, 812px" : "43vw, 670px"}, ${(62 * ratio).toFixed(2)}svh)`;
+  const sizes = `(max-height: 475px) and (max-width: 980px) min(52vw, ${(62 * ratio).toFixed(2)}svh), (max-width: 800px) min(92vw, ${((trail ? 68 : 52) * ratio).toFixed(2)}svh), min(${trail ? "50.46vw, 812px" : "43vw, 670px"}, ${(62 * ratio).toFixed(2)}svh)`;
 
   useEffect(() => revealOnScroll(button.current), []);
   useEffect(() => {
@@ -25,7 +25,7 @@ export function ReaderPrint({ photo, trail, priority, onOpen }: PrintProps) {
     let observer: IntersectionObserver;
     function observe() {
       observer?.disconnect();
-      const stacked = matchMedia("(max-width: 800px) and (min-height: 476px)").matches;
+      const stacked = getComputedStyle(sidebar.parentElement!).display === "block";
       const inset = stacked ? sidebar.offsetHeight : 0;
       observer = new IntersectionObserver(([entry]) => {
         if (entry.isIntersecting) setEntered(true);

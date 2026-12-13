@@ -141,7 +141,7 @@
 .fn-reader .fn-ticks i::before{content:'';width:1px;height:4px;display:block;margin:0 auto 3px;background:#728678}
 .fn-reader .fn-cursor{position:absolute;left:var(--progress);width:1px;height:100%;top:0;background:var(--rust);pointer-events:none}
 .fn-reader .fn-cursor::before{content:'';position:absolute;top:var(--level);left:50%;transform:translate(-50%,-50%);width:7px;height:7px;border-radius:50%;background:var(--rust);border:2px solid #fff;box-shadow:0 0 0 1px #a43b3080}
-.fn-reader .fn-scrub{position:absolute;inset:0;width:100%;height:calc(100% + 18px);margin:0;cursor:crosshair;opacity:0;touch-action:none;appearance:none}
+.fn-reader .fn-scrub{position:absolute;inset:0;width:100%;height:calc(100% + 18px);margin:0;cursor:crosshair;opacity:0;touch-action:pan-y pinch-zoom;appearance:none}
 .fn-reader .fn-scrub::-webkit-slider-thumb{appearance:none;width:1px;height:44px}
 .fn-reader .fn-scrub::-moz-range-thumb{width:1px;height:44px;border:0}
 .fn-reader .fn-graph:has(:focus-visible){outline:2px solid var(--rust);outline-offset:4px}
@@ -276,26 +276,9 @@
  .fn-trail .fn-chapter h2{padding:7px 0 12px}
  .fn-trail .fn-chapter,.fn-trail .fn-print,.fn-trail .fn-plates{order:-1}
  .fn-trail .fn-walk-note{margin-bottom:13px}
- .fn-trail .fn-toolbar button.fn-fold{display:inline-flex}
- .fn-reader .fn-toolbar{gap:6px;padding-block:5px 7px}
- .fn-trail .fn-side.is-compact #fn-route-map{display:none}
- .fn-trail .fn-side.is-compact .fn-step{border-top:1px solid #25373035}
- .fn-trail .fn-spread{overflow-anchor:none}
  .fn-reader .fn-spread{display:block;padding-top:0}
- .fn-reader .fn-side{top:0;box-shadow:0 8px 8px #f6f5efdd}
- .fn-reader .fn-map{height:clamp(175px,30svh,330px)}
- .fn-trail .fn-map{height:clamp(144px,22svh,255px)}
- .fn-reader .fn-profile{padding-block:7px 5px}
- .fn-reader .fn-data output{font-size:16px}
- .fn-reader .fn-graph{margin:6px 0 18px;height:clamp(38px,5.6svh,58px)}
- .fn-reader .fn-ticks i{font-size:10px}
- .fn-reader .fn-profile small{font-size:10px}
- .fn-reader .fn-step{padding:6px 0;font-size:13px}
  .fn-reader .fn-mast{padding:26px 0 14px}
  .fn-reader .fn-lead{font-size:13px;padding-bottom:12px}
- .fn-reader .fn-page { scroll-margin-top: 45svh; }
- .fn-reader .fn-coords{font-size:10px}
- .fn-reader .fn-labels button{width:30px;height:30px;font-size:12px}
  .fn-reader .fn-page{padding-top:22px;margin-bottom:24px}
  .fn-trail .fn-page{padding-top:14px}
  .fn-reader .fn-print{width:min(100%, calc(var(--print-ratio) * 52svh))}
@@ -305,9 +288,87 @@
 @media(max-width:380px){
  .fn-reader .fn-links a{padding-inline:10px}
 }
-@media(max-height:650px){
+@media(min-width:801px) and (max-height:650px){
  .fn-reader .fn-profile small{display:none}
  .fn-reader .fn-step{padding-block:4px}
  .fn-reader .fn-graph{height:40px}
 }
-@media(max-height:475px){.fn-reader .fn-side{position:relative;top:0}}
+.fn-reader .fn-station { display: none; }
+@media (max-width:800px), (max-width:980px) and (max-height:475px) {
+  .fn-reader .fn-spread { overflow-anchor: none; }
+  .fn-reader .fn-pages { touch-action: pan-y pinch-zoom; }
+  .fn-reader .fn-side { top: 0; box-shadow: 0 5px 6px var(--sand); }
+  .fn-reader .fn-toolbar { gap: 6px; padding: 0; }
+  .fn-reader .fn-toolbar :is(select, button, a) {
+    background: none;
+    border: none;
+    padding-inline: 5px;
+    min-height: 46px;
+  }
+  .fn-reader .fn-toolbar .fn-picker select { padding: 0 25px 0 0; font-size: 16px; }
+  .fn-picker svg:first-child { display: none; }
+  .fn-picker svg:last-child { right: 2px; }
+  .fn-reader .fn-toolbar button.fn-fold { display: inline-flex; min-width: 44px; }
+  .fn-reader .fn-side.is-compact { border-bottom: 1px solid var(--control-border); }
+  .fn-reader .fn-side.is-compact #fn-route-map,
+  .fn-reader .fn-step, .fn-reader .fn-coords, .fn-reader .fn-key,
+  .fn-reader .fn-profile small, .fn-reader .fn-ticks, .fn-reader .fn-progress { display: none; }
+  .fn-reader .fn-map { height: clamp(165px, 25svh, 250px); }
+  .fn-trail .fn-map { height: clamp(138px, 21svh, 200px); }
+  .fn-reader .fn-station {
+    position: absolute;
+    top: 6px;
+    left: 6px;
+    max-width: 49%;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: var(--forest);
+    background: #fffef8e8;
+    padding: 11px 9px;
+    border-radius: 7px;
+    font-size: 13px;
+    line-height: 22px;
+    text-decoration: none;
+    display: block;
+  }
+  .fn-station b { color: var(--rust); font: 600 12px var(--mono); margin-right: 7px; }
+  .fn-reader .fn-controls { top: 6px; right: 6px; }
+  .fn-trail .fn-controls button:not(.fn-overview) { display: none; }
+  .fn-trail .fn-controls .fn-overview { border-radius: 8px; }
+  .fn-reader .fn-labels button { width: 32px; height: 32px; font-size: 12px; }
+  .fn-reader .fn-profile {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    gap: 13px;
+    height: 44px;
+    padding: 0;
+    font-size: 11px;
+  }
+  .fn-reader .fn-data { display: contents; }
+  .fn-reader .fn-data output { font-size: 13px; }
+  .fn-reader .fn-data span:first-child { min-width: 9ch; }
+  .fn-reader .fn-data span:nth-child(2) { grid-column: 3; min-width: 10ch; text-align: right; }
+  .fn-reader .fn-graph { grid-area: 1 / 2; height: 25px; margin: 0; }
+  .fn-reader .fn-scrub { top: -10px; height: 44px; }
+  .fn-reader .fn-page { scroll-margin-top: calc(25svh + 90px); }
+}
+@container (max-width: 420px) {
+  .fn-trail .fn-station b span { display: none; }
+}
+@media (max-width:980px) and (max-height:475px) and (orientation:landscape) {
+  .fn-reader { padding-inline: max(4vw, env(safe-area-inset-left), env(safe-area-inset-right)); }
+  .fn-reader .fn-spread { display: grid; grid-template-columns: minmax(0, 43fr) minmax(0, 57fr); gap: 4vw; }
+  .fn-reader .fn-pages { order: 0; }
+  .fn-reader .fn-map { height: min(74svh, 100svh - 84px); }
+  .fn-trail .fn-map { height: min(68svh, 100svh - 112px); }
+  .fn-reader .fn-side { box-shadow: none; }
+  .fn-reader .fn-page { display: block; scroll-margin-top: 0; }
+  .fn-reader .fn-print { margin-inline: auto; width: min(100%, calc(var(--print-ratio) * 62svh)); }
+  .fn-reader .fn-toolbar button.fn-fold { display: none; }
+  .fn-reader .fn-side.is-compact #fn-route-map { display: block; }
+}
+@media (min-width:981px) and (max-height:475px) {
+  .fn-reader .fn-side { position: relative; top: 0; }
+}

@@ -6,6 +6,7 @@ import { maclehoseSection2 } from "../data/routes/maclehoseSection2";
 import { imageSrcSet, sizedImageUrl } from "../lib/imageUrl";
 import { routeStoryHref } from "../lib/mapRoutes";
 import { AtlasContext } from "../lib/useGalleryFeatures";
+import { mobileReaderQuery, usePageSwipe } from "../lib/usePageSwipe";
 import { createScrollReveal, revealDetailOnScroll } from "../lib/revealOnScroll";
 import type { PhotoStop } from "../lib/photoMapData";
 import { LightboxFilmstrip } from "./LightboxFilmstrip";
@@ -94,13 +95,26 @@ export function AtlasRouteCard({ routes, route, stopIndex, stopPhotos, onRoute, 
   onRoute: (routeId: string | null) => void; onStop: (index: number) => void; onOpen: (photo: Photo) => void;
 }) {
   const { trailAvailable, trailTitle } = useContext(AtlasContext);
+  function move(delta: number) {
+    const next = stopIndex + delta;
+    if (route?.stops[next]) onStop(next);
+  }
+  const swipe = usePageSwipe(move);
   const stop = route?.stops[stopIndex];
   const readerStop = stop ? maclehoseSection2.stops.findIndex(s => s.id === stop.id) : -1;
   if (trailAvailable && route?.id === maclehoseSection2.id && stop && readerStop >= 0) {
     const chapter = maclehoseSection2.stops[readerStop];
     const name = stop.localTitle || chapter.localTitle || stop.title;
     const point = chapter.trackIndex;
-    return <aside className="atlas-card atlas-route atlas-walk" aria-label="路线站点" ref={revealPanel}>
+    return <aside className="atlas-card atlas-route atlas-walk" aria-label="路线站点" ref={revealPanel}
+      {...swipe}
+      onKeyDown={event => {
+        if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+        if (!window.matchMedia(mobileReaderQuery).matches) return;
+        event.preventDefault();
+        move(event.key === "ArrowLeft" ? -1 : 1);
+      }}>
       <div className="atlas-route__stops" aria-label="选择站点">
         {route.stops.map((s, i) => <button key={s.id} type="button" aria-pressed={i === stopIndex}
           title={s.localTitle || s.title} aria-label={`${numberLabel(i)} ${s.title}`} onClick={() => onStop(i)}>
@@ -114,6 +128,9 @@ export function AtlasRouteCard({ routes, route, stopIndex, stopPhotos, onRoute, 
           <h2>{name}</h2>
           <span className="atlas-card__meta">{km(distanceM[point])} km · GPX 海拔 {elevationM[point]} m</span>
         </div>
+        {route.stops.length > 1 && <small className="atlas-walk__swipe">
+          {stopIndex === 0 ? "左滑看下一站" : stopIndex === route.stops.length - 1 ? "右滑看上一站" : "左右滑动切换站点"}
+        </small>}
         <div className="atlas-walk__actions">
           <button type="button" aria-label="上一站" disabled={stopIndex === 0} onClick={() => onStop(stopIndex - 1)}><ArrowLeft size={17} /></button>
           <button type="button" aria-label="下一站" disabled={stopIndex === route.stops.length - 1} onClick={() => onStop(stopIndex + 1)}><ArrowRight size={17} /></button>

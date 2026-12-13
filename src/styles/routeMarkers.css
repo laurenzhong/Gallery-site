@@ -1,0 +1,22 @@
+/* A fine leader joins each displaced number to the recorded location. */
+:is(.atlas-station, .trail-route-marker-shell)::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 1px;
+  height: 1.5px;
+  background: #405b54;
+  pointer-events: none;
+  transform-origin: left;
+  transform: var(--station-line, scaleX(0));
+}
+
+@media (pointer: coarse) {
+  .atlas-station::after {
+    content: "";
+    position: absolute;
+    inset: -9px;
+    border-radius: 50%;
+  }
+}

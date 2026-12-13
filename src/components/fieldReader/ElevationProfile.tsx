@@ -24,7 +24,7 @@ function pointerDistance(event: PointerEvent<HTMLInputElement>) {
 
 export function ElevationProfile({ distance, sample, previewing, onPreview, onSeek }: ProfileProps) {
   const clipId = useId();
-  const drag = useRef<number | null>(null);
+  const drag = useRef<{ id: number; x: number; y: number; started: boolean } | null>(null);
   // Hover previews the profile without changing the slider's committed value.
   const selected = previewing ? alongTrack(distance) : sample;
   const css = {
@@ -53,25 +53,36 @@ export function ElevationProfile({ distance, sample, previewing, onPreview, onSe
         onPointerDown={event => {
           if (!event.isPrimary || event.button !== 0) return;
           event.preventDefault();
-          drag.current = event.pointerId;
+          const started = event.pointerType !== "touch";
+          drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, started };
           event.currentTarget.focus({ preventScroll: true });
           event.currentTarget.setPointerCapture(event.pointerId);
-          onSeek(pointerDistance(event), false);
+          if (started) onSeek(pointerDistance(event), false);
         }}
         onPointerMove={event => {
-          if (drag.current === event.pointerId) onSeek(pointerDistance(event), false);
-          else if (event.pointerType === "mouse" && !event.buttons) onPreview(pointerDistance(event));
+          const origin = drag.current;
+          if (origin?.id !== event.pointerId) {
+            if (event.pointerType === "mouse" && !event.buttons) onPreview(pointerDistance(event));
+            return;
+          }
+          if (!origin.started) {
+            const x = Math.abs(event.clientX - origin.x), y = Math.abs(event.clientY - origin.y);
+            if (Math.max(x, y) < 8) return;
+            if (y >= x) { drag.current = null; return; }
+            origin.started = true;
+          }
+          onSeek(pointerDistance(event), false);
         }}
         onPointerUp={event => {
-          if (drag.current !== event.pointerId) return;
+          if (drag.current?.id !== event.pointerId) return;
           drag.current = null;
           onSeek(pointerDistance(event));
         }}
         onPointerLeave={() => onPreview(null)}
         onLostPointerCapture={event => {
-          if (drag.current !== event.pointerId) return;
+          if (drag.current?.id !== event.pointerId) return;
+          if (drag.current.started) onSeek(distance);
           drag.current = null;
-          onSeek(distance);
         }}
         onChange={event => {
           if (drag.current === null) onSeek(event.currentTarget.valueAsNumber);

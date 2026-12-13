@@ -1,4 +1,5 @@
 import "../styles/photoMap.css";
+import "../styles/routeMarkers.css";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import L, { type Map as LeafletMap, type Marker } from "leaflet";
 import { BookOpen, LocateFixed, Maximize, Minus, Plus } from "lucide-react";
@@ -15,6 +16,7 @@ import { atlasStart } from "../lib/atlasCharts";
 import { addAtlasGeography } from "../lib/atlasGeography";
 import { addMapBasemap } from "../lib/mapBasemap";
 import { enableAtlasGestures } from "../lib/atlasGestures";
+import { spaceRouteMarkers } from "../lib/routeMarkers";
 import { readAtlasEntry, saveAtlasEntry, type AtlasEntry } from "../lib/atlasHistory";
 import { maclehoseSection2 } from "../data/routes/maclehoseSection2";
 import { AtlasContext } from "../lib/useGalleryFeatures";
@@ -572,11 +574,13 @@ export function PhotoMapCanvas({ photos, onOpen, compact = false, atlas = false,
 
   useEffect(() => {
     const routeLayer = routeLayerRef.current;
-    if (!routeLayer) return;
+    const map = mapRef.current;
+    if (!routeLayer || !map) return;
 
     const refocusStation = document.activeElement?.matches(".atlas-station:focus-visible");
     routeLayer.clearLayers();
     if (atlas && !showRoutesOnly) return;
+    const stations: Marker[] = [];
     routes.forEach((route, routeIndex) => {
       const color = route.color ?? ["#a1493e", "#315d5a", "#78613d", "#5d4e78", "#3f6880", "#8b5e54"][routeIndex % 6];
       const line = L.polyline(route.track, {
@@ -611,6 +615,7 @@ export function PhotoMapCanvas({ photos, onOpen, compact = false, atlas = false,
               choose();
             }
           }).addTo(routeLayer);
+          stations.push(marker);
           const element = marker.getElement();
           element?.setAttribute("aria-label", `${stopIndex + 1} · ${stop.localTitle || stop.title}`);
           element?.setAttribute("aria-pressed", String(selected));
@@ -629,6 +634,7 @@ export function PhotoMapCanvas({ photos, onOpen, compact = false, atlas = false,
         stopMarker.addTo(routeLayer);
       });
     });
+    if (stations.length) return spaceRouteMarkers(map, stations);
   }, [atlas, routeStopIndex, routes, selectRoute, selectedRouteId, showRoutesOnly]);
 
   useLayoutEffect(() => {

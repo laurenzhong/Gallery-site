@@ -11,7 +11,7 @@ import { isSanityConfigured } from "../../lib/sanity";
 import { photoSlug } from "../../lib/routes";
 import { ReaderPrint } from "./ReaderPrint";
 import { areaPhotos, captureTime, fieldArea, fieldAreas, photoKey, stationPhotos, type FieldArea } from "./locations";
-import { canReturnToMap, replaceReadingPosition } from "./readerHistory";
+import { readerBackTarget, readerPhotoReturn, replaceReadingPosition } from "./readerHistory";
 import { ascentM, distanceM, elevationM, km, numberLabel, stops, total } from "./track";
 import { ReaderNavigator } from "./ReaderNavigator";
 import "./fieldReader.css";
@@ -127,25 +127,27 @@ export function FieldReader({ photos, onOpen, storyCoverIds, viewedPhotoId, rest
   const { stations, areas, trailAvailable, trailTitle, trailIntro } = useContext(AtlasContext);
   // Opening the gallery temporarily replaces the URL with /photos/:slug.
   const [params, setParams] = useState(() => new URLSearchParams(window.location.search));
-  const [fromMap] = useState(canReturnToMap);
+  const [backTarget] = useState(readerBackTarget);
   const { area, available, entries, start, trail, stories, selection } = useMemo(
     () => collect(photos, storyCoverIds, params, stations, trailAvailable), [photos, storyCoverIds, params, stations, trailAvailable],
   );
   const [selected, setSelected] = useState<Record<string, string>>({});
   const previousPhoto = useRef(viewedPhotoId ?? restoredPhotoId);
+  const openedAt = useRef<number | undefined>(undefined);
   useEffect(() => {
     const last = previousPhoto.current;
     if (viewedPhotoId) previousPhoto.current = viewedPhotoId;
     if (!last || viewedPhotoId) return;
-    const matches = (photo: Photo) => photo.id === last || photo.legacyId === last;
-    const current = Number(new URLSearchParams(window.location.search).get("stop"));
-    const index = trail && entries[current]?.photos.some(matches) ? current : entries.findIndex(entry => entry.photos.some(matches));
-    if (index < 0) return;
+    const destination = readerPhotoReturn(entries, last, openedAt.current);
+    if (!destination) return;
     // Let browser scroll restoration finish before aligning to the last print.
     const frame = requestAnimationFrame(() => {
       previousPhoto.current = undefined;
-      const photo = entries[index].photos.find(matches)!;
+      openedAt.current = undefined;
+      const { index, photo, keepPosition } = destination;
       if (trail && entries[index].photos.length > 1) setSelected(items => ({ ...items, [stops[index].id]: photo.id }));
+      // Rebuilding entries would snap the reader back to the chapter heading.
+      if (keepPosition) return;
       const next = replaceReadingPosition(trail ? { stop: index } : { photo });
       if (next) setParams(next);
     });
@@ -171,7 +173,7 @@ export function FieldReader({ photos, onOpen, storyCoverIds, viewedPhotoId, rest
       </select>
       <ChevronDown size={16} aria-hidden="true" />
     </label>
-    {fromMap ? <button type="button" onClick={() => window.history.back()}>← 返回原地图</button>
+    {backTarget ? <button type="button" onClick={() => window.history.back()}>← {backTarget === "map" ? "返回原地图" : "返回照片"}</button>
       : <a href={mapHref}>地图总览 <ArrowUpRight size={16} aria-hidden="true" /></a>}
   </>;
   return <section className={`fn-reader ${trail ? "fn-trail" : "fn-region"}`} lang="zh-CN">
@@ -195,9 +197,8 @@ export function FieldReader({ photos, onOpen, storyCoverIds, viewedPhotoId, rest
         <p className="fn-lead">按拍摄时间排列的 {entries.length} 张照片。点位来自作品公开坐标，连续点按同一标记可切换照片。</p>
       </>}
       {entries.length ? <div className="fn-spread">
-        <ReaderNavigator key={area} entries={entries} trail={trail} start={start}
-          overview={!params.has("photo") && !params.has("stop")}>{toolbar}</ReaderNavigator>
-        <div className="fn-pages">
+        <ReaderNavigator key={area} entries={entries} trail={trail} start={start} toolbar={toolbar}
+          overview={!params.has("photo") && !params.has("stop")}>
           {entries.map((entry, i) => {
             const { title, label, photos: prints, note, relatedStop } = entry;
             const key = trail ? stops[i].id : prints[0].id;
@@ -209,7 +210,10 @@ export function FieldReader({ photos, onOpen, storyCoverIds, viewedPhotoId, rest
                 <h2>{title}</h2>
               </>}
               {photo && <ReaderPrint key={photo.src} photo={photo} trail={trail} priority={i === start}
-                onOpen={() => onOpen(photos.indexOf(photo), selection)} />}
+                onOpen={() => {
+                  openedAt.current = i;
+                  onOpen(photos.indexOf(photo), selection);
+                }} />}
               <div className="fn-photo-info">
                 {photo && prints.length > 1 && <div className="fn-plates" role="group" aria-label={`${title}的照片`}>
                   {prints.map(item => <button type="button" key={item.id} aria-pressed={photo === item}
@@ -223,13 +227,13 @@ export function FieldReader({ photos, onOpen, storyCoverIds, viewedPhotoId, rest
                 </div>}
                 {!trail && note && <p>{note}</p>}
                 {(story || relatedStop !== undefined) && <div className="fn-links">
-                  {story && <a href={`/stories/${encodeURIComponent(story)}`}><BookOpen size={16} aria-hidden="true" />读手记</a>}
+                  {story && <a href={`/stories/${encodeURIComponent(story)}`} onClick={event => {
+                    if (plainClick(event)) replaceReadingPosition(trail ? { stop: i } : { photo });
+                  }}><BookOpen size={16} aria-hidden="true" />读手记</a>}
                   {relatedStop !== undefined && <a href={routeStoryHref(trailId, stops[relatedStop].id)} onClick={event => {
-                    if (!plainClick(event)) return;
-                    const next = replaceReadingPosition({ stop: relatedStop });
-                    if (!next) return;
-                    event.preventDefault();
-                    setParams(next);
+                    // Give the linked station its own history entry, so Back
+                    // restores this photo and Forward reopens the station.
+                    if (plainClick(event)) replaceReadingPosition({ photo });
                   }}><Route size={16} aria-hidden="true" />查看关联站点</a>}
                 </div>}
               </div>
@@ -237,9 +241,13 @@ export function FieldReader({ photos, onOpen, storyCoverIds, viewedPhotoId, rest
           })}
           {trail && <footer className="fn-colophon">
             <p>里程与海拔取自 GPX 轨迹。时刻为行程记录，配图的拍摄时间与地点可能与站点不同。</p>
-            <a href={mapHref}>返回路线地图 <ArrowUpRight size={16} aria-hidden="true" /></a>
+            <a href={entries.at(-1)!.mapHref} onClick={event => {
+              if (!plainClick(event)) return;
+              event.preventDefault();
+              window.location.replace(event.currentTarget.href);
+            }}>返回路线地图 <ArrowUpRight size={16} aria-hidden="true" /></a>
           </footer>}
-        </div>
+        </ReaderNavigator>
       </div> : <>
         <div className="fn-toolbar">{toolbar}</div>
         <p role="status">这里尚无公开拍摄点。{trailAvailable && <a href="/field-notes">查看{trailTitle} ↗</a>}</p>
