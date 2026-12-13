@@ -3,6 +3,7 @@ import type { Photo } from "../data/photos";
 import type { PhotoStory } from "../data/stories";
 import { avifPhotoSrcSet, avifPhotoUrl, imageSrcSet, publishedAssetName, readingImageSrcSet, sizedImageUrl } from "../lib/imageUrl";
 import { storyCoverSizes } from "../lib/photoSizes";
+import { coverPosition } from "../lib/photoFocus";
 import { photoPath } from "../lib/routes";
 import { revealOnScroll } from "../lib/revealOnScroll";
 import { internalPageHref } from "../lib/pageContentPages";
@@ -34,6 +35,7 @@ const storyComponents: PortableTextComponents = {
 
 export function StoryDetail({ photo, story, onOpen }: StoryDetailProps) {
   const relatedPhotos = [photo, ...(story.relatedPhotos ?? [])];
+  const position = coverPosition(story.coverFocus, photo.width, photo.height);
   return (
     <article className="detail-page story-detail-page">
       <header className="detail-hero">
@@ -45,6 +47,7 @@ export function StoryDetail({ photo, story, onOpen }: StoryDetailProps) {
       <figure className="story-detail-cover">
         <img
           data-reading-cover={publishedAssetName(photo.src)}
+          style={{ objectPosition: position, backgroundPosition: position }}
           src={avifPhotoUrl(photo.src, 2200) ?? sizedImageUrl(photo.src, 2200, 88)}
           srcSet={readingImageSrcSet(photo.src, "story") ?? imageSrcSet(photo.src, [480, 800, 1000, 1600, 2400], 88)}
           sizes={storyCoverSizes(photo)}

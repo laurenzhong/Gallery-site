@@ -1,5 +1,6 @@
 import { contentPageKeys, type ContentPageKey } from "./pageContentPages.ts";
 import type { GalleryPresentation } from "./homepageLayout.ts";
+import type { PhotoFocus } from "./photoFocus.ts";
 
 export type CmsPhoto = {
   id: string;
@@ -233,6 +234,7 @@ export type CmsAboutBioBlock = PortableTextBlock & {
 
 export type CmsStoryPhoto = {
   id?: string;
+  hotspot?: PhotoFocus;
   title?: string;
   slug?: string;
   src?: string;
@@ -386,7 +388,8 @@ export const cmsStoryPublicationFilter = `
   coverPhoto->isHidden != true &&
   coverPhoto->category->isVisible != false`;
 
-const cmsStoriesWithPhotoFields = (photoFields: string, filter = "") => `*[${cmsStoryPublicationFilter}${filter}] | order(coalesce(orderRank, "zzzzzz") asc, publishedAt desc) {
+const coverFocus = 'defined(image.hotspot) => {"hotspot": image.hotspot{x,y}}';
+const cmsStoriesWithPhotoFields = (photoFields: string, filter = "", includeFocus = false) => `*[${cmsStoryPublicationFilter}${filter}] | order(coalesce(orderRank, "zzzzzz") asc, publishedAt desc) {
   "id": _id,
   "updatedAt": _updatedAt,
   title,
@@ -404,11 +407,11 @@ const cmsStoriesWithPhotoFields = (photoFields: string, filter = "") => `*[${cms
       "height": asset->metadata.dimensions.height
     }
   },
-  "coverPhoto": coverPhoto->{${photoFields}},
+  "coverPhoto": coverPhoto->{${photoFields}${includeFocus ? ", " + coverFocus : ""}},
   "relatedPhotos": relatedPhotos[]->{${photoFields}}
 }`;
 
-export const cmsStoriesQuery = cmsStoriesWithPhotoFields(cmsReferencedPhotoFields);
+export const cmsStoriesQuery = cmsStoriesWithPhotoFields(cmsReferencedPhotoFields, "", true);
 
 const siteSettingsWithHero = (heroFields: string) => `*[_type == "siteSettings"] | order((_id == "siteSettings-main") desc, _id asc)[0] {
   siteTitle,
@@ -778,10 +781,10 @@ export type HomePublication = {
 export function cmsJournalQuery(readPages: boolean) {
   return `{
     "photos": ${cmsPhotosQuery},
-    "stories": ${cmsStoriesWithPhotoFields('"id": _id')},
+    "stories": ${cmsStoriesWithPhotoFields('"id": _id', "", true)},
     "siteSettings": ${cmsSiteSettingsQuery},
     ${cmsPlacementReferences(readPages)}
-  }`;
+  }`.replace(/\s+/g, " ");
 }
 
 export function cmsStoryRouteIndexQuery(readPages: boolean) {
@@ -810,7 +813,7 @@ export function cmsStoryDetailQuery(match: "slug" | "id") {
   }{
     "id": target.id, siteSettings,
     "photos": *[${visiblePhotoFilter} && _id in ^.target.photoIds] | ${photoOrder} ${cmsPhotoProjection},
-    "stories": ${cmsStoriesWithPhotoFields('"id": _id', " && coverPhoto._ref in ^.target.photoIds")}
+    "stories": ${cmsStoriesWithPhotoFields('"id": _id', " && coverPhoto._ref in ^.target.photoIds", true)}
   }`;
 }
 

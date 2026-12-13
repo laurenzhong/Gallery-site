@@ -336,6 +336,7 @@ function toPhotoStories(stories: CmsStory[], photos: Photo[], placements: { has(
 
     const entry: PhotoStory = {
       title: story.title,
+      coverFocus: cover?.hotspot,
       slug: story.slug,
       publishedAt: story.publishedAt,
       orderRank: story.orderRank,

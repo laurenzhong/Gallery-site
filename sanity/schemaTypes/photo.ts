@@ -1,4 +1,5 @@
 import { defineArrayMember, defineField, defineType } from "sanity";
+import { PhotoFocusInput } from "../components/PhotoFocusInput";
 import { PhotoReadinessInput } from "../components/PhotoReadinessInput";
 import { PhotoStoryDraftInput } from "../components/PhotoStoryDraftInput";
 import { PhotoUsageInput } from "../components/PhotoUsageInput";
@@ -106,6 +107,7 @@ export const photoType = defineType({
       type: "image",
       fieldset: "identity",
       options: { hotspot: true, metadata: ["blurhash", "lqip", "palette"] },
+      components: { input: PhotoFocusInput },
       description:
         "在此上传或替换照片资源。是否出现在网站，由页面实际引用和下方的「是否隐藏」共同决定。",
     }),

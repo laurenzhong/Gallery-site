@@ -1,0 +1,110 @@
+.journal-page {
+  padding-top: clamp(16px, 3vw, 42px);
+}
+
+.journal-page .story-entries-section {
+  min-width: 0;
+  gap: clamp(20px, 2.5vw, 30px);
+}
+
+.journal-toolbar,
+.journal-toolbar [role="group"],
+.journal-toolbar button {
+  display: flex;
+  align-items: center;
+}
+
+.journal-toolbar {
+  justify-content: space-between;
+  border-bottom: 1px solid #ffffff30;
+  color: #c5cdcc;
+  font: 13px/1.5 "Cascadia Mono", Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.journal-toolbar > span > span {
+  letter-spacing: .08em;
+  font-size: 12px;
+}
+
+.journal-toolbar [role="group"] { gap: clamp(14px, 2vw, 24px); }
+.journal-toolbar button {
+  min-height: 46px;
+  padding: 0 3px;
+  gap: 8px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--soft-white);
+  font: 15px/1.4 Poppins, "Microsoft YaHei", sans-serif;
+  cursor: pointer;
+}
+
+.journal-toolbar svg { width: 15px; fill: none; stroke: currentColor; stroke-width: 1.4; }
+.journal-toolbar button[aria-pressed="true"] { border-color: currentColor; color: var(--aqua); }
+.journal-toolbar button:focus-visible,
+.journal-card a:focus-visible { outline: 2px solid var(--aqua); outline-offset: 5px; }
+
+.story-entries.journal-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(38px, 5vw, 62px) 24px;
+  align-items: start;
+}
+
+.journal-card a { display: block; overflow-wrap: anywhere; }
+.journal-card .story-entry-photo { border-radius: 4px; box-shadow: none; background: #151716; }
+.journal-card .story-entry-body { padding-top: 18px; gap: 9px; }
+.journal-card .story-entry-kicker {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  line-height: 1.4;
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: .1em;
+}
+.journal-card .story-entry-kicker span { font: 17px/1 Arial, sans-serif; }
+.journal-card .story-entry-title {
+  font: 400 clamp(22px, 1.9vw, 28px)/1.4 "Playfair Display", "Songti SC", SimSun, serif;
+  text-wrap: balance;
+}
+.journal-card .story-entry-excerpt {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: #bcc1c0;
+  font: 15px/1.75 Poppins, "Microsoft YaHei", sans-serif;
+  text-wrap: pretty;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+@media (hover: hover) {
+  .journal-toolbar button:hover,
+  .journal-card a:hover .story-entry-title { color: var(--aqua); }
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .journal-card a:hover img { transform: scale(1.025); }
+  .journal-card .story-entry-title,
+  .journal-toolbar button { transition: color var(--motion-fast) ease; }
+}
+
+@media (max-width: 960px) {
+  .story-entries.journal-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .story-entries.journal-grid { gap: 30px 14px; }
+  .journal-card .story-entry-body { padding-top: 12px; gap: 6px; }
+  .journal-card .story-entry-title { font-size: clamp(17px, 4vw, 21px); }
+  .journal-card .story-entry-excerpt { font-size: 13px; line-height: 1.65; }
+  .journal-card .story-entry-kicker { font-size: 11px; }
+}
+@media (max-width: 460px) {
+  .journal-toolbar > span > span { display: none; }
+}
+@media (max-width: 359px) {
+  .story-entries.journal-grid { grid-template-columns: 1fr; }
+}

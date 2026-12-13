@@ -1,12 +1,45 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { evaluate, parse } from "groq-js";
 import handler from "../api/photo-ai.mjs";
 
 const draftRequestId = "drafts.ai-story-request-test-photo";
 const runId = "613c7500-3534-4c86-8a0a-650f12e8ba71";
+const fingerprint = "a".repeat(40);
+const asset = {
+  _id: `image-${fingerprint}-4000x3000-jpg`, _type: "sanity.imageAsset",
+  url: `https://cdn.sanity.io/images/fixture-gallery/fixture/${fingerprint}-4000x3000.jpg`,
+};
+const image = { asset: { _type: "reference", _ref: asset._id } };
+const photo = { _id: "test-photo", _type: "photo", image };
+const focusJob = {
+  _id: "drafts.ai-focus-request-test-photo", _rev: "queued-revision", _type: "photoFocusRequest",
+  status: "queued", runId, photoId: photo._id, assetId: asset._id, _updatedAt: new Date().toISOString(),
+};
+const focusBody = { action: "suggestPhotoFocus", id: focusJob._id, runId };
+const focusDocuments = [focusJob, photo, asset];
+const point = { x: 0.3, y: 0.72 };
+const reply = output => ({ status: 200, payload: { output_text: JSON.stringify(output) } });
+const classification = { title: "Fixture", altText: "Photo", focalPoint: point };
+
+test("Studio can check availability without queuing a job or calling the provider", async t => {
+  t.mock.method(globalThis, "fetch", () => assert.fail("availability must not call any service"));
+  const original = process.env;
+  t.after(() => { process.env = original; });
+  process.env = { SANITY_WRITE_TOKEN: "fixture", VITE_SANITY_PROJECT_ID: "fixture" };
+  const res = {
+    setHeader(key, value) { assert.equal(key, "Cache-Control"); assert.equal(value, "no-store"); },
+    status(code) { this.code = code; return this; },
+    end() { return this.code; },
+  };
+  assert.equal(await handler({ method: "HEAD" }, res), 503);
+  process.env.OPENAI_API_KEY = "fixture";
+  assert.equal(await handler({ method: "HEAD" }, res), 204);
+});
 
 async function runWorker(t, {
   modelReplies = [], claimStatus = 200, finishStatus = 200, generateStory = true, storyDraft = false, storyRunId = runId,
+  focusData, focusRequest = focusBody, hotspot, approvedImage = image, hotspotStatus = 200,
 } = {}) {
   const config = {
     AI_WEBHOOK_SECRET: "fixture-webhook",
@@ -36,6 +69,7 @@ async function runWorker(t, {
   t.mock.method(globalThis, "fetch", async (input, options) => {
     const url = new URL(input);
     if (url.hostname === "speedance.pro") {
+      assert.equal(options.headers.Authorization, "Bearer fixture-model-token");
       requests.push(JSON.parse(options.body));
       const { status, payload, bodyTimeout, requestId } = modelReplies[requests.length - 1];
       if (bodyTimeout) {
@@ -46,11 +80,19 @@ async function runWorker(t, {
       return Response.json(payload, { status, ...(requestId && { headers: { "x-request-id": requestId } }) });
     }
     assert.equal(url.hostname, "fixture-gallery.api.sanity.io");
+    assert.equal(options.headers.Authorization, "Bearer fixture-sanity-token");
     if (url.pathname.includes("/data/query/")) {
       const query = url.searchParams.get("query");
       queries.push(query);
       if (query.includes('_type == "story"')) return Response.json({ result: [] });
       assert.match(query, /_rev/);
+      if (focusData) {
+        assert.equal(url.searchParams.get("perspective"), "raw");
+        const params = {};
+        for (const [key, value] of url.searchParams) if (key.startsWith("$")) params[key.slice(1)] = JSON.parse(value);
+        const result = await evaluate(parse(query), { dataset: focusData, params });
+        return Response.json({ result: await result.get() });
+      }
       if (storyDraft) {
         assert.equal(url.searchParams.get("perspective"), "raw");
         assert.equal(JSON.parse(url.searchParams.get("$id")), draftRequestId);
@@ -67,7 +109,7 @@ async function runWorker(t, {
       }
       return Response.json({ result: {
         _id: "test-photo", _rev: "queued-revision", title: "fixture", sourceFilename: "fixture.jpg",
-        imageUrl: "https://cdn.sanity.io/images/fixture.gif", aiClassification: { generateStory },
+        imageUrl: asset.url, assetId: asset._id, hotspot, aiClassification: { generateStory },
       } });
     }
     assert.match(url.pathname, /\/data\/mutate\//);
@@ -75,18 +117,23 @@ async function runWorker(t, {
     if (++mutationCount === 1) {
       return Response.json({ results: [{ document: { _rev: "claimed-revision" } }] }, { status: claimStatus });
     }
+    if (mutations.at(-1)?.patch?.setIfMissing) return Response.json({}, { status: hotspotStatus });
+    if (url.searchParams.get("returnDocuments") === "true") {
+      return Response.json({ results: [{ document: { ...photo, _rev: "approved-revision", image: approvedImage } }] }, { status: finishStatus });
+    }
     return Response.json({}, { status: finishStatus });
   });
 
   const response = {
     status(code) { this.code = code; return this; },
-    setHeader() { return this; },
+    headers: {},
+    setHeader(name, value) { this.headers[name] = value; return this; },
     send(body) { this.body = JSON.parse(body); },
   };
-  const body = storyDraft
+  const body = focusData ? focusRequest : storyDraft
     ? { action: "generateStoryDraft", id: draftRequestId, runId: storyRunId }
     : { photoId: "test-photo" };
-  const headers = storyDraft ? {} : { "x-ai-webhook-secret": config.AI_WEBHOOK_SECRET };
+  const headers = storyDraft || focusData ? {} : { "x-ai-webhook-secret": config.AI_WEBHOOK_SECRET };
   await handler({ method: "POST", headers, body }, response);
   return { response, mutations, requests, queries, failures };
 }
@@ -247,4 +294,126 @@ test("an expired worker cannot commit a draft after the request is retried", asy
   assert.equal(mutations[1].patch.ifRevisionID, "claimed-revision");
   assert.equal(mutations[2].createIfNotExists._id, `drafts.story-ai-${runId}`);
   assert.equal(mutations[3].patch.ifRevisionID, "claimed-revision");
+});
+
+test("one classification can add a revision-guarded hotspot without replacing the image", async t => {
+  const { response, mutations, requests, queries } = await runWorker(t, {
+    modelReplies: [reply({ ...classification, story: { title: "A walk", body: ["Along the shore."] } })],
+  });
+  assert.equal(response.body.status, "approved");
+  assert.equal(requests.length, 1);
+  assert.match(queries[0], /image\.asset\._ref/);
+  assert.match(queries[0], /image\.hotspot/);
+  assert.ok(requests[0].text.format.schema.required.includes("focalPoint"));
+  assert.match(requests[0].input[0].content[0].text, /左上角/);
+  assert.equal(mutations[2].createIfNotExists._type, "story");
+  assert.deepEqual(mutations[3].patch, {
+    id: photo._id, ifRevisionID: "approved-revision",
+    setIfMissing: { "image.hotspot": { _type: "sanity.imageHotspot", ...point, width: 0.16, height: 0.16 } },
+  });
+});
+
+test("an edge suggestion stays inside the original and a concurrent edit wins", async t => {
+  const { response, mutations, requests } = await runWorker(t, {
+    modelReplies: [reply({ ...classification, focalPoint: { x: 0, y: 1 } })], hotspotStatus: 409,
+  });
+  assert.equal(response.body.status, "approved");
+  assert.equal(requests.length, 1);
+  assert.equal(mutations.length, 3);
+  const { x, y, width, height } = mutations[2].patch.setIfMissing["image.hotspot"];
+  assert.ok(width > 0 && height > 0 && x - width / 2 >= 0 && y + height / 2 <= 1);
+});
+
+for (const [reason, options, focalPoint = point] of [
+  ["a pre-existing hotspot", { hotspot: { x: 0.5, y: 0.5 } }],
+  ["a manual hotspot added during analysis", { approvedImage: { ...image, hotspot: point } }],
+  ["an asset replacement", { approvedImage: { asset: { _ref: "another-image" } } }],
+  ["an outside point", {}, { x: 1.01, y: 0.5 }],
+  ["a string coordinate", {}, { x: "0.4", y: 0.1 }],
+  ["a missing coordinate", {}, { x: 0.5 }],
+  ["no suggestion", {}, null],
+]) {
+  test(`classification ignores focus after ${reason}`, async t => {
+    const { mutations, response, requests } = await runWorker(t, { ...options, modelReplies: [reply({ ...classification, focalPoint })] });
+    assert.equal(response.body.status, "approved");
+    assert.equal(requests.length, 1);
+    assert.equal(mutations.length, 2);
+    assert.doesNotMatch(JSON.stringify(mutations), /hotspot|focalPoint/);
+  });
+}
+
+test("a private Studio request can suggest focus for a draft-only photo without editing it", async t => {
+  const draft = { ...photo, _id: "drafts.test-photo", image: { ...image, hotspot: point } };
+  const { response, mutations, requests, queries } = await runWorker(t, {
+    focusData: [focusJob, draft, asset],
+    modelReplies: [reply({ focalPoint: { ...point, extra: "ignored" }, title: "ignored" })],
+  });
+  assert.equal(response.code, 200);
+  assert.equal(response.headers["Cache-Control"], "no-store");
+  assert.deepEqual(response.body, { status: "complete", focalPoint: point });
+  assert.equal(queries.length, 1);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].text.format.name, "photo_focus");
+  assert.deepEqual(Object.keys(requests[0].text.format.schema.properties), ["focalPoint"]);
+  const input = new URL(requests[0].input[0].content[1].image_url);
+  assert.equal(input.origin + input.pathname, asset.url);
+  assert.equal(input.searchParams.get("fit"), "max");
+  assert.equal(mutations.length, 2);
+  assert.ok(mutations.every(({ patch }) => patch.id === focusJob._id));
+  assert.equal(mutations[0].patch.ifRevisionID, focusJob._rev);
+  assert.equal(mutations[0].patch.set.status, "processing");
+  assert.equal(mutations[1].patch.ifRevisionID, "claimed-revision");
+  assert.deepEqual(mutations[1].patch.set, response.body);
+});
+
+test("focus-only inference retries invalid coordinates using the configured fallback", async t => {
+  const { response, requests, failures } = await runWorker(t, {
+    focusData: focusDocuments,
+    modelReplies: [reply({ focalPoint: { x: null, y: 2 } }), reply({ focalPoint: point })],
+  });
+  assert.deepEqual(requests.map(request => request.model), ["gpt-6.1-sol", "gpt-5.6-sol"]);
+  assert.equal(failures[0][1].reason, "invalid-focus");
+  assert.deepEqual(response.body, { status: "complete", focalPoint: point });
+});
+
+for (const [reason, options] of [
+  ["extra image URL", { focusRequest: { ...focusBody, imageUrl: "https://example.com/other.jpg" } }],
+  ["non-private request", { focusRequest: { ...focusBody, id: "ai-focus-request-test-photo" } }],
+  ["malformed run ID", { focusRequest: { ...focusBody, runId: "123" } }],
+  ["unmatched run ID", { focusRequest: { ...focusBody, runId: "718503d6-4033-49fb-a970-6c94c3721d58" } }],
+  ["unrelated photo ID", { focusData: [{ ...focusJob, photoId: "different" }, photo, asset] }],
+  ["unrelated task type", { focusData: [{ ...focusJob, _type: "photoStoryRequest" }, photo, asset] }],
+  ["expired task", { focusData: [{ ...focusJob, _updatedAt: "2022-01-01T00:00:00Z" }, photo, asset] }],
+  ["already processed task", { focusData: [{ ...focusJob, status: "complete" }, photo, asset] }],
+  ["a concurrent claim", { claimStatus: 409 }],
+  ["no owning photo", { focusData: [focusJob, asset] }],
+  ["an asset no longer used in the draft", { focusData: [...focusDocuments, { ...photo, _id: "drafts.test-photo", image: {} }] }],
+  ["foreign asset", { focusData: [focusJob, photo, { ...asset, url: asset.url.replace("fixture-gallery", "other") }] }],
+]) {
+  test(`focus-only inference rejects ${reason} before sending an image`, async t => {
+    const { response, mutations, requests } = await runWorker(t, { focusData: focusDocuments, ...options });
+    assert.ok([401, 409].includes(response.code));
+    assert.equal(requests.length, 0);
+    assert.ok(mutations.every(({ patch }) => patch.id === focusJob._id));
+    assert.doesNotMatch(JSON.stringify(response.body), /fixture|runId|focalPoint/);
+  });
+}
+
+test("a superseded focus request does not return a suggestion", async t => {
+  const { response, requests } = await runWorker(t, {
+    focusData: focusDocuments, finishStatus: 409, modelReplies: [reply({ focalPoint: point })],
+  });
+  assert.equal(requests.length, 1);
+  assert.equal(response.code, 409);
+  assert.equal(response.body.focalPoint, undefined);
+});
+
+test("a failed focus request never discloses provider output or credentials", async t => {
+  const { response, requests, mutations } = await runWorker(t, {
+    focusData: focusDocuments, modelReplies: [{ status: 403, payload: unavailable.payload }],
+  });
+  assert.equal(requests.length, 1);
+  assert.equal(response.code, 502);
+  assert.equal(mutations[1].patch.set.status, "error");
+  assert.doesNotMatch(JSON.stringify([mutations, response.body]), /fixture-|Untrusted provider|403|photoTitle|story/);
 });

@@ -65,7 +65,7 @@ export async function loadStoryDocument(slug: string) {
   } satisfies CmsStoryDocument;
 }
 
-export function readingMarkup(documents: CmsGalleryDocuments) {
+export function readingMarkup(documents: CmsGalleryDocuments, full = false) {
   const { photos, photoStories } = validateGalleryContent(documents);
   const page = adaptPublishedPages(documents.pageContent ?? [], photos).journal;
   const modules = page?.sections && <PageSections sections={page.sections} onOpen={() => {}} />;
@@ -73,7 +73,7 @@ export function readingMarkup(documents: CmsGalleryDocuments) {
     <Header currentSection="journal" pageTitle="Stories" pageTitleClassName="site-header-page-title" scrollWithPage="always" />
     <main className="journal-main">
       {page?.modulesPosition === "before" && modules}
-      <Journal photos={photos} photoStories={photoStories} loading={false} onContentReady={() => {}} />
+      <Journal photos={photos} photoStories={photoStories} initialFull={full} loading={false} onContentReady={() => {}} />
       {page?.modulesPosition !== "before" && modules}
     </main>
   </>);

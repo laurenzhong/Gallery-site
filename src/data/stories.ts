@@ -1,5 +1,6 @@
 import type { CmsAboutBioBlock, PortableTextBlock } from "../lib/cmsQueries";
 import type { Photo } from "./photos";
+import type { PhotoFocus } from "../lib/photoFocus";
 
 export type PhotoMeta = {
   date?: string;
@@ -14,6 +15,7 @@ export type PhotoMeta = {
 
 export type PhotoStory = {
   title: string;
+  coverFocus?: PhotoFocus;
   slug?: string;
   publishedAt?: string;
   orderRank?: string;

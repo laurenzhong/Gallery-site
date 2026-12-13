@@ -30,6 +30,14 @@ const storyDraftSchema = {
   required: ["photoTitle", ...storySchema.required],
 };
 
+const focusInstruction = "为照片封面选择裁切时最应保留的主体中心，返回 focalPoint。以完整原图左上角为 (0,0)，右下角为 (1,1)，x 向右、y 向下，均为 0 到 1 的小数。不要按缩略图留白或预想的裁切区域换算。";
+const pointSchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: { x: { type: "number" }, y: { type: "number" } },
+  required: ["x", "y"],
+};
+
 const responseSchema = {
   type: "object",
   additionalProperties: false,
@@ -40,9 +48,10 @@ const responseSchema = {
     title: { type: "string" },
     altText: { type: "string" },
     caption: { type: ["string", "null"] },
+    focalPoint: { ...pointSchema, type: ["object", "null"] },
     story: { ...storySchema, type: ["object", "null"] },
   },
-  required: ["subjects", "conditions", "primarySubject", "title", "altText", "caption", "story"],
+  required: ["subjects", "conditions", "primarySubject", "title", "altText", "caption", "focalPoint", "story"],
 };
 
 function env(name, fallback = "") {
@@ -55,6 +64,19 @@ function json(res, status, body) {
 
 function cleanJson(value) {
   return String(value || "").trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
+}
+
+function focalPoint(value) {
+  const { x, y } = value ?? {};
+  return [x, y].every(n => Number.isFinite(n) && n >= 0 && n <= 1) ? { x, y } : null;
+}
+
+function imageHotspot(point) {
+  // Keep a non-empty rectangle fully inside the original at either edge.
+  const centre = value => Math.max(0.001, Math.min(0.999, value));
+  const size = value => Math.min(0.16, 2 * value, 2 * (1 - value));
+  const x = centre(point.x), y = centre(point.y);
+  return { _type: "sanity.imageHotspot", x, y, width: size(x), height: size(y) };
 }
 
 function normalizeStory(story, fallbackTitle) {
@@ -91,6 +113,7 @@ function normalize(result) {
     title: String(result?.title || "").trim().slice(0, 160),
     altText: String(result?.altText || "").trim().slice(0, 160),
     caption: typeof result?.caption === "string" ? result.caption.trim().slice(0, 800) : null,
+    focalPoint: focalPoint(result?.focalPoint),
     story: normalizeStory(result?.story, result?.title),
   };
 }
@@ -271,10 +294,10 @@ async function callModel(photo, options, model) {
   const locationText = [photo.place, photo.spot].filter(Boolean).join(" / ") || "未知";
   const storyTask = options.generateStory ? await storyInstructions(options.prompt) : "只填写照片标签、标题及说明。story 必须为 null。";
   const instruction = `你是摄影档案的分类助手。请直接观察图片，并参考 EXIF 和地点信息。\n\n地点标签用于归档：${locationText}。不要把宽泛地点和具体拍摄点混淆。\n\n主体标签只能使用：${subjects.map(([value, title]) => `${value}（${title}）`).join(", ")}\n时间 / 天气标签只能使用：${conditions.map(([value, title]) => `${value}（${title}）`).join(", ")}\n\n照片文件名：${photo.sourceFilename || "未知"}\n原始标题：${photo.title || "未命名"}\n拍摄日期：${photo.date || "未知"}\nEXIF 地点：${photo.location || "未知"}\n相机：${photo.camera || "未知"}\n镜头：${photo.lens || "未知"}\n光圈：${photo.aperture || "未知"}\n快门：${photo.shutter || "未知"}\nISO：${photo.iso || "未知"}\n焦距：${photo.focalLength || "未知"}\n\n${storyTask}`;
-  return requestModel(modelEndpoint(), imageModelRequest(photo, instruction, model, "photo_ai_result", responseSchema));
+  return requestModel(modelEndpoint(), imageModelRequest(photo, `${instruction}\n\n${focusInstruction}`, model, "photo_ai_result", responseSchema));
 }
 
-async function generateStoryDraft(job, dataset) {
+async function claimRequest(job, dataset) {
   const mutationPath = `/data/mutate/${dataset}`;
   const mutate = (mutations, options = "") => sanityRequest(mutationPath + options, {
     method: "POST",
@@ -283,16 +306,22 @@ async function generateStoryDraft(job, dataset) {
   const update = (revision, set, unset) => ({
     patch: { id: job._id, ifRevisionID: revision, set, ...(unset && { unset }) },
   });
-  const skipped = { id: job._id, status: "skipped" };
   let claim;
   try {
     claim = await mutate([update(job._rev, { status: "processing" })], "?returnDocuments=true");
   } catch (error) {
-    if ([404, 409].includes(error.status)) return skipped;
+    if ([404, 409].includes(error.status)) return null;
     throw error;
   }
   const revision = claim.results?.[0]?.document?._rev;
-  if (!revision) throw new Error("Story request claim did not return a revision");
+  if (!revision) throw new Error("Job claim did not return a revision");
+  return (set, unset, additional = []) => mutate([update(revision, set, unset), ...additional]);
+}
+
+async function generateStoryDraft(job, dataset) {
+  const skipped = { id: job._id, status: "skipped" };
+  const finish = await claimRequest(job, dataset);
+  if (!finish) return skipped;
 
   try {
     const photo = job.input;
@@ -345,15 +374,12 @@ async function generateStoryDraft(job, dataset) {
       aiModel: story.model,
       aiPrompt: prompt,
     };
-    await mutate([
-      update(revision, { status: "complete", storyId, photoTitle: story.photoTitle }, ["input", "prompt"]),
-      { createIfNotExists: draft },
-    ]);
+    await finish({ status: "complete", storyId, photoTitle: story.photoTitle }, ["input", "prompt"], [{ createIfNotExists: draft }]);
     return { id: job._id, status: "complete", storyId };
   } catch (error) {
     const message = error instanceof Error ? error.message : "手记生成失败，请稍后重试。";
     try {
-      await mutate([update(revision, { status: "error", error: message }, ["input", "prompt"])]);
+      await finish({ status: "error", error: message }, ["input", "prompt"]);
     } catch (mutationError) {
       if ([404, 409].includes(mutationError.status)) return skipped;
       throw mutationError;
@@ -374,6 +400,47 @@ async function processStoryRequest(id, runId, dataset) {
   }`, { id, runId }, "raw");
   if (!job) return { status: "empty" };
   return generateStoryDraft(job, dataset);
+}
+
+async function suggestPhotoFocus(id, runId, photoId, dataset) {
+  // Select the editing document first. A superseded published asset must not
+  // qualify when the editor replaced or removed the image in a draft.
+  const job = await sanityQuery(`*[_type == "photoFocusRequest" && _id == $id && runId == $runId &&
+    status == "queued" && photoId == $photoId && dateTime(_updatedAt) > dateTime(now()) - 180][0]{
+      _id, _rev, assetId,
+      "asset": coalesce(*[_type == "photo" && _id == "drafts." + $photoId][0],
+                        *[_type == "photo" && _id == $photoId][0]).image.asset->{_id,_type,url}
+    }`, { id, runId, photoId }, "raw");
+  if (job?._id !== id || !job._rev) return null;
+  const finish = await claimRequest(job, dataset);
+  if (!finish) return null;
+
+  // Build the URL exclusively from our project and the actual Sanity asset ID.
+  const match = typeof job.assetId === "string" && /^image-([a-zA-Z0-9_]{24,40}-[1-9]\d*x[1-9]\d*)-([a-z0-9]+)$/.exec(job.assetId);
+  const project = env("SANITY_STUDIO_PROJECT_ID", env("VITE_SANITY_PROJECT_ID"));
+  const imageUrl = match && `https://cdn.sanity.io/images/${project}/${dataset}/${match[1]}.${match[2]}`;
+  if (!imageUrl || job.asset?._type !== "sanity.imageAsset" || job.asset._id !== job.assetId || job.asset.url !== imageUrl) {
+    await finish({ status: "error", error: "图片已变更或不可用，请重新选择照片。" }, ["focalPoint"]);
+    return null;
+  }
+
+  const request = imageModelRequest({ imageUrl }, focusInstruction, env("OPENAI_VISION_MODEL", defaultModel), "photo_focus", {
+    type: "object", additionalProperties: false, properties: { focalPoint: pointSchema }, required: ["focalPoint"],
+  });
+  let result;
+  try {
+    result = await requestModel(modelEndpoint(), request, output => {
+      const point = focalPoint(output?.focalPoint);
+      if (!point) throw new ModelAttemptError("AI 未返回有效的照片焦点。", "invalid-focus");
+      return { focalPoint: point };
+    });
+  } catch (error) {
+    await finish({ status: "error", error: "未能识别照片焦点，请稍后重试。" }, ["focalPoint"]);
+    throw error;
+  }
+  const suggestion = { status: "complete", focalPoint: result.focalPoint };
+  await finish(suggestion, ["error"]);
+  return suggestion;
 }
 
 async function processPhoto(photo, options) {
@@ -409,7 +476,24 @@ async function processPhoto(photo, options) {
       mutations.push({ createIfNotExists: { _id: storyId, _type: "story", title: storyTitle, slug: { _type: "slug", current: `${slugify(storyTitle, safePart(photo._id))}-${safePart(photo._id).slice(-8)}` }, publishedAt: new Date().toISOString(), isHidden: false, isPinned: false, excerpt: result.story.excerpt, coverPhoto: { _type: "reference", _ref: photo._id }, relatedPhotos: [{ _type: "reference", _ref: photo._id }], body: blocksFromStory(result.story.body, safePart(storyId)), aiGenerated: true, aiModel: result.model, aiPrompt: options.prompt || "", sourcePhoto: { _type: "reference", _ref: photo._id } } });
       set.aiClassification.storyId = storyId;
     }
-    await sanityRequest(mutationPath, { method: "POST", body: JSON.stringify({ mutations }) });
+    const suggest = result.focalPoint && photo.assetId && !photo.hotspot;
+    const approval = await sanityRequest(mutationPath + (suggest ? "?returnDocuments=true" : ""), {
+      method: "POST", body: JSON.stringify({ mutations }),
+    });
+    // Use the live revision returned by approval. A replacement image or a
+    // manual edit before or during this optional write takes precedence.
+    const current = approval.results?.[0]?.document;
+    if (suggest && current?._id === photo._id && current._rev && current.image?.asset?._ref === photo.assetId && !current.image.hotspot) {
+      const patch = {
+        id: photo._id, ifRevisionID: current._rev,
+        setIfMissing: { "image.hotspot": imageHotspot(result.focalPoint) },
+      };
+      try {
+        await sanityRequest(mutationPath, { method: "POST", body: JSON.stringify({ mutations: [{ patch }] }) });
+      } catch (error) {
+        if (![404, 409].includes(error.status)) console.warn("Photo AI optional hotspot was not saved");
+      }
+    }
     return { id: photo._id, status: "approved" };
   } catch (error) {
     const message = error instanceof SyntaxError ? "AI 返回的内容无法读取，请重试 AI。"
@@ -420,6 +504,13 @@ async function processPhoto(photo, options) {
 }
 
 export default async function handler(req, res) {
+  // Standalone Studio can load without this function. Check before creating a private task.
+  if (req.method === "HEAD") {
+    res.setHeader("Cache-Control", "no-store");
+    const available = env("OPENAI_API_KEY") && env("SANITY_WRITE_TOKEN", env("SANITY_AUTH_TOKEN"))
+      && env("SANITY_STUDIO_PROJECT_ID", env("VITE_SANITY_PROJECT_ID"));
+    return res.status(available ? 204 : 503).end();
+  }
   if (req.method !== "POST") return json(res, 405, { error: "Method not allowed" });
   let payload;
   try {
@@ -429,6 +520,22 @@ export default async function handler(req, res) {
   }
   try {
     const dataset = env("SANITY_STUDIO_DATASET", env("VITE_SANITY_DATASET", "production"));
+    if (payload.action === "suggestPhotoFocus") {
+      res.setHeader("Cache-Control", "no-store");
+      const { id, runId } = payload;
+      const photoId = typeof id === "string" && /^drafts\.ai-focus-request-([a-zA-Z0-9_][a-zA-Z0-9._-]{0,103})$/.exec(id)?.[1];
+      if (!photoId || /^(drafts|versions)\.|\.\.|\.$/.test(photoId) || Object.keys(payload).length !== 3 ||
+          typeof runId !== "string" || !/^[a-f\d]{8}-[a-f\d]{4}-4[a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/i.test(runId)) {
+        return json(res, 401, { error: "Unauthorized" });
+      }
+      try {
+        const suggestion = await suggestPhotoFocus(id, runId, photoId, dataset);
+        if (suggestion) return json(res, 200, suggestion);
+      } catch (error) {
+        if (![404, 409].includes(error.status)) return json(res, 502, { error: "未能识别照片焦点，请稍后重试。" });
+      }
+      return json(res, 409, { error: "请求已失效，请重新选择照片。" });
+    }
     if (payload.action === "generateStoryDraft") {
       const { id, runId } = payload;
       if (typeof id !== "string" || !/^drafts\.ai-story-request-[a-zA-Z0-9._-]{1,104}$/.test(id) ||
@@ -445,7 +552,8 @@ export default async function handler(req, res) {
     const photoId = payload.photoId || payload._id || payload.documentId;
     const filter = `_type == "photo" && aiClassification.status == "queued" && !(_id in path("drafts.**"))`;
     const pick = photoId ? `*[${filter} && _id == $id][0]` : `*[${filter}] | order(_createdAt asc)[0]`;
-    const query = `${pick}{_id,_rev,title,sourceFilename,subjects,conditions,altText,date,location,camera,lens,aperture,shutter,iso,focalLength,"imageUrl": image.asset->url,"place": place->title,spot,aiClassification}`;
+    const query = `${pick}{_id,_rev,title,sourceFilename,subjects,conditions,altText,date,location,camera,lens,aperture,shutter,iso,focalLength,
+      "imageUrl": image.asset->url, "assetId": image.asset._ref, "hotspot": image.hotspot, "place": place->title, spot, aiClassification}`;
     const photo = await sanityQuery(query, photoId ? { id: photoId } : {});
     if (!photo) return json(res, 200, { status: "empty" });
     const result = await processPhoto(photo, { dataset, prompt: photo.aiClassification?.prompt || "", generateStory: photo.aiClassification?.generateStory === true });

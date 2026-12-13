@@ -13,6 +13,7 @@ import { photoPath, storyPath } from "../lib/routes";
 import { revealOnScroll } from "../lib/revealOnScroll";
 import { imageSrcSet, publishedAssetName, readingImageSrcSet, sizedImageUrl } from "../lib/imageUrl";
 import { journalCoverSizes } from "../lib/photoSizes";
+import { coverPosition } from "../lib/photoFocus";
 
 type PhotoStoryProps = {
   photos: Photo[];
@@ -68,29 +69,54 @@ function StoryEntry({
   story,
   align,
   priority,
+  directory,
 }: {
   photo: Photo;
   story: PhotoStoryData;
   align: "left" | "right";
   priority: boolean;
+  directory: boolean;
 }) {
   const alt = photo.altText || `${photo.category} ${photo.title}`;
+  const href = storyPath(story, photo.slug);
+  const position = coverPosition(story.coverFocus, photo.width, photo.height, 4 / 3);
+  const cover = (
+    <div className="story-entry-photo">
+      <img
+        data-reading-cover={priority ? publishedAssetName(photo.src) : undefined}
+        style={{ objectPosition: position, backgroundPosition: position }}
+        src={sizedImageUrl(photo.src, 960, 85)}
+        srcSet={readingImageSrcSet(photo.src, "journal") ?? imageSrcSet(photo.src, [360, 600, 800, 960, 1280, 1600, 2000], w => w < 960 ? 84 : 85)}
+        sizes={journalCoverSizes(photo, directory ? "grid" : align)}
+        width={photo.width} height={photo.height} alt={alt} loading={priority ? "eager" : "lazy"}
+        fetchPriority={priority ? "high" : undefined} decoding="async"
+      />
+    </div>
+  );
+
+  if (directory) {
+    const summary = story.excerpt.trim() || story.body.find(line => line.trim()) || photo.caption;
+    return (
+      <article className="journal-card">
+        <a href={href} aria-label={story.title}>
+          {cover}
+          <div className="story-entry-body" ref={revealOnScroll}>
+            <p className="story-entry-kicker">{photo.category}<span aria-hidden="true">↗</span></p>
+            <h2 className="story-entry-title">{story.title}</h2>
+            {summary && <p className="story-entry-excerpt">{summary}</p>}
+          </div>
+        </a>
+      </article>
+    );
+  }
+
   return (
     <article className={`story-entry story-entry--${align}`}>
-      <div className="story-entry-photo">
-        <img
-          data-reading-cover={priority ? publishedAssetName(photo.src) : undefined}
-          src={sizedImageUrl(photo.src, 960, 85)}
-          srcSet={readingImageSrcSet(photo.src, "journal") ?? imageSrcSet(photo.src, [360, 600, 800, 960, 1280, 1600, 2000], w => w < 960 ? 84 : 85)}
-          sizes={journalCoverSizes(photo, align)}
-          width={photo.width} height={photo.height} alt={alt} loading={priority ? "eager" : "lazy"}
-          fetchPriority={priority ? "high" : undefined} decoding="async"
-        />
-      </div>
+      {cover}
       <div className="story-entry-body" ref={revealOnScroll}>
         <p className="story-entry-kicker">{photo.category} · {photo.filename}</p>
         <h2 className="story-entry-title">
-          <a href={storyPath(story, photo.slug)}>{story.title}</a>
+          <a href={href}>{story.title}</a>
         </h2>
         <p className="story-entry-excerpt">{story.excerpt}</p>
         {story.body.map((paragraph, index) => (
@@ -232,7 +258,14 @@ export function JournalSection({
   photoStories = staticPhotoStories,
   showHeading = true,
   prioritizeLeadPhoto = false,
-}: PhotoStoryProps & { showHeading?: boolean; prioritizeLeadPhoto?: boolean }) {
+  directory = false,
+  toolbar,
+}: PhotoStoryProps & {
+  showHeading?: boolean;
+  prioritizeLeadPhoto?: boolean;
+  directory?: boolean;
+  toolbar?: (count: number) => ReactNode;
+}) {
   const storyEntries = Object.entries(photoStories)
     .flatMap(([filename, storyList]) => {
       const photo = findPhoto(photos, filename);
@@ -258,12 +291,15 @@ export function JournalSection({
         </div>
       )}
 
-      <div className="story-entries">
+      {toolbar?.(storyEntries.length)}
+      {toolbar && storyEntries.length === 0 && <p role="status">暂时没有公开的手记。</p>}
+      <div className={directory ? "story-entries journal-grid" : "story-entries"}>
         {storyEntries.map(({ photo, story }, index) => (
           <StoryEntry
-            key={`${photo.id}-${story.title}`}
+            key={`${photo.id}-${story.slug || story.title}`}
             photo={photo}
             story={story}
+            directory={directory}
             align={index % 2 === 0 ? "left" : "right"}
             priority={prioritizeLeadPhoto && index === 0}
           />

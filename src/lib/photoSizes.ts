@@ -22,9 +22,18 @@ export function featureCardSizes(photo: Dimensions, count: number) {
   ].join(", ");
 }
 
-export function journalCoverSizes(photo: Dimensions, align: "left" | "right") {
+export function journalCoverSizes(photo: Dimensions, align: "left" | "right" | "grid") {
   // Journal uses 4:3 crops. Its two desktop tracks are 1.05fr and 1fr.
   const scale = photo.height > 0 ? Math.max(1, 0.75 * photo.width / photo.height) : 1;
+  if (align === "grid") {
+    const half = +(scale / 2).toFixed(5);
+    return [
+      `(max-width: 359px) calc((100vw - 32px) * ${+scale.toFixed(5)})`,
+      `(max-width: 640px) calc((100vw - 46px) * ${half})`,
+      `(max-width: 960px) calc((92vw - 24px) * ${half})`,
+      `calc((min(100vw, 1320px) - min(8vw, 96px) - 48px) * ${+(scale / 3).toFixed(5)})`,
+    ].join(", ");
+  }
   const track = (align === "left" ? 1.05 : 1) / 2.05;
   return [
     `(max-width: 640px) calc((100vw - 32px) * ${+scale.toFixed(5)})`,

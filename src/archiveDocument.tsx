@@ -57,6 +57,7 @@ export { atlasFitOptions, atlasZoomOptions, maxClusterRadius } from "./lib/photo
 export const mapQueryUrl = project && sanityReadQueryUrl(project, import.meta.env.VITE_SANITY_DATASET ?? "production",
   cmsCatalogQuery("map", import.meta.env.VITE_PAGE_CONTENT_MODE !== "stable"));
 export { loadStoryDocument, readingMarkup, readingQueryUrl, storyMarkup } from "./readingDocument";
+export { default as journalCss } from "./components/journal.css?inline";
 export { readingCoverFrameUrl } from "./lib/imageUrl";
 
 export const aboutQueryUrl = project && sanityReadQueryUrl(project, import.meta.env.VITE_SANITY_DATASET ?? "production",
