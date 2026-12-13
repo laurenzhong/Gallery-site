@@ -9,6 +9,7 @@
 .atlas-v2 .map-hub-demo__workspace { min-height: 0; }
 .map-hub-demo.atlas-v2 .map-hub-demo__map-column {
   min-height: 0;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
   background: var(--atlas-paper);
   scroll-margin-top: 10px;
