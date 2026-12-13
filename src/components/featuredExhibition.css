@@ -16,8 +16,11 @@
 }
 
 .featured-exhibition-wrap {
+  --feature-gutter: clamp(24px, 7vw, 134px);
   position: relative;
-  --feature-gutter: clamp(26px, 7vw, 134px);
+  isolation: isolate;
+  color: white;
+  background: #101a25;
 }
 .featured-exhibition {
   display: flex;
@@ -26,15 +29,17 @@
   overflow: hidden;
   align-items: end;
   justify-content: space-between;
-  min-height: clamp(360px, 35vw, 710px);
-  padding: clamp(40px, 5vw, 88px) var(--feature-gutter);
-  background: #101a25 50% 58% / cover no-repeat;
-  color: #fff;
+  gap: 20px;
+  min-height: clamp(448px, 36.25vw, 740px);
+  padding: 86px var(--feature-gutter) clamp(82px, 6vw, 122px);
+  background: #101a25 50% 51% / cover no-repeat;
   font-size: 14px;
-  letter-spacing: 0.08em;
+  letter-spacing: .08em;
   scroll-margin-top: var(--header-h);
 }
-/* Keep the entire picture, including its source elements, out of the flex layout. */
+[data-carousel] > .featured-exhibition {
+  padding-bottom: clamp(118px, 9.6vw, 182px);
+}
 .featured-exhibition picture,
 .featured-exhibition img,
 .featured-exhibition::after {
@@ -42,99 +47,166 @@
   inset: 0;
   width: 100%;
   height: 100%;
-  z-index: -1;
+  z-index: -2;
 }
 .featured-exhibition img {
   object-fit: cover;
-  object-position: 50% 58%;
+  object-position: 50% 51%;
 }
+.featured-exhibition img[data-edition="harbour"] { object-position: 50% 34%; }
+.featured-exhibition img[data-edition="coast"] { object-position: 50% 26%; }
+.featured-exhibition img[data-edition="quiet"] { object-position: 50% 40%; }
+.featured-exhibition img[data-edition="city"] { object-position: 50% 18%; }
+.featured-exhibition img:is(.is-waiting, .is-failed) { opacity: 0; }
 .featured-exhibition::after {
   content: "";
+  z-index: -1;
   background:
-    linear-gradient(210deg, #080f1d85, transparent 40%),
-    linear-gradient(14deg, #080f1dba, transparent 70%),
-    linear-gradient(0deg, #0a1018cc, transparent 64%);
+    linear-gradient(211deg, #080f1db5, transparent 36%),
+    linear-gradient(20deg, #080e19c4, transparent 65%),
+    linear-gradient(0deg, #080f19f7 1%, #080f19a3 22%, #080f1924 62%, transparent);
 }
-.featured-exhibition small {
-  font:
-    12px/1.5 "Cascadia Mono",
-    Consolas,
-    monospace;
+.featured-exhibition-wrap small {
+  font: 12px/1.5 "Cascadia Mono", Consolas, monospace;
   text-transform: uppercase;
-  letter-spacing: 0.16em;
+  letter-spacing: .14em;
 }
 .featured-exhibition > div {
   min-width: 0;
   max-width: 100%;
   overflow-wrap: anywhere;
+  text-shadow: 0 1px 6px #080f1d65;
 }
 .featured-exhibition h2 {
-  margin: 0.2em 0 0.28em;
-  font:
-    400 clamp(50px, 6.3vw, 118px)/1.1 "Playfair Display",
-    Georgia,
-    serif;
-  letter-spacing: -0.04em;
+  margin: .17em 0 .26em;
+  font: 400 clamp(53px, 6.3vw, 118px)/1.09 "Playfair Display", Georgia, serif;
+  letter-spacing: -.042em;
+  text-wrap: balance;
 }
-.featured-exhibition em {
-  white-space: nowrap;
-}
-.featured-exhibition-index {
-  position: absolute;
-  top: clamp(18px, 2.5vw, 46px);
-  right: var(--feature-gutter);
-  font-size: 14px;
-  text-shadow: 0 1px 4px #080f1d;
-}
-.featured-exhibition-link, .featured-exhibition-index {
+.featured-exhibition[data-edition="coast"] h2 { font-size: clamp(33px, 5.19vw, 105px); }
+.featured-exhibition-link {
   display: inline-flex;
-  gap: 1.5em;
+  gap: 1.35em;
   align-items: center;
-  padding-block: 10px;
+  flex-shrink: 0;
+  min-height: 44px;
   border-bottom: 1px solid #fffb;
 }
-.featured-exhibition-link span, .featured-exhibition-index span {
-  font:
-    21px/1 Arial,
-    sans-serif;
+.featured-exhibition-link span { font: 21px/1 Arial, sans-serif; }
+.exhibition-strip {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  position: absolute;
+  z-index: 1;
+  inset: auto var(--feature-gutter) 0;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(max(14%, 124px), 1fr);
+  gap: clamp(14px, 2.2vw, 40px);
+  overflow-x: auto;
+  scrollbar-width: thin;
 }
-.featured-exhibition:focus-visible {
-  outline: 3px solid var(--aqua);
-  outline-offset: -5px;
+.exhibition-strip li {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: clamp(10px, 1.12vw, 20px);
+  padding: clamp(18px, 1.48vw, 28px) 0 clamp(24px, 1.92vw, 38px);
+  font-size: clamp(14px, 1.03vw, 20px);
+  text-align: left;
+  letter-spacing: .07em;
 }
-.featured-exhibition-index:focus-visible {
+.exhibition-strip li::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 1px;
+  background: #ffffff63;
+}
+.exhibition-strip li[aria-current="true"]::before {
+  height: 2px;
+  background: var(--aqua);
+}
+.exhibition-strip li[aria-current="true"] { color: var(--aqua); }
+.exhibition-strip img {
+  width: clamp(50px, 4.85vw, 89px);
+  aspect-ratio: 1.62;
+  object-fit: cover;
+  background: #ffffff0d;
+}
+.exhibition-strip small {
+  display: block;
+  opacity: .82;
+  margin-bottom: 3px;
+  font-size: 11px;
+  letter-spacing: .115em;
+}
+.featured-exhibition-wrap :focus-visible {
   outline: 2px solid var(--aqua);
-  outline-offset: 4px;
+  outline-offset: -3px;
+}
+@media (max-width: 840px) {
+  .featured-exhibition-wrap { --feature-gutter: 5vw; }
+  .exhibition-strip { grid-auto-columns: minmax(55px, 1fr); gap: clamp(7px, 2.6vw, 16px); }
+  .exhibition-strip li {
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px 0 18px;
+    font-size: clamp(12px, 3.22vw, 15px);
+    letter-spacing: .025em;
+  }
+  .exhibition-strip img { width: 100%; max-width: 140px; aspect-ratio: 1.8; }
+  .exhibition-strip small { display: none; }
+  [data-carousel] > .featured-exhibition { padding-bottom: calc(10vw + 92px); }
 }
 @media (max-width: 640px) {
+  .featured-exhibition-wrap { --feature-gutter: clamp(18px, 6.85vw, 36px); }
   .featured-exhibition {
-    min-height: clamp(390px, 57svh, 550px);
+    min-height: clamp(456px, 61svh, 594px);
     flex-direction: column;
     align-items: start;
     justify-content: end;
-    gap: 18px;
+    gap: 12px;
     font-size: 13px;
     scroll-margin-top: 0;
+    padding-top: 74px;
   }
+  [data-carousel] > .featured-exhibition { padding-bottom: calc(10vw + 83px); }
+  .featured-exhibition::after {
+    background:
+      linear-gradient(213deg, #080f1db5, transparent 39%),
+      linear-gradient(18deg, #080f1db8, transparent 69%),
+      linear-gradient(0deg, #080f19fa, #080f19a6 36%, #080f1933 64%, transparent);
+  }
+  .featured-exhibition img[data-edition="harbour"] { object-position: 34% 50%; }
+  .featured-exhibition img[data-edition="quiet"] { object-position: 58% 50%; }
+  .featured-exhibition img[data-edition="city"] { object-position: 64% 50%; }
   .featured-exhibition h2 {
-    font-size: clamp(46px, 13vw, 70px);
-    max-width: 6em;
+    font-size: clamp(42px, 12.95vw, 66px);
+    margin: .22em 0 .33em;
+    line-height: 1.04;
   }
-  .featured-exhibition small {
-    font-size: 10px;
-  }
+  .featured-exhibition:not([data-edition="coast"]) em { display: block; }
+  .featured-exhibition[data-edition="coast"] h2 { font-size: clamp(30px, 9.85vw, 53px); }
+  .featured-exhibition small { font-size: 10px; }
+  .exhibition-strip { inset-inline: 4vw; grid-auto-columns: minmax(50px, 1fr); }
+  .exhibition-strip img { aspect-ratio: 1.6; }
 }
-@media (hover: hover) and (prefers-reduced-motion: no-preference) {
-  .featured-exhibition img {
-    transition: transform 1s var(--motion-ease);
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes exhibition-progress { from { transform: scaleX(0); } }
+  .exhibition-strip[data-playing] [aria-current="true"]::before {
+    background: #8cefe95e;
   }
-  .featured-exhibition-link span, .featured-exhibition-index span {
-    transition: transform 0.4s var(--motion-ease);
+  .exhibition-strip[data-playing] [aria-current="true"]::after {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto;
+    height: 2px;
+    background: var(--aqua);
+    transform-origin: left;
+    animation: exhibition-progress var(--interval) linear;
   }
-  .featured-exhibition:hover img {
-    transform: scale(1.035);
-  }
-  .featured-exhibition:hover .featured-exhibition-link span, .featured-exhibition-index:hover span {
-    transform: translate(3px, -3px);
-  }
+  .featured-exhibition img.is-arriving { animation: gallery-fade 680ms ease-in-out; }
+  .featured-exhibition:has(.is-arriving) > div { animation: gallery-enter 520ms var(--motion-ease); }
 }

@@ -2,7 +2,7 @@ import { useContext, type ImgHTMLAttributes } from "react";
 import { coverPrints, imageSrcSet, sizedImageUrl } from "../lib/imageUrl";
 import { GalleryThumbnail, HomepagePhotoLoading } from "./GalleryThumbnail";
 
-type Props = Pick<ImgHTMLAttributes<HTMLImageElement>, "loading" | "fetchPriority" | "decoding"> & {
+type Props = Pick<ImgHTMLAttributes<HTMLImageElement>, "loading" | "fetchPriority" | "decoding" | "onLoad" | "onError" | "className"> & {
   cover: string;
   sizes: string;
   width: number;
