@@ -9,7 +9,7 @@ const built = process.argv.includes("--built");
 const outputDir = built ? path.join(projectRoot, "dist") : publicDir;
 const siteUrl = (process.env.VITE_SITE_URL || process.env.SITE_URL || "https://www.queenstown.top").replace(/\/$/, "");
 
-const { filenameSlug, photoSlug, slugify } = await importTsModule(path.join(projectRoot, "src/lib/routes.ts"));
+const { filenameSlug, photoSlug, slugify, photoIndex } = await importTsModule(path.join(projectRoot, "src/lib/routes.ts"));
 
 function xmlEscape(value) {
   return value
@@ -84,24 +84,24 @@ async function fetchCmsEntries() {
   const client = createClient({ projectId, dataset, apiVersion: "2025-02-19", useCdn: false });
   const { outputFiles: [compiled] } = await build({
     stdin: {
-      contents: `export { cmsPlacementQueryFields, cmsStoryPublicationFilter } from "./src/lib/cmsQueries";
-        export { resolveCmsPlacements } from "./src/lib/pageContentAdapter";
+      contents: `export { cmsPlacementQueryFields } from "./src/lib/cmsQueries";
+        export { storyPublicationRows, storyPublicationFields } from "./src/lib/storyPublication";
         export { usesPublishedPageContent } from "./src/lib/pageContentPages";`,
       resolveDir: projectRoot,
     },
     bundle: true, format: "esm", write: false,
   });
-  const { cmsPlacementQueryFields, cmsStoryPublicationFilter, resolveCmsPlacements, usesPublishedPageContent } =
+  const { cmsPlacementQueryFields, storyPublicationFields, storyPublicationRows, usesPublishedPageContent } =
     await import(`data:text/javascript;base64,${Buffer.from(compiled.contents).toString("base64")}`);
   const query = `{
     ${cmsPlacementQueryFields},
-    "stories": *[${cmsStoryPublicationFilter}]{title, "slug": slug.current, "updatedAt": _updatedAt, publishedAt, "coverId": coverPhoto._ref}
+    "stories": ${storyPublicationFields}
   }`;
   const snapshot = await fetchWithRetry("Sanity publication", () => client.fetch(query));
-  const used = resolveCmsPlacements(snapshot, usesPublishedPageContent(process.env.VITE_PAGE_CONTENT_MODE));
+  const stories = storyPublicationRows(snapshot, usesPublishedPageContent(process.env.VITE_PAGE_CONTENT_MODE));
   return {
     photos: snapshot.photos.filter((photo) => photo.filename && photo.title && (photo.src || photo.legacyPublicPath)),
-    stories: snapshot.stories.filter((story) => story.title && used.has(story.coverId)),
+    stories: stories.filter(story => story.visible),
   };
 }
 
@@ -111,12 +111,14 @@ async function loadStaticEntries() {
     importTsModule(path.join(projectRoot, "src", "data", "stories.ts")),
   ]);
 
-  const stories = Object.entries(photoStories).flatMap(([filename, storyList]) =>
-    storyList.map((story) => ({
+  const lookup = photoIndex(photos);
+  const stories = Object.entries(photoStories).flatMap(([key, storyList]) => {
+    const photo = lookup(key);
+    return photo ? storyList.map((story) => ({
       title: story.title,
-      slug: story.slug || slugify(story.title) || filenameSlug(filename),
-    })),
-  );
+      slug: story.slug || slugify(story.title) || filenameSlug(photo.filename),
+    })) : [];
+  });
 
   return { photos, stories };
 }

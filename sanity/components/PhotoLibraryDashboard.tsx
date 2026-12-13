@@ -1,14 +1,24 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { getPublishedId, useClient } from "sanity";
+import { getPublishedId, useClient, useCurrentUser } from "sanity";
 import { useRouter } from "sanity/router";
 import { usePaneRouter } from "sanity/structure";
 import { photoConditionLabel, photoConditionOptions, photoSubjectLabel, photoSubjectOptions } from "../photoTaxonomy";
+import { ComparePhotos, PickBar, RatingBar, SimilarPhotos, VisibilityReview } from "./LibraryReviewPanels";
+import { changePhotos, reviewVisibility, type LibraryChange, type LibraryEntry, type PhotoEdits, type VisibilityRow } from "./libraryChanges";
+import { aiLabels, colorFamily, colorLabels, missingLabels, pickLabels, pickShortcut, selectionRange, type ReviewPhoto } from "./libraryReview";
+import { writeLibrarySelection } from "./librarySelection";
+import { useLibraryHistory, type SmartAlbum } from "./useLibraryHistory";
+import { libraryPaletteQuery, type LibraryFilters } from "./photoPageQuery";
+import "./photoLibrary.css";
 import { addPhotoTags } from "./batchPhotoTags";
 import { photoCriteria, photoPageQuery, libraryFacetsQuery, libraryFields, orientationLabels, type Orientation, type PhotoCursor } from "./photoPageQuery";
 import { photoReferenceSourcesQuery, referenceSourceLabel, type PhotoReferenceSource } from "./photoReferenceSources";
 import { usePhotoPages, useSearchTerm, type PhotoPage } from "./usePhotoPages";
 
-type PhotoCard = PhotoCursor & {
+type PhotoCard = PhotoCursor & ReviewPhoto & {
+  importBatch?: string;
+  aiEnabled?: boolean;
+  aiLocks?: { tags?: boolean; altText?: boolean };
   _rev: string;
   title: string;
   sourceFilename?: string;
@@ -37,6 +47,7 @@ type PhotoCard = PhotoCursor & {
 type Album = { _id: string; title: string; count: number };
 type Selection = Pick<PhotoCard, "_id"> & { aiClassification?: { status?: string } };
 type Facets = {
+  focalLengths?: string[];
   albums: Album[]; places: string[]; total: number; unassigned: number;
   landscape: number; portrait: number; square: number;
 };
@@ -50,17 +61,20 @@ function makeAlbumSlug(value: string) {
   const slug = value.normalize("NFKD").replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-+|-+$/g, "").toLowerCase();
   return slug || `album-${Date.now().toString(36)}`;
 }
-function MultiSelect({ label, values, options, onToggle, color }: { label: string; values: string[]; options: { title: string; value: string }[]; onToggle: (value: string) => void; color: "blue" | "teal" }) {
-  return <fieldset style={{ border: 0, padding: 0, margin: 0 }}>
-    <legend style={{ fontSize: 12, color: "#64748b", marginBottom: 6 }}>{label}（可多选）</legend>
-    <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-      {options.map((option) => {
-        const checked = values.includes(option.value);
-        const active = color === "blue" ? { border: "#2563eb", background: "#dbeafe", text: "#1d4ed8" } : { border: "#0f766e", background: "#ccfbf1", text: "#0f766e" };
-        return <button key={option.value} type="button" onClick={() => onToggle(option.value)} aria-pressed={checked} style={{ minHeight: 34, padding: "0 10px", border: `1px solid ${checked ? active.border : "#cbd5e1"}`, borderRadius: 999, background: checked ? active.background : "#fff", color: checked ? active.text : "#475569", cursor: "pointer" }}>{option.title}</button>;
-      })}
+function MultiSelect({ label, values, options, onToggle }: {
+  label: string; values: string[]; options: readonly { title: string; value: string }[]; onToggle: (value: string) => void;
+}) {
+  return <fieldset>
+    <legend>{label}</legend>
+    <div className="ql-row">
+      {options.map(option => <button key={option.value} type="button" onClick={() => onToggle(option.value)}
+        aria-pressed={values.includes(option.value)}>{option.title}</button>)}
     </div>
   </fieldset>;
+}
+const extraKeys = ["ai", "batch", "pick", "missing", "stars", "visibility", "fromDate", "toDate", "minFocal", "maxFocal", "color"] as const;
+function options(labels: Record<string, string>) {
+  return Object.entries(labels).map(([value, label]) => <option key={value} value={value}>{label}</option>);
 }
 
 export function PhotoLibraryDashboard() {
@@ -68,6 +82,21 @@ export function PhotoLibraryDashboard() {
   const { navigate } = useRouter();
   const { groupIndex, routerPanesState, params, setParams } = usePaneRouter();
 
+  const user = useCurrentUser();
+  const { projectId, dataset } = client.config();
+  const history = useLibraryHistory([projectId, dataset, user?.id].join("."));
+  const [compareRows, setCompareRows] = useState<ReviewPhoto[]>();
+  const [similar, setSimilar] = useState(false);
+  const [preflight, setPreflight] = useState<{ hide: boolean; rows: VisibilityRow[] }>();
+  const [palette, setPalette] = useState<string[]>([]);
+  const [paletteLoading, setPaletteLoading] = useState(false);
+  const [albumName, setAlbumName] = useState("");
+  const [expanded, setExpanded] = useState(false);
+  const extraParams = JSON.stringify(Object.fromEntries(extraKeys.flatMap(key => params?.[key] ? [[key, params[key]]] : [])));
+  const filters = useMemo<LibraryFilters>(() => JSON.parse(extraParams), [extraParams]);
+  const updateFilter = (key: keyof LibraryFilters, value: string) => setParams({ ...params, [key]: value || undefined });
+  const [focusId, setFocusId] = useState("");
+  const grid = useRef<HTMLElement>(null);
   const lastSelectedIdRef = useRef<string | undefined>(undefined);
   const [facets, setFacets] = useState<Facets>();
   const [facetVersion, setFacetVersion] = useState(0);
@@ -97,11 +126,24 @@ export function PhotoLibraryDashboard() {
 
   const term = useSearchTerm(search);
   const waitingForSearch = search !== term;
+  const hasColor = !!filters.color;
+  const focalLengths = filters.minFocal || filters.maxFocal ? facets?.focalLengths : undefined;
+  useEffect(() => {
+    if (!hasColor) { setPaletteLoading(false); return; }
+    const controller = new AbortController();
+    setPaletteLoading(true);
+    client.fetch<string[]>(libraryPaletteQuery, {}, { signal: controller.signal })
+      .then(colors => { if (!controller.signal.aborted) setPalette(colors); })
+      .catch(() => { if (!controller.signal.aborted) setError("无法读取主色。请刷新后重试。"); })
+      .finally(() => { if (!controller.signal.aborted) setPaletteLoading(false); });
+    return () => controller.abort();
+  }, [client, hasColor, facetVersion]);
   const criteria = useMemo(() => photoCriteria({
+    ...filters, focalLengths, palette: filters.color ? palette.filter(color => colorFamily(color) === filters.color) : undefined,
     search: term, album: albumFilter, places: placesFilter, subjects: subjectsFilter, conditions: conditionsFilter,
     orientation: orientationFilter === "all" ? undefined : orientationFilter,
   }, sortMode === "createdAt" ? "imported" : sortMode === "date" ? "captured" : "sortOrder"),
-  [term, albumFilter, placesFilter, subjectsFilter, conditionsFilter, orientationFilter, sortMode]);
+  [term, albumFilter, placesFilter, subjectsFilter, conditionsFilter, orientationFilter, sortMode, filters, palette, focalLengths]);
 
   const fetchPage = useCallback((cursor: PhotoCursor | undefined, signal: AbortSignal) => {
     const { query, params } = photoPageQuery(criteria, libraryFields, cursor);
@@ -109,7 +151,7 @@ export function PhotoLibraryDashboard() {
   }, [client, criteria]);
   const page = usePhotoPages(fetchPage);
   const filteredPhotos = page.rows;
-  const isLoading = page.loading || waitingForSearch;
+  const isLoading = page.loading || waitingForSearch || paletteLoading;
   // Selection belongs to the filter the editor sees, including text that has
   // been entered while the next server search is still being debounced.
   const selectionScope = useMemo(() => ({ criteria, search }), [criteria, search]);
@@ -121,6 +163,10 @@ export function PhotoLibraryDashboard() {
   useEffect(() => {
     setSelection(new Map());
     lastSelectedIdRef.current = undefined;
+    setFocusId("");
+    setSimilar(false);
+    setCompareRows(undefined);
+    setPreflight(undefined);
     setSelecting(false);
     return () => selectRequest.current?.abort();
   }, [selectionScope]);
@@ -181,15 +227,15 @@ export function PhotoLibraryDashboard() {
     navigate({ panes: [...routerPanesState.slice(0, groupIndex + 1), [{ id: getPublishedId(id) }]] });
   };
 
-  const selectPhoto = (id: string, event: React.MouseEvent<HTMLInputElement>) => {
+  const selectPhoto = (id: string, event: { shiftKey: boolean }) => {
     deleteCheck.current?.abort();
     const index = filteredPhotos.findIndex((photo) => photo._id === id);
-    const anchorIndex = lastSelectedIdRef.current ? filteredPhotos.findIndex((photo) => photo._id === lastSelectedIdRef.current) : -1;
-    if (event.shiftKey && index >= 0 && anchorIndex >= 0) {
-      const start = Math.min(index, anchorIndex); const end = Math.max(index, anchorIndex);
+    setFocusId(id);
+    if (event.shiftKey) {
+      const range = selectionRange(filteredPhotos, lastSelectedIdRef.current, id);
       setSelection(current => {
         const next = new Map(current);
-        for (const photo of filteredPhotos.slice(start, end + 1)) next.set(photo._id, photo);
+        for (const photo of range) next.set(photo._id, photo);
         return next;
       });
     } else {
@@ -209,6 +255,8 @@ export function PhotoLibraryDashboard() {
       setSelection(new Map(filteredPhotos.map(photo => [photo._id, photo])));
       return;
     }
+    if (!window.confirm("将选中全部 " + page.total + " 张匹配照片，包括尚未加载的 " +
+      (page.total - filteredPhotos.length) + " 张。继续吗？")) return;
     const controller = new AbortController();
     selectRequest.current = controller;
     setSelecting(true);
@@ -225,10 +273,55 @@ export function PhotoLibraryDashboard() {
     }
   };
 
-  const updateVisibility = async (isHidden: boolean) => {
-    if (!selectedPhotos.length || !window.confirm(`确定${isHidden ? "隐藏" : "公开"}选中的 ${selectedPhotos.length} 张照片吗？`)) return;
+  const review = async (hide: boolean) => {
+    if (!selection.size) return;
+    deleteCheck.current?.abort();
+    const active = new AbortController();
+    deleteCheck.current = active;
     setIsUpdatingVisibility(true); setError(undefined); setMessage(undefined);
-    try { let transaction = client.transaction(); selectedPhotos.forEach((photo) => { transaction = transaction.patch(photo._id, { set: { isHidden } }); }); await transaction.commit(); setMessage(`已${isHidden ? "隐藏" : "公开"} ${selectedPhotos.length} 张照片。`); setSelection(new Map()); await refreshChanged([...selection.keys()]); } catch (reason) { setError(reason instanceof Error ? reason.message : "更新照片状态失败，请稍后重试。"); } finally { setIsUpdatingVisibility(false); }
+    try {
+      const rows = await reviewVisibility(client, [...selection.keys()], active.signal);
+      if (!active.signal.aborted && view.current.selectionScope === selectionScope) setPreflight({ hide, rows });
+    } catch (reason) {
+      if (!active.signal.aborted) setError(reason instanceof Error ? reason.message : "读取引用失败，未修改照片。");
+    } finally { setIsUpdatingVisibility(false); }
+  };
+
+  const write = async (ids: string[], edit: PhotoEdits, reviewed?: VisibilityRow[], undo?: LibraryEntry) => {
+    if (!ids.length) return;
+    setPreflight(undefined); setIsUpdatingVisibility(true); setError(undefined); setMessage(undefined);
+    const label = undo ? "撤销「" + undo.label + "」" :
+      "rating" in edit ? (edit.rating ? "设为 " + edit.rating + " 星" : "清除星级") :
+      "pickStatus" in edit ? (edit.pickStatus ? pickLabels[edit.pickStatus as keyof typeof pickLabels] : "清除标记") :
+      "album" in edit ? (edit.album ? "加入相册" : "移出相册") : edit.isHidden ? "隐藏" : "公开";
+    try {
+      const result = await changePhotos(client, ids, undo?.changes ?? edit, reviewed);
+      const changed = result.changes.map(change => change.id);
+      const retry = [...result.failed, ...result.conflicts];
+      if (undo) history.record(label, [], changed.length, { entry: undo, restored: changed });
+      else history.record(label, result.changes);
+      if (view.current.selectionScope === selectionScope) {
+        setCompareRows(old => old?.map(row => {
+          const change = result.changes.find(item => item.id === row._id);
+          return change ? { ...row, ...change.after } as ReviewPhoto : row;
+        }));
+        if (!undo && (reviewed || "album" in edit || retry.length)) {
+          setSelection(new Map(retry.filter(id => selection.has(id)).map(id => [id, selection.get(id)!])));
+        } else if (!undo) {
+          const remain = await client.fetch<string[]>(`*[_id in $ids && ${criteria.where}]._id`,
+            { ...criteria.params, ids }, { useCdn: false }).catch(() => ids);
+          if (view.current.selectionScope === selectionScope) {
+            setSelection(current => new Map([...current].filter(([id]) => !ids.includes(id) || remain.includes(id))));
+          }
+        }
+      }
+      setMessage(label + " · 已更改 " + changed.length + " 张，未变化 " + result.unchanged + " 张。");
+      if (undo) loadPhotos();
+      else await refreshChanged(ids, "album" in edit);
+      if (retry.length) setError(result.conflicts.length + " 张照片或引用已变化，已跳过。" + result.failed.length + " 张保存失败，请刷新核对后重试。");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "更新失败，请刷新后重试。");
+    } finally { setIsUpdatingVisibility(false); }
   };
 
   const addClassification = async () => {
@@ -236,7 +329,9 @@ export function PhotoLibraryDashboard() {
     setIsUpdatingClassification(true); setError(undefined); setMessage(undefined);
     try {
       const ids = [...selection.keys()];
-      const result = await addPhotoTags(client, ids, { subjects: batchSubjects, conditions: batchConditions });
+      const log: LibraryChange[] = [];
+      const result = await addPhotoTags(client, ids, { subjects: batchSubjects, conditions: batchConditions }, log);
+      history.record("添加标签", log);
       const sameScope = view.current.selectionScope === selectionScope;
       setMessage(`${sameScope ? "" : "对先前选择的照片，"}已新增标签 ${result.changed} 张，已有全部标签 ${result.existing} 张，超出上限 ${result.full} 张，失败 ${result.failed.length} 张。`);
       if (sameScope) {
@@ -257,21 +352,24 @@ export function PhotoLibraryDashboard() {
     setIsApplyingAi(true); setError(undefined); setMessage(undefined);
     try {
       const ids = suggestions.map(photo => photo._id);
-      const latest = await client.fetch<PhotoCard[]>('*[_type == "photo" && _id in $ids && aiClassification.status == "suggested"]{_id, _rev, subjects, conditions, altText, aiClassification}', { ids }, { perspective: "raw" });
+      const latest = await client.fetch<PhotoCard[]>('*[_type == "photo" && _id in $ids && aiClassification.status == "suggested" && aiEnabled != false]{_id, _rev, subjects, conditions, altText, aiClassification, aiLocks}', { ids }, { perspective: "raw" });
       const tx = client.transaction();
       for (const photo of latest) {
         const ai = photo.aiClassification!;
         const subjects = (ai.subjects ?? []).map(item => item.value).filter((v): v is string => !!v && subjectValues.has(v));
         const conditions = (ai.conditions ?? []).map(item => item.value).filter((v): v is string => !!v && conditionValues.has(v));
         tx.patch(photo._id, patch => patch.ifRevisionId(photo._rev).set({
+          ...(!photo.aiLocks?.tags ? {
           subjects: Array.from(new Set([...(photo.subjects ?? []), ...subjects])).slice(0, 5),
           conditions: Array.from(new Set([...(photo.conditions ?? []), ...conditions])).slice(0, 4),
           ...(ai.primarySubject && subjectValues.has(ai.primarySubject) ? { primarySubject: ai.primarySubject } : {}),
-          ...(!photo.altText && ai.altText ? { altText: ai.altText.slice(0, 160) } : {}),
+          } : {}),
+          ...(!photo.aiLocks?.altText && !photo.altText && ai.altText ? { altText: ai.altText.slice(0, 160) } : {}),
           "aiClassification.status": "approved",
         }));
       }
       if (latest.length) await tx.commit();
+      history.record("应用 AI 建议", [], latest.length);
       setMessage(`已应用 ${latest.length} 张照片的 AI 建议。`);
       setSelection(new Map());
       await refreshChanged(ids);
@@ -292,21 +390,6 @@ export function PhotoLibraryDashboard() {
       setAlbumToAssign(created._id);
       setMessage(`已创建相册“${title}”，请选择照片后点击“加入相册”。`);
     } catch (reason) { setError(reason instanceof Error ? reason.message : "新建相册失败，请稍后重试。"); }
-    finally { setIsUpdatingAlbum(false); }
-  };
-
-  const updateAlbum = async () => {
-    if (!selectedPhotos.length) { setError("请先选择照片。"); return; }
-    setIsUpdatingAlbum(true); setError(undefined); setMessage(undefined);
-    try {
-      let transaction = client.transaction();
-      selectedPhotos.forEach((photo) => { transaction = albumToAssign ? transaction.patch(photo._id, { set: { album: { _type: "reference", _ref: albumToAssign } } }) : transaction.patch(photo._id, { unset: ["album"] }); });
-      await transaction.commit();
-      const title = albums.find((album) => album._id === albumToAssign)?.title;
-      setMessage(albumToAssign ? `已将 ${selectedPhotos.length} 张照片加入“${title || "所选相册"}”。` : `已将 ${selectedPhotos.length} 张照片移出相册。`);
-      setSelection(new Map());
-      await refreshChanged([...selection.keys()], true);
-    } catch (reason) { setError(reason instanceof Error ? reason.message : "更新相册归属失败，请稍后重试。"); }
     finally { setIsUpdatingAlbum(false); }
   };
 
@@ -336,6 +419,7 @@ export function PhotoLibraryDashboard() {
       for (const id of ids) transaction = transaction.delete(id);
       writeStarted = true;
       await transaction.commit();
+      history.record("删除照片", [], ids.length);
       setMessage(`已删除${label}。`);
       setSelection(new Map());
       await refreshChanged(ids, true);
@@ -355,20 +439,285 @@ export function PhotoLibraryDashboard() {
     return deletePhotos([photo._id], `“${photo.title || photo.sourceFilename || "未命名照片"}”`);
   };
 
-  const retryAi = async (photo: PhotoCard) => { if (photo.aiClassification?.status !== "error") return; setError(undefined); setMessage(undefined); try { await client.patch(photo._id).set({ "aiClassification.status": "queued" }).unset(["aiClassification.error"]).commit(); setMessage(`已重新提交“${photo.title}”的 AI 处理。`); await refreshChanged([photo._id]); } catch (reason) { setError(reason instanceof Error ? reason.message : "重新提交 AI 处理失败，请稍后重试。"); } };
+  const retryAi = async (photo: PhotoCard) => {
+    if (photo.aiClassification?.status !== "error" || photo.aiEnabled === false) return;
+    setError(undefined); setMessage(undefined); setIsApplyingAi(true);
+    try {
+      await client.patch(photo._id).ifRevisionId(photo._rev).set({ "aiClassification.status": "queued" }).unset(["aiClassification.error"]).commit();
+      history.record("重新提交 AI 任务", [], 1);
+      setMessage("已重新提交 AI 任务。");
+      setSelection(new Map());
+      await refreshChanged([photo._id]);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "重新提交 AI 处理失败，请稍后重试。");
+    } finally { setIsApplyingAi(false); }
+  };
+
+  function applySmartAlbum(album?: SmartAlbum) {
+    setParams({ ...params, ...Object.fromEntries(extraKeys.map(key => [key, album?.filters[key] || undefined])),
+      album: album?.album || undefined });
+    setSearch(album?.search || ""); setPlacesFilter(album?.places ?? []);
+    setSubjectsFilter(album?.subjects ?? []); setConditionsFilter(album?.conditions ?? []);
+    setOrientationFilter(album?.orientation ?? "all"); setSortMode(album?.sort ?? "createdAt");
+  }
+  const saveAlbum = () => {
+    const name = albumName.trim();
+    if (!name || (history.albums.some(row => row.name === name) && !window.confirm("更新已收藏的「" + name + "」筛选条件吗？"))) return;
+    const item: SmartAlbum = { name, search, filters, subjects: subjectsFilter, conditions: conditionsFilter, places: placesFilter,
+      orientation: orientationFilter, album: albumFilter, sort: sortMode };
+    history.saveAlbums([item, ...history.albums.filter(row => row.name !== name)]);
+    setAlbumName("");
+  };
+  function choose(ids: string[], compare: boolean) {
+    const byId = new Map(filteredPhotos.map(row => [row._id, row]));
+    const rows = ids.flatMap(id => byId.has(id) ? [byId.get(id)!] : []);
+    setSelection(new Map(rows.map(row => [row._id, row])));
+    lastSelectedIdRef.current = rows.at(-1)?._id;
+    setSimilar(false);
+    if (compare) setCompareRows(rows);
+  }
+  async function compareSelected() {
+    if (selection.size < 2 || selection.size > 4) return;
+    const ids = [...selection.keys()];
+    setSelecting(true);
+    try {
+      const rows = await client.fetch<ReviewPhoto[]>(`*[_type == "photo" && _id in $ids]{_id, ${libraryFields}}`,
+        { ids }, { useCdn: false });
+      if (view.current.selectionScope !== selectionScope) return;
+      if (rows.length !== ids.length) { setError("照片已变化，请刷新后重试。"); return; }
+      setCompareRows(ids.map(id => rows.find(row => row._id === id)!));
+    } catch {
+      setError("无法加载比较照片，请重试。");
+    } finally { setSelecting(false); }
+  }
 
   const busy = waitingForSearch || selecting || isDeleting || isUpdatingVisibility || isUpdatingClassification || isApplyingAi || isUpdatingAlbum;
-  return <main style={{ maxWidth: 1180, padding: 24, color: "#1f2937" }}>
-    <header style={{ marginBottom: 20 }}><p style={{ margin: "0 0 6px", color: "#6b7280", fontSize: 13, fontWeight: 600 }}>照片库</p><h1 style={{ margin: 0, fontSize: 28, lineHeight: 1.2 }}>全部照片</h1><p style={{ margin: "10px 0 0", color: "#4b5563", lineHeight: 1.5 }}>使用相册、主体、时间 / 天气和地点标签查找照片。普通点击即可连续多选，按住 Shift 可追加选择一段照片。未指定相册的照片会显示在「未分配相册」。</p></header>
-    <section aria-label="相册筛选" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, padding: 12, border: "1px solid #e2e8f0", borderRadius: 9, marginBottom: 18, background: "#fff" }}><strong style={{ marginRight: 4, fontSize: 13, color: "#475569" }}>按相册查看</strong><button type="button" onClick={() => setAlbumFilter("")} aria-pressed={!albumFilter} style={{ minHeight: 36, border: `1px solid ${!albumFilter ? "#2563eb" : "#cbd5e1"}`, borderRadius: 999, padding: "0 12px", background: !albumFilter ? "#dbeafe" : "#fff", color: !albumFilter ? "#1d4ed8" : "#475569", cursor: "pointer" }}>全部相册（{facets?.total ?? "…"}）</button>{albums.map((album) => <button type="button" key={album._id} onClick={() => setAlbumFilter(album._id)} aria-pressed={albumFilter === album._id} style={{ minHeight: 36, border: `1px solid ${albumFilter === album._id ? "#0f766e" : "#cbd5e1"}`, borderRadius: 999, padding: "0 12px", background: albumFilter === album._id ? "#ccfbf1" : "#fff", color: albumFilter === album._id ? "#0f766e" : "#475569", cursor: "pointer" }}>{album.title}（{album.count}）</button>)}<button type="button" onClick={() => setAlbumFilter("unassigned")} aria-pressed={albumFilter === "unassigned"} style={{ minHeight: 36, border: `1px solid ${albumFilter === "unassigned" ? "#8a4b00" : "#cbd5e1"}`, borderRadius: 999, padding: "0 12px", background: albumFilter === "unassigned" ? "#fff8eb" : "#fff", color: albumFilter === "unassigned" ? "#8a4b00" : "#475569", cursor: "pointer" }}>未分配相册（{facets?.unassigned ?? "…"}）</button></section>
-    <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: 18 }}><label style={{ display: "inline-flex", alignItems: "center", gap: 8, minHeight: 44, cursor: filteredPhotos.length ? "pointer" : "default" }}><input type="checkbox" checked={allSelected} onChange={toggleAll} disabled={!filteredPhotos.length || busy} style={{ width: 18, height: 18 }} /><span>全选</span></label><span style={{ color: "#64748b", fontSize: 14 }}>显示 {filteredPhotos.length} / 匹配 {page.total} 张，已选 {selectedPhotos.length} 张</span>{selectedPhotos.some((photo) => photo.aiClassification?.status === "suggested") ? <button type="button" onClick={() => void applyAiSuggestions()} disabled={busy} style={{ minHeight: 44, border: "1px solid #c4b5fd", borderRadius: 6, padding: "0 13px", background: "#f5f3ff", color: "#6d28d9", fontWeight: 700 }}>应用已有 AI 建议</button> : null}<button type="button" onClick={() => void updateVisibility(false)} disabled={!selectedPhotos.length || busy} style={{ minHeight: 44, border: "1px solid #b7dfc5", borderRadius: 6, padding: "0 13px", background: "#f1fbf4", color: "#136c3a", fontWeight: 700 }}>批量公开</button><button type="button" onClick={() => void updateVisibility(true)} disabled={!selectedPhotos.length || busy} style={{ minHeight: 44, border: "1px solid #f2cf8f", borderRadius: 6, padding: "0 13px", background: "#fff8eb", color: "#8a4b00", fontWeight: 700 }}>批量隐藏</button><button type="button" onClick={() => void deleteSelected()} disabled={!selectedPhotos.length || busy} style={{ minHeight: 44, border: 0, borderRadius: 6, padding: "0 15px", background: !selectedPhotos.length || busy ? "#cbd5e1" : "#b42318", color: "#fff", fontWeight: 700 }}>{isDeleting ? "正在删除…" : `删除已选 (${selectedPhotos.length})`}</button><button type="button" onClick={loadPhotos} disabled={isLoading || busy} style={{ minHeight: 44, border: "1px solid #cbd5e1", borderRadius: 6, padding: "0 15px", background: "#fff", color: "#334155", fontWeight: 600 }}>刷新</button></div>
-    <section style={{ display: "grid", gap: 14, padding: 14, border: "1px solid #e2e8f0", borderRadius: 9, marginBottom: 18, background: "#f8fafc" }}><label style={{ display: "grid", gap: 5, fontSize: 12, color: "#64748b" }}>搜索标题、文件名或具体拍摄点<input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="例如：破边洲、海边、IMG_、横拍" style={{ minHeight: 40, border: "1px solid #cbd5e1", borderRadius: 6, padding: "0 10px", fontSize: 14, background: "#fff" }} /></label><label style={{ display: "grid", gap: 5, fontSize: 12, color: "#64748b" }}>相册<select value={albumFilter} onChange={(event) => setAlbumFilter(event.target.value)} style={{ minHeight: 40, border: "1px solid #cbd5e1", borderRadius: 6, padding: "0 10px", background: "#fff", fontSize: 14 }}><option value="">全部相册</option><option value="unassigned">未分配相册</option>{albums.map((album) => <option key={album._id} value={album._id}>{album.title}（{album.count}）</option>)}</select></label><fieldset style={{ border: 0, padding: 0, margin: 0 }}><legend style={{ fontSize: 12, color: "#64748b", marginBottom: 6 }}>构图方向</legend><div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>{(["all", "landscape", "portrait", "square"] as (Orientation | "all")[]).map((value) => { const active = orientationFilter === value; const count = (value === "all" ? facets?.total : facets?.[value]) ?? "…"; return <button key={value} type="button" onClick={() => setOrientationFilter(value)} aria-pressed={active} style={{ minHeight: 34, padding: "0 11px", border: `1px solid ${active ? "#2563eb" : "#cbd5e1"}`, borderRadius: 999, background: active ? "#dbeafe" : "#fff", color: active ? "#1d4ed8" : "#475569", cursor: "pointer" }}>{value === "all" ? "全部" : orientationLabels[value]}（{count}）</button>; })}</div></fieldset><div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 14 }}><MultiSelect label="主体" values={subjectsFilter} options={photoSubjectOptions as unknown as { title: string; value: string }[]} onToggle={(value) => toggleValue(setSubjectsFilter, value)} color="blue" /><MultiSelect label="时间 / 天气" values={conditionsFilter} options={photoConditionOptions as unknown as { title: string; value: string }[]} onToggle={(value) => toggleValue(setConditionsFilter, value)} color="teal" /><MultiSelect label="地点" values={placesFilter} options={placeOptions} onToggle={(value) => toggleValue(setPlacesFilter, value)} color="blue" /></div><label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: "#64748b" }}>排序<select value={sortMode} onChange={(event) => setSortMode(event.target.value as typeof sortMode)} style={{ minHeight: 36, border: "1px solid #cbd5e1", borderRadius: 6, padding: "0 8px", background: "#fff" }}><option value="createdAt">最近导入</option><option value="date">拍摄日期</option><option value="sortOrder">排序值</option></select></label></section>
-    {error ? <div style={{ border: "1px solid #f2b8b5", background: "#fff5f5", borderRadius: 7, padding: 12, color: "#a5281b", marginBottom: 16 }}>{error}</div> : null}{message ? <div style={{ border: "1px solid #b7dfc5", background: "#f1fbf4", borderRadius: 7, padding: 12, color: "#136c3a", marginBottom: 16 }}>{message}</div> : null}
-    {selectedPhotos.length ? <section style={{ display: "grid", gap: 12, marginBottom: 18, padding: 16, border: "1px solid #99f6e4", borderRadius: 9, background: "#f0fdfa" }}><div><strong>批量管理相册</strong><span style={{ display: "block", marginTop: 4, color: "#475569", fontSize: 13 }}>选择照片后，可以一次加入相册或移出相册。</span></div><div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}><select value={albumToAssign} onChange={(event) => setAlbumToAssign(event.target.value)} disabled={busy} style={{ flex: "1 1 240px", minHeight: 40, border: "1px solid #99f6e4", borderRadius: 6, padding: "0 10px", background: "#fff" }}><option value="">移出相册</option>{albums.map((album) => <option key={album._id} value={album._id}>{album.title}</option>)}</select><button type="button" onClick={() => void updateAlbum()} disabled={busy || !albumToAssign} style={{ minHeight: 40, border: 0, borderRadius: 6, padding: "0 14px", background: busy || !albumToAssign ? "#cbd5e1" : "#0f766e", color: "#fff", fontWeight: 700 }}>加入相册</button><button type="button" onClick={() => void updateAlbum()} disabled={busy || Boolean(albumToAssign)} style={{ minHeight: 40, border: "1px solid #0f766e", borderRadius: 6, padding: "0 14px", background: busy || albumToAssign ? "#fff" : "#ccfbf1", color: "#0f766e", fontWeight: 700 }}>移出相册</button><button type="button" onClick={() => void createAlbum()} disabled={busy} style={{ minHeight: 40, border: "1px solid #2563eb", borderRadius: 6, padding: "0 14px", background: "#eff6ff", color: "#1d4ed8", fontWeight: 700 }}>新建相册</button></div></section> : null}{selectedPhotos.length ? <section style={{ display: "grid", gap: 12, marginBottom: 18, padding: 16, border: "1px solid #bfdbfe", borderRadius: 9, background: "#eff6ff" }}><div><strong>批量添加标签</strong><span style={{ display: "block", marginTop: 4, color: "#475569", fontSize: 13 }}>会把选中的标签追加到已选照片，不会覆盖已有标签。</span></div><MultiSelect label="主体" values={batchSubjects} options={photoSubjectOptions as unknown as { title: string; value: string }[]} onToggle={(value) => toggleValue(setBatchSubjects, value)} color="blue" /><MultiSelect label="时间 / 天气" values={batchConditions} options={photoConditionOptions as unknown as { title: string; value: string }[]} onToggle={(value) => toggleValue(setBatchConditions, value)} color="teal" /><button type="button" onClick={() => void addClassification()} disabled={isUpdatingClassification || (!batchSubjects.length && !batchConditions.length)} style={{ justifySelf: "start", minHeight: 40, border: 0, borderRadius: 6, padding: "0 14px", background: isUpdatingClassification || (!batchSubjects.length && !batchConditions.length) ? "#cbd5e1" : "#1d4ed8", color: "#fff", fontWeight: 700 }}>{isUpdatingClassification ? "正在保存…" : "应用到已选照片"}</button></section> : null}
-    {isLoading ? <p style={{ color: "#64748b" }}>正在读取照片…</p> : null}{!isLoading && !page.error && facets?.total === 0 ? <p style={{ color: "#64748b" }}>还没有照片。</p> : null}{!isLoading && !page.error && facets?.total !== 0 && !page.total && !filteredPhotos.length ? <p style={{ color: "#64748b" }}>没有符合当前标签或搜索条件的照片。</p> : null}
-    <section style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(210px, 1fr))", gap: 14 }}>{filteredPhotos.map((photo) => { const selected = selection.has(photo._id); const labels = [photo.album?.title ? `相册：${photo.album.title}` : "未分配相册", photo.subjects?.map((subject) => photoSubjectLabel[subject] ?? subject).join("、"), photo.conditions?.map((condition) => photoConditionLabel[condition] ?? condition).join("、"), photo.place?.title, photo.spot, formatDate(photo.createdAt)].filter(Boolean).join(" · "); return <article key={photo._id} style={{ border: `1px solid ${selected ? "#2563eb" : "#e5e7eb"}`, borderRadius: 9, overflow: "hidden", background: "#fff", boxShadow: selected ? "0 0 0 2px #bfdbfe" : "none" }}><button type="button" onClick={() => openPhoto(photo._id)} aria-label={`编辑${photo.title || photo.sourceFilename || "未命名照片"}`} style={{ display: "block", width: "100%", padding: 0, border: 0, background: "#eef2f5", cursor: "pointer", textAlign: "left" }}>{photo.imageUrl ? <img loading="lazy" decoding="async" src={`${photo.imageUrl}?w=640&q=80&auto=format`} alt={photo.altText || ""} style={{ display: "block", width: "100%", aspectRatio: "4 / 3", objectFit: "contain", background: "#eef2f5" }} /> : <div style={{ display: "grid", placeItems: "center", width: "100%", aspectRatio: "4 / 3", background: "#f1f5f9", color: "#94a3b8" }}>无图片</div>}</button><div style={{ padding: 11 }}><label style={{ display: "flex", alignItems: "flex-start", gap: 8, cursor: "pointer" }}><input type="checkbox" checked={selected} onClick={(event) => selectPhoto(photo._id, event)} onChange={() => undefined} disabled={busy} style={{ width: 18, height: 18, marginTop: 2, flex: "0 0 auto" }} /><span style={{ minWidth: 0 }}><strong style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{photo.title || photo.sourceFilename || "未命名照片"}</strong><span style={{ display: "block", marginTop: 4, color: labels ? "#64748b" : "#8a4b00", fontSize: 12 }}>{labels || "等待 AI 标签"}</span></span></label><div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginTop: 9 }}><span style={{ color: photo.isHidden ? "#8a4b00" : "#136c3a", fontSize: 12 }}>{photo.isHidden ? "已隐藏" : "公开"}{photo.aiClassification?.status === "queued" || photo.aiClassification?.status === "processing" ? " · AI处理中" : photo.aiClassification?.status === "error" ? " · AI失败" : ""}</span><div style={{ display: "flex", gap: 4 }}>{photo.aiClassification?.status === "error" ? <button type="button" onClick={() => void retryAi(photo)} disabled={busy} style={{ minHeight: 36, border: 0, borderRadius: 5, padding: "0 7px", background: "transparent", color: "#1d4ed8", cursor: busy ? "default" : "pointer" }}>重试 AI</button> : null}<button type="button" onClick={() => void deleteOne(photo)} disabled={busy} style={{ minHeight: 36, border: 0, borderRadius: 5, padding: "0 9px", background: "transparent", color: "#b42318", cursor: busy ? "default" : "pointer" }}>删除</button></div></div></div></article>; })}</section>
+  const selectedIds = [...selection.keys()];
+  const allLoaded = !!filteredPhotos.length && filteredPhotos.every(row => selection.has(row._id));
+  function navigateGrid(event: React.KeyboardEvent<HTMLElement>) {
+    if (event.metaKey || event.altKey || event.ctrlKey || busy || !(event.target instanceof HTMLElement)) return;
+    const current = event.target.closest<HTMLElement>("[data-image]");
+    if (!current) return;
+    const index = filteredPhotos.findIndex(row => row._id === current.dataset.image);
+    if (index < 0) return;
+    const id = filteredPhotos[index]._id;
+    const columns = event.key.startsWith("Arrow") ?
+      window.getComputedStyle(grid.current!).gridTemplateColumns.split(" ").length : 1;
+    const step = ({ ArrowRight: 1, ArrowLeft: -1, ArrowUp: -columns, ArrowDown: columns } as Record<string, number>)[event.key];
+    if (step) {
+      event.preventDefault();
+      const next = filteredPhotos[index + step];
+      if (!next) return;
+      if (event.shiftKey) {
+        lastSelectedIdRef.current ??= id;
+        const range = selectionRange(filteredPhotos, lastSelectedIdRef.current, next._id);
+        setSelection(old => new Map([...old, ...range.map(row => [row._id, row] as const)]));
+      }
+      setFocusId(next._id);
+      grid.current?.querySelectorAll<HTMLElement>("[data-image]")[index + step]?.focus();
+      return;
+    }
+    const action = pickShortcut(event.key);
+    if (action && !event.repeat) {
+      event.preventDefault();
+      void write(selection.has(id) ? selectedIds : [id], action);
+    } else if (event.key === " ") {
+      event.preventDefault();
+      if (!event.repeat) selectPhoto(id, event);
+    } else if (event.key === "Escape") choose([], false);
+    else if (event.key.toLowerCase() === "c") void compareSelected();
+  }
+  const activeFilters = [
+    filters.batch && (filters.batch === "latest" ? "最近一次导入" : "导入批次 " + filters.batch.slice(0, 8)),
+    filters.ai && "AI " + aiLabels[filters.ai as keyof typeof aiLabels],
+    filters.pick && (pickLabels[filters.pick as keyof typeof pickLabels] ?? "未标记"),
+    filters.visibility && (filters.visibility === "public" ? "未隐藏" : "已隐藏"),
+    filters.missing && "缺少" + missingLabels[filters.missing as keyof typeof missingLabels],
+    filters.stars && (filters.stars === "0" ? "未评级" : filters.stars + " 星及以上"),
+    filters.color && "主色 · " + colorLabels[filters.color as keyof typeof colorLabels],
+    filters.fromDate && "自 " + filters.fromDate, filters.toDate && "至 " + filters.toDate,
+    filters.minFocal && "≥ " + filters.minFocal + " mm", filters.maxFocal && "≤ " + filters.maxFocal + " mm",
+    orientationFilter !== "all" && orientationLabels[orientationFilter],
+    ...placesFilter, ...subjectsFilter.map(key => photoSubjectLabel[key]), ...conditionsFilter.map(key => photoConditionLabel[key]),
+  ].filter(Boolean);
+  const hasFilters = !!(activeFilters.length || search || albumFilter);
+  const undo = (entry: LibraryEntry) => {
+    if (!window.confirm("撤销「" + entry.label + "」涉及的 " + entry.changes.length + " 张照片？之后有改动的字段会跳过。")) return;
+    void write(entry.changes.map(item => item.id), {}, undefined, entry);
+  };
+  const latestAction = history.entries[0];
+  return <main className="ql-library">
+    <header className="ql-row ql-heading">
+      <div><h1>全部照片</h1><small>{facets?.total ?? "…"} 张照片 · {albums.length} 个相册</small></div>
+      <button type="button" disabled={busy || filteredPhotos.length < 2} onClick={() => setSimilar(true)}>查找相似</button>
+      <button type="button" onClick={loadPhotos} disabled={isLoading || busy}>刷新</button>
+    </header>
+    <section className="ql-row ql-search" aria-label="照片筛选">
+      <input type="search" aria-label="搜索标题、文件名或具体拍摄点" value={search}
+        onChange={e => setSearch(e.target.value)} placeholder="搜索标题、文件名、地点、标签或比例" />
+      <select value={albumFilter} aria-label="相册" onChange={e => setAlbumFilter(e.target.value)}>
+        <option value="">全部相册</option><option value="unassigned">未分配相册（{facets?.unassigned ?? "…"}）</option>
+        {albums.map(row => <option key={row._id} value={row._id}>{row.title}（{row.count}）</option>)}
+      </select>
+      <select aria-label="排序" value={sortMode} onChange={event => setSortMode(event.target.value as typeof sortMode)}>
+        <option value="createdAt">最近导入</option><option value="date">拍摄日期</option><option value="sortOrder">排序值</option>
+      </select>
+      <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>筛选与收藏{activeFilters.length ? " · " + activeFilters.length : ""}</button>
+      {hasFilters && <button type="button" onClick={() => applySmartAlbum()}>重置</button>}
+    </section>
+    {!!activeFilters.length && <p className="ql-summary">{activeFilters.join(" · ")}</p>}
+    <div className="ql-row ql-favorites">
+      <button type="button" aria-pressed={filters.batch === "latest"} onClick={() => updateFilter("batch", filters.batch === "latest" ? "" : "latest")}>最近一批</button>
+      <button type="button" aria-pressed={filters.ai === "error"} onClick={() => updateFilter("ai", filters.ai === "error" ? "" : "error")}>AI 失败</button>
+      <button type="button" aria-pressed={filters.pick === "pick"} onClick={() => updateFilter("pick", filters.pick === "pick" ? "" : "pick")}>精选</button>
+      {history.albums.map(item => <div className="ql-group" key={item.name}>
+        <button type="button" onClick={() => applySmartAlbum(item)}>☆ {item.name}</button>
+        <button type="button" aria-label={"取消收藏 " + item.name}
+          onClick={() => history.saveAlbums(history.albums.filter(row => row.name !== item.name))}>×</button>
+      </div>)}
+    </div>
+    {expanded && <section className="ql-filters">
+      <div className="ql-fields">
+        <label>选片标记<select value={filters.pick || ""} onChange={e => updateFilter("pick", e.target.value)}>
+          <option value="">全部</option>{options(pickLabels)}<option value="none">未标记</option></select></label>
+        <label>星级<select value={filters.stars || ""} onChange={e => updateFilter("stars", e.target.value)}>
+          <option value="">全部</option><option value="0">未评级</option>{[1, 2, 3, 4, 5].map(n =>
+            <option key={n} value={n}>{n} 星{n < 5 && "及以上"}</option>)}</select></label>
+        <label>公开状态<select value={filters.visibility || ""} onChange={e => updateFilter("visibility", e.target.value)}>
+          <option value="">全部</option><option value="public">未隐藏</option><option value="hidden">已隐藏</option></select></label>
+        <label>AI 状态<select value={filters.ai || ""} onChange={e => updateFilter("ai", e.target.value)}>
+          <option value="">全部</option>{options(aiLabels)}</select></label>
+        <label>缺少信息<select value={filters.missing || ""} onChange={e => updateFilter("missing", e.target.value)}>
+          <option value="">不限</option>{options(missingLabels)}</select></label>
+        <label>导入批次<select value={filters.batch || ""} onChange={e => updateFilter("batch", e.target.value)}>
+          <option value="">全部</option><option value="latest">最近一批</option>
+          {filters.batch && filters.batch !== "latest" && <option value={filters.batch}>本次导入</option>}</select></label>
+        <label>主色<select value={filters.color || ""} onChange={e => updateFilter("color", e.target.value)}>
+          <option value="">不限</option>{options(colorLabels)}</select></label>
+        <label>构图方向<select value={orientationFilter} onChange={e => setOrientationFilter(e.target.value as Orientation | "all")}>
+          <option value="all">全部</option>{options(orientationLabels)}</select></label>
+        <label>拍摄日期从<input type="date" value={filters.fromDate || ""} onChange={e => updateFilter("fromDate", e.target.value)} /></label>
+        <label>拍摄日期至<input type="date" value={filters.toDate || ""} onChange={e => updateFilter("toDate", e.target.value)} /></label>
+        <label>最短焦距（mm）<input type="number" min="0" step="any" value={filters.minFocal || ""} onChange={e => updateFilter("minFocal", e.target.value)} /></label>
+        <label>最长焦距（mm）<input type="number" min="0" step="any" value={filters.maxFocal || ""} onChange={e => updateFilter("maxFocal", e.target.value)} /></label>
+      </div>
+      <MultiSelect label="主体" values={subjectsFilter} options={photoSubjectOptions} onToggle={value => toggleValue(setSubjectsFilter, value)} />
+      <MultiSelect label="时间 / 天气" values={conditionsFilter} options={photoConditionOptions} onToggle={value => toggleValue(setConditionsFilter, value)} />
+      <MultiSelect label="地点" values={placesFilter} options={placeOptions} onToggle={value => toggleValue(setPlacesFilter, value)} />
+      <div className="ql-row">
+        <input placeholder="智能相册名称" aria-label="智能相册名称" maxLength={48} value={albumName} onChange={e => setAlbumName(e.target.value)} />
+        <button type="button" disabled={!albumName.trim() || !hasFilters} onClick={saveAlbum}>收藏当前筛选</button>
+      </div>
+      <small>智能相册保存在本机，打开时按当前图库重新筛选。主色仅匹配 Sanity 已提取调色板的照片。</small>
+    </section>}
+    <details className="ql-log">
+      <summary>操作记录 · 当前标签页最近 {history.entries.length} 次</summary>
+      <small>可撤销星级、选片标记、相册归属、添加标签和公开状态。删除和 AI 任务不可撤销。</small>
+      {history.entries.map((entry, index) => <div className="ql-row" key={entry.timestamp + "-" + index}>
+        <small>{new Date(entry.timestamp).toLocaleString("zh-CN")}</small>
+        <span>{entry.label} · {entry.count} 张</span>
+        {!!entry.changes.length && <button type="button" disabled={busy} onClick={() => undo(entry)}>撤销 {entry.changes.length} 张</button>}
+      </div>)}
+    </details>
+    {history.storageWarning && <p role="alert">{history.storageWarning}</p>}
+    <div className="ql-actions">
+      <div className="ql-row">
+        <label className="ql-select"><input type="checkbox" disabled={busy || !filteredPhotos.length}
+          checked={allLoaded} onChange={() => choose(allLoaded ? [] : filteredPhotos.map(photo => photo._id), false)} />
+          已加载 {filteredPhotos.length} 张</label>
+        <button type="button" disabled={busy || !page.total} onClick={() => void toggleAll()}>
+          {allSelected ? "取消全选" : "全选匹配 " + page.total + " 张"}</button>
+        <strong>已选 {selection.size} 张</strong>
+        {!!selection.size && <>
+          <button type="button" disabled={busy} onClick={() => choose([], false)}>清空选择</button>
+          <button type="button" disabled={busy || selection.size < 2 || selection.size > 4}
+            onClick={() => void compareSelected()}>比较 2–4 张</button>
+          <button type="button" className="ql-primary" disabled={busy || selection.size < 2 || selection.size > 24}
+            title="选择 2–24 张照片进入创作" onClick={() => {
+            writeLibrarySelection(selectedIds);
+            navigate({ panes: [[{ id: "workbench", params: { tab: "create" } }]] });
+          }}>多图创作</button>
+        </>}
+      </div>
+      {selection.size > 0 && <>
+        <div className="ql-row">
+          <PickBar disabled={busy} onChange={pickStatus => void write(selectedIds, { pickStatus })} />
+          <RatingBar disabled={busy} onChange={rating => void write(selectedIds, { rating })} />
+          <button type="button" disabled={busy} onClick={() => void review(false)}>批量公开</button>
+          <button type="button" disabled={busy} onClick={() => void review(true)}>批量隐藏</button>
+          {selectedPhotos.some(photo => photo.aiClassification?.status === "suggested") &&
+            <button type="button" disabled={busy} onClick={() => void applyAiSuggestions()}>应用已有 AI 建议</button>}
+          <button type="button" className="ql-danger" disabled={busy} onClick={() => void deleteSelected()}>
+            {isDeleting ? "正在删除…" : "删除已选 (" + selection.size + ")"}</button>
+        </div>
+        {selection.size > filteredPhotos.length && <small>包含 {selection.size - filteredPhotos.length} 张尚未加载的照片。</small>}
+      </>}
+      {error && <p role="alert">{error}</p>}
+      {message && <div className="ql-row" role="status"><span>{message}</span>
+        {!!latestAction?.changes.length && <button type="button" disabled={busy} onClick={() => undo(latestAction)}>撤销「{latestAction.label}」</button>}
+      </div>}
+    </div>
+    {selection.size > 0 && <details className="ql-log">
+      <summary>批量管理相册和标签</summary>
+      <div className="ql-row">
+        <select value={albumToAssign} aria-label="目标相册" disabled={busy} onChange={e => setAlbumToAssign(e.target.value)}>
+          <option value="">移出相册</option>{albums.map(album => <option key={album._id} value={album._id}>{album.title}</option>)}
+        </select>
+        <button type="button" disabled={busy} onClick={() => void write(selectedIds, {
+          album: albumToAssign ? { _type: "reference", _ref: albumToAssign } : null,
+        })}>{albumToAssign ? "加入相册" : "移出相册"}</button>
+        <button type="button" disabled={busy} onClick={() => void createAlbum()}>新建相册</button>
+      </div>
+      <MultiSelect label="主体" values={batchSubjects} options={photoSubjectOptions} onToggle={value => toggleValue(setBatchSubjects, value)} />
+      <MultiSelect label="时间 / 天气" values={batchConditions} options={photoConditionOptions} onToggle={value => toggleValue(setBatchConditions, value)} />
+      <button type="button" disabled={busy || (!batchSubjects.length && !batchConditions.length)}
+        onClick={() => void addClassification()}>{isUpdatingClassification ? "正在保存…" : "追加标签到已选照片"}</button>
+    </details>}
+    <small className="ql-hint">点击缩略图选片，Shift 连选。方向键移动，空格选择，C 比较，0–5 评级，P 精选、U 待定、X 淘汰。标记不会隐藏照片。</small>
+    {isLoading && <p role="status">正在读取照片…</p>}
+    {!isLoading && !page.error && !page.total && <p>{facets?.total === 0 ? "还没有照片。" : "没有符合筛选条件的照片。"}</p>}
+    <section ref={grid} className="ql-grid" onKeyDown={navigateGrid} aria-label="照片列表">
+      {filteredPhotos.map(photo => {
+        const selected = selection.has(photo._id);
+        const title = photo.title || photo.sourceFilename || "未命名照片";
+        const labels = [photo.album?.title || "未分配相册", photo.place?.title, photo.spot,
+          photo.subjects?.map(subject => photoSubjectLabel[subject] ?? subject).join("、"),
+          photo.conditions?.map(condition => photoConditionLabel[condition] ?? condition).join("、"),
+          photo.date || formatDate(photo.createdAt), photo.focalLength].filter(Boolean).join(" · ");
+        const ai = photo.aiClassification?.status;
+        return <article key={photo._id} data-selected={selected} data-focused={focusId === photo._id}>
+          <button type="button" className="ql-thumbnail" data-image={photo._id} aria-label={"选中" + title}
+            aria-pressed={selected} onFocus={() => setFocusId(photo._id)}
+            onClick={event => { if (!busy) selectPhoto(photo._id, event); }}>
+            {photo.imageUrl ? <img loading="lazy" decoding="async" src={photo.imageUrl + "?w=640&q=80&auto=format"}
+              onError={event => { event.currentTarget.hidden = true; }} alt={photo.altText || ""} /> : "无图片"}
+            {photo.pickStatus && <b>{pickLabels[photo.pickStatus]}</b>}
+          </button>
+          <div className="ql-caption">
+            <label className="ql-select">
+              <input type="checkbox" checked={selected} disabled={busy}
+                onClick={event => selectPhoto(photo._id, event)} onChange={() => undefined} />
+              <strong title={title}>{title}</strong>
+            </label>
+            <small title={labels}>{labels}</small>
+            <RatingBar rating={photo.rating} disabled={busy} onChange={rating => void write([photo._id], { rating })} />
+            <div className="ql-row">
+              <small>{photo.isHidden ? "已隐藏" : "未隐藏"}{ai && ai !== "approved" ? " · AI " + aiLabels[ai] : ""}</small>
+              {ai === "error" && photo.aiEnabled !== false && <button type="button" disabled={busy} onClick={() => void retryAi(photo)}>重试 AI</button>}
+              <button type="button" aria-label={"编辑" + title} onClick={() => openPhoto(photo._id)}>编辑</button>
+              <button type="button" className="ql-danger" disabled={busy} onClick={() => void deleteOne(photo)}>删除</button>
+            </div>
+          </div>
+        </article>;
+      })}
+    </section>
     {facetError && <p role="alert">筛选选项读取失败。<button type="button" onClick={() => setFacetVersion(v => v + 1)}>重试筛选选项</button></p>}
     {page.error && <p role="alert">{page.error} <button type="button" onClick={page.retry}>重试读取照片</button></p>}
-    {page.more && <button type="button" disabled={busy || isLoading} onClick={page.next}>加载更多照片</button>}
+    {page.more && <button className="ql-more" type="button" disabled={busy || isLoading} onClick={page.next}>加载更多照片</button>}
+    {preflight && <VisibilityReview rows={preflight.rows} hide={preflight.hide} onClose={() => setPreflight(undefined)}
+      onConfirm={rows => void write(rows.map(row => row._id), { isHidden: preflight.hide }, rows)} />}
+    {compareRows && <ComparePhotos rows={compareRows} busy={busy} feedback={error || message}
+      edit={(ids, values) => void write(ids, values)} onClose={() => setCompareRows(undefined)} />}
+    {similar && <SimilarPhotos rows={filteredPhotos} onClose={() => setSimilar(false)} onChoose={choose} />}
   </main>;
 }

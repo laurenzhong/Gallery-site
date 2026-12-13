@@ -19,7 +19,7 @@ import { adaptPageContent, photosForPlacement } from "./lib/pageContentAdapter";
 import { contentPageKey, usesPublishedPageContent } from "./lib/pageContentPages";
 import { pageDraftParameter, usePageDraftPreview } from "./lib/pageDraftPreview";
 import { usePageContentPreview } from "./lib/pageContentPreview";
-import { findPublishedStory, isKnownPagePath, matchesPhotoSlug, photoPath, referringStoryUrl } from "./lib/routes";
+import { findPublishedStory, isKnownPagePath, photoRouteIndex, photoPath, referringStoryUrl } from "./lib/routes";
 import { isStudioPreview, useStudioPreview } from "./lib/studioPreview";
 
 const About = lazy(() => import("./components/About").then((module) => ({ default: module.About })));
@@ -56,20 +56,20 @@ const SITE_TITLE = "Queenstown.top | Photography";
 const DEFAULT_DESCRIPTION =
   "Queenstown.top 是 JiaKaiZhong 的摄影档案，记录山野、海港、森林、城市边缘与旅行片段。";
 
-type GalleryHistory = { returnPath: string; photoIds: string[] };
+type GalleryHistory = { returnPath: string; photoIds: string[]; selectedId?: string };
 
 function lightboxFromHistory(photos: Photo[], slug: string, entry?: GalleryHistory) {
   if (!Array.isArray(entry?.photoIds)) {
-    const index = photos.findIndex((photo) => matchesPhotoSlug(photo, slug));
+    const index = photoRouteIndex(photos, slug);
     return index >= 0 ? { photos, index } : null;
   }
 
   const photosById = new Map(photos.map((photo) => [photo.id, photo]));
   const group = entry.photoIds.flatMap((id) => photosById.get(id) ?? []);
-  const index = group.findIndex((item) => matchesPhotoSlug(item, slug));
+  const index = photoRouteIndex(group, slug, entry.selectedId);
   if (index >= 0) return { photos: group, index };
 
-  const photo = photos.find((item) => matchesPhotoSlug(item, slug));
+  const photo = photos[photoRouteIndex(photos, slug, entry.selectedId)];
   return photo ? { photos: [photo], index: 0 } : null;
 }
 
@@ -192,7 +192,7 @@ function App({ initialArchive, initialBalcony, initialMap, initialExplore, readi
     catalogPage ? { documents: content.catalogPages, error: content.error }
       : loadAbout ? { documents: content.isLoading ? undefined : content.aboutPages, error: content.error }
       : loadJournal ? { documents: journalPages, error: content.error }
-      : isBalconyPage && initialBalcony ? { documents: initialBalcony.pages.pages, storyCoverIds: initialBalcony.pages.storyCoverIds } : undefined,
+      : isBalconyPage && initialBalcony ? { documents: initialBalcony.pages.pages, storyCoverIds: initialBalcony.pages.storyCoverIds, independentCoverIds: initialBalcony.pages.independentCoverIds } : undefined,
   );
   const activePageContent = draftPageKey && draftPage !== null ? adaptedDraft : pageKey ? pageContentPreview.pages[pageKey] : undefined;
   const previewHome = draftPageKey === "home" && draftPage !== null ? adaptedDraft : pageContentPreview.pages.home;
@@ -246,7 +246,7 @@ function App({ initialArchive, initialBalcony, initialMap, initialExplore, readi
 
   const activePhotoIndex = useMemo(() => {
     if (!photoRouteSlug) return -1;
-    return photos.findIndex((photo) => matchesPhotoSlug(photo, photoRouteSlug));
+    return photoRouteIndex(photos, photoRouteSlug, window.history.state?.galleryLightbox?.selectedId);
   }, [photoRouteSlug, photos]);
 
   const activePhoto = photos[activePhotoIndex];
@@ -295,7 +295,7 @@ function App({ initialArchive, initialBalcony, initialMap, initialExplore, readi
     lightboxReturnPath.current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
     setLightboxState({ photos: lightboxPhotos, index: lightboxIndex });
     if (!draftPageKey) {
-      const galleryLightbox: GalleryHistory = { returnPath: lightboxReturnPath.current, photoIds: lightboxPhotos.map((item) => item.id) };
+      const galleryLightbox: GalleryHistory = { returnPath: lightboxReturnPath.current, photoIds: lightboxPhotos.map((item) => item.id), selectedId: photo.id };
       window.history.pushState({ galleryLightbox }, "", photoPath(photo));
     }
   };
@@ -311,7 +311,11 @@ function App({ initialArchive, initialBalcony, initialMap, initialExplore, readi
     if (!photo) return;
 
     setLightboxState({ photos: activeLightbox.photos, index });
-    if (!draftPageKey) window.history.replaceState(window.history.state, "", photoPath(photo));
+    if (!draftPageKey) {
+      const state = window.history.state;
+      const next = state?.galleryLightbox ? { ...state, galleryLightbox: { ...state.galleryLightbox, selectedId: photo.id } } : state;
+      window.history.replaceState(next, "", photoPath(photo));
+    }
   };
 
   const closePhoto = () => {

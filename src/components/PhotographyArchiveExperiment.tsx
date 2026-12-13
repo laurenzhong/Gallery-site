@@ -1,3 +1,4 @@
+import { photoIndex } from "../lib/routes";
 import "../styles/photographyArchive.css";
 import { useMemo, useState } from "react";
 import { ArrowRight, ArrowUpRight } from "lucide-react";
@@ -52,8 +53,9 @@ function chapterPhotos(chapter: ArchiveChapter, photos: Photo[]) {
 }
 
 function firstStory(photos: Photo[], stories: Record<string, PhotoStory[]>) {
-  for (const [filename, entries] of Object.entries(stories)) {
-    const photo = photos.find((item) => item.filename === filename);
+  const findPhoto = photoIndex(photos);
+  for (const [key, entries] of Object.entries(stories)) {
+    const photo = findPhoto(key);
     if (photo && entries[0]) return { photo, entry: entries[0] };
   }
   return undefined;

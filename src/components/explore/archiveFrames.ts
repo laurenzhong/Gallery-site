@@ -17,7 +17,7 @@ export function archiveFrames(photos: readonly ArchivePhoto[], storyCoverIds?: s
   const stories = storyCoverIds && new Set(storyCoverIds);
   return photos.map(photo => {
     const sample = samples.get(photo.hash);
-    const hasStory = stories ? stories.has(photo.id) || sample?.ids.some(id => stories.has(id)) : false;
+    const hasStory = stories?.has(photo.id);
     return {
       photo,
       hash: photo.hash, title: photo.title, filename: photo.filename,

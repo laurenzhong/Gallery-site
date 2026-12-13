@@ -1,9 +1,10 @@
 import { readdir, readFile, stat, writeFile, mkdir } from "node:fs/promises";
 import { createReadStream } from "node:fs";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { pathToFileURL } from "node:url";
 import exifr from "exifr";
 import { ProxyAgent, setGlobalDispatcher } from "undici";
 import { captureDate } from "../src/lib/captureTime.ts";
@@ -12,7 +13,7 @@ const projectRoot = path.resolve(import.meta.dirname, "..");
 const reportDir = path.join(projectRoot, "sanity", "seed", "generated");
 const execFileAsync = promisify(execFile);
 
-function parseArgs(argv) {
+export function parseArgs(argv) {
   const args = {
     dryRun: false,
     source: undefined,
@@ -314,7 +315,7 @@ async function readPhotoExif(localPath) {
       iso: typeof exifTags.ISO === "number" && Number.isFinite(exifTags.ISO) ? exifTags.ISO : undefined,
       focalLength: formatFocalLength(exifTags.FocalLength),
       location: formatLocation(gps),
-      ...(gps?.latitude != null && gps?.longitude != null ? { geo: { latitude: gps.latitude, longitude: gps.longitude, source: "exif", visibility: "exact" } } : {}),
+      ...(gps?.latitude != null && gps?.longitude != null ? { geo: { latitude: gps.latitude, longitude: gps.longitude, source: "exif", visibility: "private" } } : {}),
     };
 
     return Object.fromEntries(Object.entries(metadata).filter(([, value]) => value !== undefined));
@@ -376,11 +377,17 @@ async function ensureCategory(title) {
   return { _id: r.results[0].document._id ?? r.results[0].id, title };
 }
 
-async function uploadOne(category, categoryId, sourceDirAbs, localPath, filename, opts) {
+export function commandSettings(args, importBatch) {
+  return { isHidden: !args.publish, aiEnabled: args.classify === true, aiLocation: "none", importBatch };
+}
+
+async function uploadOne(category, categoryId, localPath, filename, opts) {
   const base = fileBase(filename);
   const docId = photoDocumentId(category, base);
   const slug = slugifyForCategory(category, base);
   const exifMetadata = await readPhotoExif(localPath);
+  const stream = createReadStream(localPath);
+  const asset = await uploadAsset(filename, stream);
 
   const createMut = await mutate({
     mutations: [
@@ -395,28 +402,12 @@ async function uploadOne(category, categoryId, sourceDirAbs, localPath, filename
           subjects: opts.subjects,
           conditions: opts.conditions,
           sortOrder: opts.sortOrder,
-          isHidden: false,
+          ...opts.settings,
+          image: { _type: "image", asset: { _type: "reference", _ref: asset._id } },
           sourceFilename: filename,
-          legacyLocalPath: localPath,
           legacyPublicPath: path.posix.join("photos", category, filename),
           dimensions: { _type: "object", width: null, height: null },
           ...exifMetadata,
-        },
-      },
-    ],
-  });
-
-  const stream = createReadStream(localPath);
-  const asset = await uploadAsset(filename, stream);
-
-  await mutate({
-    mutations: [
-      {
-        patch: {
-          id: docId,
-          set: {
-            image: { _type: "image", asset: { _type: "reference", _ref: asset._id } },
-          },
         },
       },
     ],
@@ -477,7 +468,7 @@ async function main() {
   const sortOffset = args.sortOffset ?? 100;
   if (!args.dryRun) {
     console.log(`Sort order offset: ${sortOffset} (DSC_0264 -> ${sortOffset + 264})`);
-    console.log("Default visibility (isHidden): false (public)");
+    console.log(args.publish ? "Visible on site (--publish)" : "Hidden from site");
   }
 
   let existingByName = new Map();
@@ -533,12 +524,13 @@ async function main() {
   let failed = 0;
   const startedAt = Date.now();
 
+  const importBatch = randomUUID();
   await runPool(todo, args.concurrency, async (item, i) => {
     const prefix = `[${i + 1}/${todo.length}]`;
     try {
-      const r = await uploadOne(category, catDoc._id, sourceAbs, item.localPath, item.filename, {
+      const r = await uploadOne(category, catDoc._id, item.localPath, item.filename, {
         sortOrder: defaultSortOrderFromFilename(item.filename, sortOffset),
-        isHidden: false,
+        settings: commandSettings(args, importBatch),
         subjects: args.subjects,
         conditions: args.conditions,
       });
@@ -586,7 +578,9 @@ async function main() {
   console.log(`Report: ${out}`);
 }
 
-main().catch((e) => {
-  console.error(e.message);
-  process.exitCode = 1;
-});
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((e) => {
+    console.error(e.message);
+    process.exitCode = 1;
+  });
+}

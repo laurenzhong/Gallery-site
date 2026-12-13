@@ -1,5 +1,5 @@
 import { defineArrayMember } from "sanity";
-import { PhotoArrayInput, PhotoReferenceInput } from "../components/PhotoReferenceInput";
+import { PhotoArrayInput, PhotoReferenceInput } from "../components/LazyInputs";
 
 export const photoReference = {
   type: "reference" as const,

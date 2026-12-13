@@ -11,12 +11,20 @@ function dashboardPane(load: () => Promise<{ default: ComponentType }>) {
   };
 }
 
-export const PhotoImportDashboard = dashboardPane(() =>
+const WorkbenchPane = dashboardPane(() =>
+  import("./Workbench").then((module) => ({ default: module.Workbench })),
+);
+const ImportPane = dashboardPane(() =>
   import("./PhotoImportDashboard").then((module) => ({ default: module.PhotoImportDashboard })),
 );
-export const PhotoLibraryDashboard = dashboardPane(() =>
+const LibraryPane = dashboardPane(() =>
   import("./PhotoLibraryDashboard").then((module) => ({ default: module.PhotoLibraryDashboard })),
 );
-export const PhotoMapEditorDashboard = dashboardPane(() =>
+const MapPane = dashboardPane(() =>
   import("./PhotoMapEditorDashboard").then((module) => ({ default: module.PhotoMapEditorDashboard })),
 );
+
+export function Workbench() { return <WorkbenchPane/>; }
+export function PhotoImportDashboard() { return <ImportPane/>; }
+export function PhotoLibraryDashboard() { return <LibraryPane/>; }
+export function PhotoMapEditorDashboard() { return <MapPane/>; }

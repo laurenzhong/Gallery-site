@@ -1,5 +1,6 @@
 import { defineCliConfig } from "sanity/cli";
 import { loadSanityEnv } from "./sanity/env";
+import { studioThemePlugin } from "./scripts/studio-theme";
 
 loadSanityEnv();
 
@@ -12,4 +13,5 @@ export default defineCliConfig({
     dataset,
   },
   studioHost: "queenstown-cms",
+  vite: { plugins: [studioThemePlugin] },
 });

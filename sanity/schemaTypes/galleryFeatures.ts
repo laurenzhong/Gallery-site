@@ -1,9 +1,8 @@
 import { defineArrayMember, defineField, defineType, getPublishedId, type InitialValueResolverContext, type Path, type ValidationContext } from "sanity";
 import { ArchiveColourInput } from "../components/ArchiveColourInput";
 import { atlasDefaults } from "../../src/lib/atlasSettings";
-import {
-  featureCaptureDate, featureDateFields, hasClockTime, initialGalleryFeature, visiblePhoto, type FeatureDate, type FeaturePhoto,
-} from "../../src/lib/galleryFeatureDefaults";
+import type {FeatureDate,FeaturePhoto} from "../../src/lib/galleryFeatureDefaults";
+import {visiblePhoto} from "../../src/lib/featurePhotoFilter";
 import { photoReference, photoReferenceArray } from "./photoReference";
 
 const photo = { ...photoReference, options: { disableNew: true, filter: visiblePhoto } };
@@ -53,6 +52,7 @@ async function validateGalleryDocument(value: GalleryDocument | undefined, conte
   add(value.trailCover, ["trailCover"]);
   value.stations?.forEach((station, i) => add(station.photo, ["stations", i, "photo"], { uniqueIn: "stations" }));
   if (!selections.length) return true;
+  const {featureCaptureDate, featureDateFields, hasClockTime} = await import("../../src/lib/galleryFeatureDefaults");
 
   const client = context.getClient({ apiVersion: "2025-02-19" });
   const records = await client.fetch<PublicPhoto[]>(
@@ -380,6 +380,7 @@ export const galleryFeatureTemplates = galleryFeatureDocuments.map(({ type: { na
   title: title ?? name,
   schemaType: name,
   async value(_: unknown, context: InitialValueResolverContext) {
+    const {initialGalleryFeature} = await import("../../src/lib/galleryFeatureDefaults");
     if (name !== "exhibitionProgram" && name !== "lightClockSettings" && name !== "atlasSettings") {
       return { _type: name, ...initialGalleryFeature(name) };
     }

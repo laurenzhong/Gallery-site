@@ -64,7 +64,7 @@ export async function fetchPreloadedCms<T>(query: string): Promise<T> {
   return result;
 }
 
-export type PublishedPages = { pages: CmsPageContent[]; storyCoverIds: string[] };
+export type PublishedPages = { pages: CmsPageContent[]; storyCoverIds: string[]; independentCoverIds?: string[] };
 let publishedPageRequest: Promise<PublishedPages> | undefined;
 
 export function fetchPublishedPages() {

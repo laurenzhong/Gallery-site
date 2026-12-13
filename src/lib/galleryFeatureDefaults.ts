@@ -6,7 +6,7 @@ import type { GalleryFeatureKey } from "./galleryFeatureQuery.ts";
 
 export type FeaturePhoto = { hash: string; id: string };
 export type FeatureDate = { hash?: string; capturedAt?: string; liveDate?: string };
-export const visiblePhoto = "isHidden != true && category->isVisible != false && defined(image.asset->url)";
+export {visiblePhoto} from "./featurePhotoFilter.ts";
 export const featureDateFields = `"hash": image.asset->sha1hash, "capturedAt": image.asset->metadata.exif.DateTimeOriginal,
   defined(liveVideo.asset) => {"liveDate": date}`;
 

@@ -79,6 +79,7 @@ export type CmsStory = {
   publishedAt?: string;
   updatedAt?: string;
   orderRank?: string;
+  independent?: boolean;
   isPinned?: boolean;
   pinOrder?: number;
   body?: PortableTextBlock[];
@@ -388,8 +389,9 @@ export const cmsStoryPublicationFilter = `
   coverPhoto->isHidden != true &&
   coverPhoto->category->isVisible != false`;
 
+export const storyOrder = 'order(coalesce(isPinned, false) desc, select(isPinned == true => coalesce(pinOrder, 100), 0) asc, coalesce(orderRank, "zzzzzz") asc, publishedAt desc, _id asc)';
 const coverFocus = 'defined(image.hotspot) => {"hotspot": image.hotspot{x,y}}';
-const cmsStoriesWithPhotoFields = (photoFields: string, filter = "", includeFocus = false) => `*[${cmsStoryPublicationFilter}${filter}] | order(coalesce(orderRank, "zzzzzz") asc, publishedAt desc) {
+const cmsStoriesWithPhotoFields = (photoFields: string, filter = "", includeFocus = false) => `*[${cmsStoryPublicationFilter}${filter}] | ${storyOrder} {
   "id": _id,
   "updatedAt": _updatedAt,
   title,
@@ -397,6 +399,7 @@ const cmsStoriesWithPhotoFields = (photoFields: string, filter = "", includeFocu
   excerpt,
   publishedAt,
   orderRank,
+  independent == true => {independent},
   isPinned,
   pinOrder,
   body[] {
@@ -645,8 +648,9 @@ const publishedPageSelector = `*[_type == "pageContent" && _id in ${JSON.stringi
 export const cmsPageContentQuery = `${publishedPageSelector} ${cmsPageContentFields()}`;
 
 const publishedStoryCoverIds = `array::unique(*[${cmsStoryPublicationFilter} && defined(title) && title != ""].coverPhoto._ref)`;
+const independentCoverIds = `array::unique(*[independent == true && ${cmsStoryPublicationFilter} && defined(title) && title != ""].coverPhoto._ref)`;
 
-export const cmsPublishedPagesQuery = `{"pages": ${publishedPageSelector} ${cmsPageContentFields(cmsPagePhotoFields, cmsPagePhotoFields + ', "lqip": image.asset->metadata.lqip')}, "storyCoverIds": ${publishedStoryCoverIds}}`;
+export const cmsPublishedPagesQuery = `{"pages": ${publishedPageSelector} ${cmsPageContentFields(cmsPagePhotoFields, cmsPagePhotoFields + ', "lqip": image.asset->metadata.lqip')}, "storyCoverIds": ${publishedStoryCoverIds}, "independentCoverIds": ${independentCoverIds}}`;
 
 // Resolve category galleries in the published catalogue order. Project only
 // the homepage modules here, so the entry document needn't wait for other pages.
@@ -673,7 +677,7 @@ const aboutCategoryPhotos = `, _type == "gallerySlot" && sourceMode == "category
     && length(title) > 0 && length(coalesce(sourceFilename, image.asset->originalFilename)) > 0]
     | ${photoOrder}[0...48]{"id": _id}
 }`;
-export const aboutContentCacheKey = "queenstown.cmsAbout.v1";
+export const aboutContentCacheKey = "queenstown.cmsAbout.v2";
 export const cmsAboutQuery = `{
   "siteSettings": ${cmsSiteSettingsQuery},
   "pageContent": *[_id == "pageContent-about" && _type == "pageContent" && pageKey == "about"]{
@@ -687,11 +691,12 @@ export const cmsAboutEntryQuery = `{"siteSettings": ${cmsSiteSettingsQuery}}{
   "photos": *[${visiblePhotoFilter} && _id in ^.siteSettings.aboutBio[].markDefs[_type == "photoLink"].photo._ref] ${cmsPhotoProjection}
 }`;
 
-export function cmsAboutPhotosQuery(ids: string[]) {
+export function cmsAboutPhotosQuery(ids: string[], includePlacements = false) {
   const selected = JSON.stringify(ids);
   return `{
     "photos": *[${visiblePhotoFilter} && _id in ${selected}] | ${photoOrder} ${cmsPhotoProjection},
     "stories": ${cmsStoriesWithPhotoFields('"id": _id', ` && coverPhoto._ref in ${selected}`)}
+    ${includePlacements ? ", " + usagePlacements : ""}
   }`;
 }
 
@@ -720,11 +725,11 @@ export function cmsCatalogQuery(page: CatalogPage, readPages: boolean) {
       ${publicPhotoCoordinates}`}
     },
     "siteSettings": ${cmsSiteSettingsQuery},
-    "storyCoverIds": ${publishedStoryCoverIds},
+    "storyCoverIds": ${publishedStoryCoverIds}, "independentCoverIds": ${independentCoverIds},
     ${cmsPlacementReferences(readPages)}
   }`;
   // Keep the archive GET request below common 8 KiB proxy limits.
-  return page === "archive" ? query.replace(/\s*\n\s*/g, " ") : query;
+  return query.replace(/\s*([,:{}])\s*/g, "$1").replace(/\s+/g, " ");
 }
 
 const cmsBalconyPlacementIds = `*[_type == "photobalconyLayout"][0] {
@@ -775,7 +780,7 @@ export type HomePublication = {
   photos: CmsPhoto[];
   notes: { stories: CmsStory[]; balconyPlacements: CmsPhotobalconyLayout | null };
   homepageLayout: CmsHomepageLayout | null;
-  publication: { pages: CmsPageContent[]; storyCoverIds: string[] };
+  publication: { pages: CmsPageContent[]; storyCoverIds: string[]; independentCoverIds?: string[] };
 };
 
 export function cmsJournalQuery(readPages: boolean) {
@@ -784,29 +789,33 @@ export function cmsJournalQuery(readPages: boolean) {
     "stories": ${cmsStoriesWithPhotoFields('"id": _id', "", true)},
     "siteSettings": ${cmsSiteSettingsQuery},
     ${cmsPlacementReferences(readPages)}
-  }`.replace(/\s+/g, " ");
+  }`.replace(/\s*([,:{}])\s*/g, "$1").replace(/\s+/g, " ");
 }
 
-export function cmsStoryRouteIndexQuery(readPages: boolean) {
-  return `{
-    "photos": ${cmsVisiblePhotos} {
+export function cmsStoryIndexFields(readPages: boolean) {
+  return `"photos": ${cmsVisiblePhotos} {
       "id": _id, title, "slug": slug.current, "categoryId": category._ref, "category": category->title,
       "src": image.asset->url, "filename": coalesce(sourceFilename, image.asset->originalFilename)
-    },
-    "stories": *[${cmsStoryPublicationFilter}] | order(coalesce(orderRank, "zzzzzz") asc, publishedAt desc) {
-      "id": _id, title, "slug": slug.current, "coverPhoto": coverPhoto->{"id": _id}
     },
     "siteSettings": *[_type == "siteSettings"] | order((_id == "siteSettings-main") desc, _id asc)[0] {
       "heroPhoto": heroPhoto->{"id": _id}
     },
-    ${cmsPlacementReferences(readPages)}
+    ${cmsPlacementReferences(readPages)}`;
+}
+
+export function cmsStoryRouteIndexQuery(readPages: boolean) {
+  return `{
+    "stories": *[${cmsStoryPublicationFilter}] | ${storyOrder} {
+      "id": _id, title, "slug": slug.current, independent == true => {independent}, "coverPhoto": coverPhoto->{"id": _id}
+    },
+    ${cmsStoryIndexFields(readPages)}
   }`;
 }
 
 export function cmsStoryDetailQuery(match: "slug" | "id") {
   const target = match === "slug" ? "slug.current" : "_id";
   return `{
-    "target": *[${cmsStoryPublicationFilter} && ${target} == $match] | order(coalesce(orderRank, "zzzzzz") asc, publishedAt desc)[0] {
+    "target": *[${cmsStoryPublicationFilter} && ${target} == $match] | ${storyOrder}[0] {
       "id": _id, "photoIds": array::unique(array::compact([coverPhoto._ref] + coalesce(relatedPhotos[]._ref, [])))
     },
     "siteSettings": ${cmsSiteSettingsQuery}
@@ -829,12 +838,13 @@ export type CmsPageDraft = { document: CmsPageContent | null; photos: CmsPhoto[]
 // references. Full image metadata is used by the preview, not the usage pane.
 const usagePhotoFields = `${aboutReference}, title, "src": image.asset->url`;
 const usagePageFields = cmsPageContentFields(usagePhotoFields, usagePhotoFields, resolvedCategoryPhotos(usagePhotoFields));
-export const cmsSinglePhotoUsageQuery = `{
-  "stories": *[_type == "story" && references($id)]{title, "coverId": coverPhoto._ref, "ready": ${cmsStoryPublicationFilter}},
-  "pages": ${publishedPageSelector} ${usagePageFields},
+const usagePlacements = `"pages": ${publishedPageSelector} ${usagePageFields},
   "home": ${cmsHomePlacementIds},
   "balcony": ${cmsBalconyPlacementIds},
-  "settings": *[_type == "siteSettings"] | order((_id == "siteSettings-main") desc, _id asc)[0]{"heroPhoto": heroPhoto->{"id": _id}}
+  "settings": *[_type == "siteSettings"] | order((_id == "siteSettings-main") desc, _id asc)[0]{"heroPhoto": heroPhoto->{"id": _id}}`;
+export const cmsSinglePhotoUsageQuery = `{
+  "stories": *[_type == "story" && references($id)]{title, independent, "coverId": coverPhoto._ref, "ready": ${cmsStoryPublicationFilter}},
+  ${usagePlacements}
 }{
   ...,
   "photos": *[${visiblePhotoFilter} && (_id == $id || _id in ^.stories[].coverId)]{

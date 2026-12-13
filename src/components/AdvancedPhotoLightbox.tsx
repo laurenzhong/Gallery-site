@@ -1,5 +1,6 @@
 import { ChevronLeft, ChevronRight, Copy, X } from "lucide-react";
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type TouchEvent } from "react";
+import { photoRecordsById } from "../lib/routes";
 import type { Photo } from "../data/photos";
 import {
   photoMeta as staticPhotoMeta,
@@ -168,8 +169,8 @@ export function AdvancedPhotoLightbox({
   index,
   onClose,
   onNavigate,
-  photoMeta = staticPhotoMeta,
-  photoStories = staticPhotoStories,
+  photoMeta = photoRecordsById(photos, staticPhotoMeta),
+  photoStories = photoRecordsById(photos, staticPhotoStories),
   storyCoverIds,
   shareUrl: shareUrlOverride,
   retryDetails,
@@ -192,11 +193,11 @@ export function AdvancedPhotoLightbox({
   const [mode, setMode] = useState<boolean>();
   const immersive = mode ?? startImmersive;
   if (!isOpen && mode !== undefined) setMode(undefined);
-  const details = photo ? photoMeta[photo.filename] : undefined;
+  const details = photo ? photoMeta[photo.id] : undefined;
   const meta = photo?.capturedAt
     ? { ...details, date: photo.capturedAt.replace("T", " ").replace(/ 00:00:00$/, "") }
     : details;
-  const story = photo ? photoStories[photo.filename]?.[0] : undefined;
+  const story = photo ? photoStories[photo.id]?.[0] : undefined;
   // Fix the column choice before this photo appears, even if its story arrives later.
   const hasStory = Boolean(story || (photo && storyCoverIds?.includes(photo.id)));
   const [layout, setLayout] = useState({ id: photo?.id, index, withStory: hasStory, direction: "" });

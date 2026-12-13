@@ -5,12 +5,18 @@ import { useRouter } from "sanity/router";
 
 const clientOptions = { apiVersion: "2025-02-19" };
 const contextFields = [
-  "title", "caption", "altText", "date", "location", "spot", "camera", "lens",
+  "title", "caption", "altText", "date", "camera", "lens",
   "aperture", "shutter", "iso", "focalLength", "primarySubject", "subjects", "conditions",
 ] as const;
 
 type Photo = Partial<Record<(typeof contextFields)[number], unknown>> & {
   _id?: string;
+  aiEnabled?: boolean;
+  aiLocation?: string;
+  aiLocks?: { title?: boolean };
+  aiClassification?: { storyId?: string };
+  geo?: { visibility?: string };
+  spot?: string;
   image?: { asset?: { _ref?: string } };
   place?: { _ref?: string };
 };
@@ -58,8 +64,9 @@ function PhotoStoryDraftForm({ id, photo }: { id: string; photo: Photo }) {
   const title = typeof photo.title === "string" ? photo.title.trim() : "";
   const pending = isPending(job) && !isExpired(job);
   const writingPrompt = prompt ?? job?.story?.aiPrompt ?? "";
-  const storyId = job?.status === "complete" ? job.storyId : undefined;
-  const suggestedTitle = storyId ? job?.photoTitle || job?.story?.title : undefined;
+  const storyId = job?.status === "complete" ? job.storyId : photo.aiClassification?.storyId;
+  const suggestedTitle = job?.status === "complete" ? job.photoTitle || job.story?.title : undefined;
+  const disabled = photo.aiEnabled === false;
 
   const dispatch = useCallback((runId: string) => {
     if (dispatchedRun.current === runId) return;
@@ -112,7 +119,7 @@ function PhotoStoryDraftForm({ id, photo }: { id: string; photo: Photo }) {
   }, [client, dispatch, jobId, refresh]);
 
   async function submit() {
-    if (isSubmitting || pending || job === undefined || !published || !assetId || !title) return;
+    if (disabled || isSubmitting || pending || job === undefined || !published || !assetId || !title) return;
     setSubmitting(true);
     setError("");
     try {
@@ -125,7 +132,8 @@ function PhotoStoryDraftForm({ id, photo }: { id: string; photo: Photo }) {
           ...Object.fromEntries(contextFields.map((field) => [field, photo[field]])),
           title,
           assetId,
-          placeId: photo.place?._ref,
+          placeId: photo.aiLocation === "none" ? undefined : photo.place?._ref,
+          spot: photo.aiLocation === "exact" && photo.geo?.visibility === "exact" ? photo.spot : undefined,
         },
       };
       const queued = job
@@ -145,7 +153,8 @@ function PhotoStoryDraftForm({ id, photo }: { id: string; photo: Photo }) {
   return (
     <Card border radius={2} padding={3}>
       <Stack space={3}>
-        <Text size={1} muted>参考当前图片、拍摄信息和写作提示，生成照片名称建议和一篇手记草稿。</Text>
+        <Text size={1} muted>{disabled ? "在「内容分类」中允许 AI 处理后可生成手记。" :
+          "会将缩略图、照片文字、拍摄参数、授权的地点及写作提示发给模型，生成照片名称建议和手记草稿。"}</Text>
         <label htmlFor={promptId}><Text size={1} weight="medium">写作提示（可选）</Text></label>
         <TextArea
           id={promptId}
@@ -154,7 +163,7 @@ function PhotoStoryDraftForm({ id, photo }: { id: string; photo: Photo }) {
           placeholder="例如：写出我在海边等待光线时看到的变化。"
           value={writingPrompt}
           onChange={(event) => setPrompt(event.currentTarget.value)}
-          disabled={isSubmitting || pending}
+          disabled={disabled || isSubmitting || pending}
         />
         <div>
           <Button
@@ -162,7 +171,7 @@ function PhotoStoryDraftForm({ id, photo }: { id: string; photo: Photo }) {
             tone="primary"
             type="button"
             onClick={() => void submit()}
-            disabled={job === undefined || !published || !title || !assetId || isSubmitting || pending}
+            disabled={disabled || job === undefined || !published || !title || !assetId || isSubmitting || pending}
           />
         </div>
         <div role="status" aria-live="polite">
@@ -181,8 +190,8 @@ function PhotoStoryDraftForm({ id, photo }: { id: string; photo: Photo }) {
                 <Text size={1}><strong>{job?.photoTitle ? "建议照片名称" : "上次生成的手记标题"}</strong> · {suggestedTitle}</Text>
                 <div>
                   <Button mode="ghost" type="button"
-                    text={suggestedTitle === title ? "已用作照片名称" : "应用为照片名称"}
-                    disabled={suggestedTitle === title || Boolean(patch.disabled)}
+                    text={photo.aiLocks?.title ? "照片名称已锁定" : suggestedTitle === title ? "已用作照片名称" : "应用为照片名称"}
+                    disabled={photo.aiLocks?.title || suggestedTitle === title || Boolean(patch.disabled)}
                     onClick={() => patch.execute([{ set: { title: suggestedTitle } }])}
                   />
                 </div>

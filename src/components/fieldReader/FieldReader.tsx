@@ -62,17 +62,24 @@ function ChapterHeading({ entry, index }: { entry: ReaderEntry; index: number })
   </>;
 }
 
-// Only current publications can contribute photographs or stories. The story
-// router also accepts the cover's photo slug, including for duplicate assets.
+// The map may share an image between records. Only the actual story cover
+// may offer its story link. Disambiguate shared legacy URLs by document ID.
 function collect(photos: Photo[], storyCoverIds: string[] | undefined, params: URLSearchParams,
   stations: AtlasSettings["stations"], trailAvailable: boolean) {
   const covers = storyCoverIds && new Set(storyCoverIds);
   const stories = new Map<string, string>();
+  const links = new Map<string, string>();
   const byKey = new Map<string, Photo>();
   for (const photo of photos) {
     const key = photoKey(photo);
     if (!byKey.has(key) || fieldArea(photo)) byKey.set(key, photo);
-    if (covers?.has(photo.id)) stories.set(key, photoSlug(photo));
+    if (covers?.has(photo.id)) {
+      const slug = photoSlug(photo);
+      const previous = links.get(slug);
+      if (previous) stories.set(previous, previous);
+      stories.set(photo.id, previous ? photo.id : slug);
+      links.set(slug, photo.id);
+    }
   }
   const target = params.get("photo");
   const requested = params.get("area");
@@ -195,7 +202,7 @@ export function FieldReader({ photos, onOpen, storyCoverIds, viewedPhotoId, rest
             const { title, label, photos: prints, note, relatedStop } = entry;
             const key = trail ? stops[i].id : prints[0].id;
             const photo = prints.find(item => item.id === selected[key]) ?? prints[0];
-            const story = photo && stories.get(photoKey(photo));
+            const story = photo && stories.get(photo.id);
             return <article className="fn-page" key={key}>
               {trail ? <ChapterHeading entry={entry} index={i} /> : <>
                 <small>{numberLabel(i)}　/　{label || "拍摄时间未记录"}</small>

@@ -1,6 +1,7 @@
 import type { StructureResolver } from "sanity/structure";
 import { orderableDocumentListDeskItem } from "@sanity/orderable-document-list";
-import { PhotoImportDashboard, PhotoLibraryDashboard, PhotoMapEditorDashboard } from "./components/DashboardPanes";
+import { PhotoImportDashboard, PhotoLibraryDashboard, PhotoMapEditorDashboard, Workbench } from "./components/DashboardPanes";
+import { VersionView } from "./components/VersionView";
 import { PageDraftPreview } from "./components/PageDraftPreview";
 import { GalleryFeaturePreview } from "./components/GalleryFeaturePreview";
 import { galleryFeatureDocuments } from "./schemaTypes/galleryFeatures";
@@ -51,6 +52,7 @@ function galleryFeatureItems(S: Parameters<StructureResolver>[0], origin: string
         .initialValueTemplate(type.name)
         .views([
           S.view.form().title("编辑内容"),
+          S.view.component(VersionView).id("versions").title("对比与版本"),
           S.view.component(GalleryFeaturePreview).id("feature-preview").title("草稿预览")
             .options({ origin, feature: type.name }),
         ]));
@@ -67,6 +69,9 @@ export const galleryStructure = (previewOrigin: string): StructureResolver => (S
     .id("gallery")
     .title("Gallery 内容管理")
     .items([
+      li(S, "workbench").title("摄影工作台")
+        .child(S.component(Workbench).id("workbench").title("摄影工作台")),
+      S.divider(),
       li(S, "pages")
         .title("页面内容")
         .child(
@@ -81,6 +86,7 @@ export const galleryStructure = (previewOrigin: string): StructureResolver => (S
                 .initialValueTemplate(`pageContent-${key}`)
                 .views([
                   S.view.form().title("编辑内容"),
+                  S.view.component(VersionView).id("versions").title("对比与版本"),
                   S.view.component(PageDraftPreview).id("page-preview").title("草稿预览").options({ origin: previewOrigin, pageKey: key }),
                 ]))),
               S.divider(),

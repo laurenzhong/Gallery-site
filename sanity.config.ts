@@ -1,5 +1,5 @@
 import { zhHansLocale } from "@sanity/locale-zh-hans";
-import { IPhoneDevices } from "./sanity/components/IPhoneDevices";
+import { IPhoneDevices } from "./sanity/components/LazyInputs";
 import { route } from "sanity/router";
 import { visionTool } from "@sanity/vision";
 import { defineConfig } from "sanity";
@@ -20,6 +20,9 @@ const previewOrigin = process.env.SANITY_STUDIO_PREVIEW_URL ?? "https://www.quee
 function normalizeIPhoneToolPath() {
   if (typeof window === "undefined") return false;
   const url = new URL(window.location.href);
+  if (/^\/studio\/?$/.test(url.pathname) && !url.search && !url.hash) {
+    window.history.replaceState(window.history.state, "", "/studio/structure/workbench");
+  }
   const toolPath = /^\/studio\/iphone(?=\/|$)/i;
   if (!toolPath.test(url.pathname)) return false;
 

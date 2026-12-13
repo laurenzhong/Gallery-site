@@ -32,3 +32,11 @@ export const hiddenReferencedPhotoFilter = `_type == "photo" && isHidden == true
 
 export const photoReferenceSourcesQuery = `*[${sourceTypes} && references($ids)]
   | order(_type asc, _id asc){_id, _type, "title": coalesce(title, siteTitle)}`;
+
+// Reuse the same source types as deletion. Return both published and draft
+// dependencies for each individual photo so "skip referenced" is unambiguous.
+export const visibilityReviewQuery = `*[_type == "photo" && _id in $ids]{
+  _id, _rev, title, isHidden, "sources": *[${sourceTypes} && (references(^._id) || references("drafts." + ^._id))]{
+    _id, _type, "title": coalesce(title, siteTitle)
+  }
+}`;

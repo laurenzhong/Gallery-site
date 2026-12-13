@@ -1,0 +1,101 @@
+.gallery-import-settings {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+  margin: 0;
+  padding: 16px;
+  border: 1px solid var(--gi-line);
+  border-radius: 10px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.gallery-import-settings legend {
+  padding: 0 6px;
+  font-size: 16px;
+  font-weight: 600;
+}
+.gallery-import-settings small {
+  display: block;
+  color: var(--gi-muted);
+  font-size: 13px;
+}
+.gallery-import-settings :is(select, textarea) {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 5px;
+  padding: 8px;
+  border: 1px solid var(--gi-line);
+  background: var(--gi-paper);
+  border-radius: 6px;
+  color: var(--gi-text);
+  font-size: 16px;
+}
+.gallery-import-settings input[type=checkbox] {
+  width: 18px;
+  height: 18px;
+  margin: 0 8px 0 0;
+  vertical-align: middle;
+}
+.gallery-import-row {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit,minmax(min(220px,100%),1fr));
+}
+.gallery-import-panel {
+  --gi-paper: var(--card-bg-color, Canvas);
+  --gi-text: var(--card-fg-color, CanvasText);
+  --gi-muted: color-mix(in srgb, var(--gi-text) 72%, var(--gi-paper));
+  --gi-line: color-mix(in srgb, var(--gi-text) 22%, var(--gi-paper));
+  --gi-surface: color-mix(in srgb, var(--gi-text) 4%, var(--gi-paper));
+  --gi-tint: color-mix(in srgb, #4385e4 10%, var(--gi-paper));
+  --gi-link: color-mix(in srgb, #3076e5 65%, var(--gi-text));
+  --gi-danger: color-mix(in srgb, #db3546 10%, var(--gi-paper));
+  --gi-error: color-mix(in srgb, #cf2e3a 65%, var(--gi-text));
+  --gi-done: color-mix(in srgb, #0b9362 10%, var(--gi-paper));
+  --gi-success: color-mix(in srgb, #0b9362 65%, var(--gi-text));
+  background: var(--gi-paper);
+  color: var(--gi-text);
+  overflow-wrap: anywhere;
+  container-type: inline-size;
+}
+.gallery-import-panel :is(input,select,textarea,button) {
+  color: var(--gi-text);
+  box-sizing: border-box;
+  min-width: 0;
+}
+.gallery-import-panel button {
+  touch-action: manipulation;
+}
+.gallery-import-panel :is(input,select,textarea,button,summary):focus-visible {
+  outline: 3px solid #5381e5;
+  outline-offset: 2px;
+}
+.gallery-import-panel .queue-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0;
+}
+.gallery-import-panel .queue-actions button {
+  background: var(--gi-paper);
+  border: 1px solid var(--gi-line);
+  border-radius: 6px;
+  min-height: 44px;
+  padding: 0 12px;
+  color: var(--gi-link);
+}
+.gallery-import-panel .queue-actions button:disabled {
+  color: var(--gi-muted);
+}
+@container (max-width: 760px) {
+  .gallery-import-panel :is(input,select,textarea) {
+    font-size: 16px !important;
+    max-width: 100%;
+  }
+  .gallery-map-layout {grid-template-columns: minmax(0,1fr) !important}
+  .gallery-map-layout aside button {min-height: 40px !important}
+  .gallery-map-layout .leaflet-container {height: 45vh !important; min-height: 300px !important}
+}

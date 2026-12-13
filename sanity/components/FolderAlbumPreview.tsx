@@ -6,7 +6,7 @@ export function FolderAlbumPreview({ plan, albums, count, busy, loading, onChang
 }) {
   const matches = matchingAlbums(albums, plan.source);
   const issue = folderIssue(plan, albums);
-  return <fieldset disabled={busy} style={{ display: "grid", gap: 10, padding: 16, border: "1px solid #cbd5e1", borderRadius: 8 }}>
+  return <fieldset disabled={busy} style={{ display: "grid", gap: 10, padding: 16, border: "1px solid var(--gi-line, #cbd5e1)", borderRadius: 8 }}>
     <legend>文件夹《{plan.source}》 · {count} 张待导入</legend>
     {loading ? <span role="status">正在核对相册名称…</span> : <>
       {matches.map((album) => <div key={album._id}>

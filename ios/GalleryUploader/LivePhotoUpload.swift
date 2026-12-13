@@ -24,14 +24,16 @@ enum UploadError: LocalizedError {
     }
 }
 
-struct LivePhotoUpload {
+struct LivePhotoUpload: Codable {
+    let allowPublic: Bool
+    let keepAudio: Bool
     private let importID: String
     private let sourceFilename: String
     private let date: String?
     private let image: Data
     private let video: Data
 
-    static func prepare(_ provider: NSItemProvider) async throws -> LivePhotoUpload {
+    static func prepare(_ provider: NSItemProvider, allowPublic: Bool, keepAudio: Bool) async throws -> LivePhotoUpload {
         let livePhoto: PHLivePhoto = try await withCheckedThrowingContinuation { continuation in
             provider.loadObject(ofClass: PHLivePhoto.self) { object, error in
                 if let photo = object as? PHLivePhoto {
@@ -67,8 +69,9 @@ struct LivePhotoUpload {
         let importID = hasher.finalize().map { String(format: "%02x", $0) }.joined()
 
         let cover = try makeCover(from: imageURL)
-        let video = try await makeVideo(from: videoURL, in: directory, budget: 4_250_000 - cover.data.count)
-        return LivePhotoUpload(importID: importID, sourceFilename: imageResource.originalFilename,
+        let video = try await makeVideo(from: videoURL, in: directory, budget: 4_250_000 - cover.data.count, keepAudio: keepAudio)
+        return LivePhotoUpload(allowPublic: allowPublic, keepAudio: keepAudio,
+                               importID: importID, sourceFilename: imageResource.originalFilename,
                                date: cover.date, image: cover.data, video: video)
     }
 
@@ -111,8 +114,25 @@ struct LivePhotoUpload {
         throw UploadError.invalidPhoto
     }
 
-    private static func makeVideo(from url: URL, in directory: URL, budget: Int) async throws -> Data {
-        let asset = AVURLAsset(url: url)
+    private static func makeVideo(from url: URL, in directory: URL, budget: Int, keepAudio: Bool) async throws -> Data {
+        // Rebuild only the requested tracks. Timed location metadata and the
+        // microphone track must not travel with a silent upload.
+        let original = AVURLAsset(url: url)
+        let asset = AVMutableComposition()
+        let types: [AVMediaType] = keepAudio ? [.video, .audio] : [.video]
+        for type in types {
+            let tracks = try await original.loadTracks(withMediaType: type)
+            guard let source = tracks.first else {
+                if type == .video { throw UploadError.livePhotoUnavailable }
+                continue
+            }
+            guard let track = asset.addMutableTrack(withMediaType: type, preferredTrackID: kCMPersistentTrackID_Invalid) else {
+                throw UploadError.livePhotoUnavailable
+            }
+            let range = try await source.load(.timeRange)
+            try track.insertTimeRange(range, of: source, at: range.start)
+            if type == .video { track.preferredTransform = try await source.load(.preferredTransform) }
+        }
         let presets = [AVAssetExportPreset1920x1080, AVAssetExportPreset1280x720,
                        AVAssetExportPreset960x540, AVAssetExportPreset640x480]
         var exportError: Error?
@@ -135,7 +155,19 @@ struct LivePhotoUpload {
         throw exportError ?? UploadError.tooLarge
     }
 
-    func publish(to endpoint: URL, key: String) async throws -> URL {
+    private static let pendingFile = URL.cachesDirectory.appendingPathComponent("pending-live-upload.json")
+    static func restored() -> LivePhotoUpload? {
+        guard let data = try? Data(contentsOf: pendingFile) else { return nil }
+        return try? JSONDecoder().decode(Self.self, from: data)
+    }
+    func saveForRetry() throws {
+        try JSONEncoder().encode(self).write(to: Self.pendingFile, options: [.atomic, .completeFileProtection])
+    }
+    static func clearPending() {
+        try? FileManager.default.removeItem(at: pendingFile)
+    }
+
+    func publish(to endpoint: URL, key: String) async throws -> (link: URL?, duplicate: Bool) {
         let boundary = "Gallery-\(UUID().uuidString)"
         var body = Data()
         func field(_ name: String, _ value: String) {
@@ -147,6 +179,8 @@ struct LivePhotoUpload {
             body.append(Data("\r\n".utf8))
         }
         field("importId", importID)
+        field("visibility", allowPublic ? "public" : "hidden")
+        field("audio", keepAudio ? "keep" : "mute")
         field("sourceFilename", sourceFilename)
         if let date { field("date", date) }
         file("image", filename: "cover.jpg", contentType: "image/jpeg", data: image)
@@ -169,12 +203,17 @@ struct LivePhotoUpload {
               let url = URL(string: path, relativeTo: endpoint)?.absoluteURL else {
             throw UploadError.invalidResponse
         }
-        return url
+        guard let hidden = reply?.hidden else {
+            throw UploadError.server("网站尚未返回公开状态，请先在 CMS 核对照片。")
+        }
+        return (hidden ? nil : url, reply?.duplicate == true)
     }
 }
 
 private struct UploadReply: Decodable {
     let path: String?
+    let hidden: Bool?
+    let duplicate: Bool?
     let error: String?
 }
 

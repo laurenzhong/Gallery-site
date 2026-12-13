@@ -2,7 +2,7 @@ import type { Photo } from "../data/photos";
 import type { AboutData, PhotoStory } from "../data/stories";
 import type { HomepageLayout } from "../lib/homepageLayout";
 import { imageSrcSet, sizedImageUrl } from "../lib/imageUrl";
-import { storyPath } from "../lib/routes";
+import { photoIndex, storyPath } from "../lib/routes";
 import { PhotoMapExperiment } from "./PhotoMapExperiment";
 
 type HomeProps = {
@@ -36,8 +36,9 @@ function normalizeProjectHref(href: string | undefined, fallback: string) {
 }
 
 function findFirstStory(photos: Photo[], photoStories: Record<string, PhotoStory[]>) {
-  for (const [filename, stories] of Object.entries(photoStories)) {
-    const photo = photos.find((item) => item.filename === filename);
+  const findPhoto = photoIndex(photos);
+  for (const [key, stories] of Object.entries(photoStories)) {
+    const photo = findPhoto(key);
     const story = stories[0];
     if (photo && story) return { photo, story };
   }

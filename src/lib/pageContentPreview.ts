@@ -3,7 +3,8 @@ import type { Photo } from "../data/photos";
 import { type CmsPageContent } from "./cmsQueries";
 import { toReferencedPhoto } from "./galleryContent";
 import type { HomepageContentSection } from "./homepageLayout";
-import { adaptPageContent, adaptPublishedPages, sectionPhotoReferences, type AdaptedPages } from "./pageContentAdapter";
+import { storyIsPlaced } from "./storyVisibility";
+import { adaptPageContent, adaptPublishedPages, pagePhotoPlacements, sectionPhotoReferences, type AdaptedPages } from "./pageContentAdapter";
 import { fetchPublishedPages, isSanityConfigured } from "./sanity";
 import type { StudioPreview } from "./studioPreview";
 
@@ -51,7 +52,7 @@ function getPublishedHomeGallery(home: CmsPageContent) {
   return adaptPageContent(home, photos).sections;
 }
 
-type PublishedPagesResult = { storyCoverIds?: string[]; documents?: CmsPageContent[]; error?: string };
+type PublishedPagesResult = { storyCoverIds?: string[]; independentCoverIds?: string[]; documents?: CmsPageContent[]; error?: string };
 
 export function usePageContentPreview(
   enabled: boolean,
@@ -71,8 +72,8 @@ export function usePageContentPreview(
     let isMounted = true;
 
     fetchPublishedPages()
-      .then(({ pages, storyCoverIds }) => {
-        if (isMounted) setResult({ documents: pages, storyCoverIds });
+      .then(({ pages, storyCoverIds, independentCoverIds }) => {
+        if (isMounted) setResult({ documents: pages, storyCoverIds, independentCoverIds });
       })
       .catch((error: unknown) => {
         if (!isMounted) return;
@@ -97,13 +98,14 @@ export function usePageContentPreview(
 
     const pages = adaptPublishedPages(documents, photos);
     if (studioPreview) return { ...emptyState, pages };
+    const placements = published?.storyCoverIds && pagePhotoPlacements(pages, undefined, {});
     const home = documents.findLast((document) => document.pageKey === "home");
     return {
       pages,
-      storyCoverIds: published?.storyCoverIds,
+      storyCoverIds: placements && published?.storyCoverIds?.filter(id => storyIsPlaced(id, published.independentCoverIds?.includes(id), placements)),
       publishedHomeHero: getPublishedHomeHero(home),
       publishedHomeGallery: home ? getPublishedHomeGallery(home) : undefined,
       isLoading: false,
     };
-  }, [enabled, documents, error, photos, studioPreview, published?.storyCoverIds]);
+  }, [enabled, documents, error, photos, studioPreview, published?.storyCoverIds, published?.independentCoverIds]);
 }

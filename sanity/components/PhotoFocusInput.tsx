@@ -39,6 +39,7 @@ function FocusPreview({ photoId, assetId, value, readOnly, onChange }: Pick<Imag
   photoId: string; assetId: string;
 }) {
   const client = useClient({ apiVersion: "2025-02-19" });
+  const aiAllowed = useFormValue(["aiEnabled"]) !== false;
   const [access, checking] = useDocumentPairPermissions({ id: photoId, type: "photo", permission: "update" });
   const editable = !readOnly && !checking && access?.granted;
   const asset = tryGetImageAsset(assetId, { projectId: useProjectId(), dataset: useDataset() });
@@ -55,7 +56,7 @@ function FocusPreview({ photoId, assetId, value, readOnly, onChange }: Pick<Imag
   const { width, height } = asset.metadata.dimensions;
 
   async function ask() {
-    if (!editable || request.current) return;
+    if (!aiAllowed || !editable || request.current) return;
     const controller = new AbortController();
     request.current = controller;
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(180_000)]);
@@ -114,14 +115,14 @@ function FocusPreview({ photoId, assetId, value, readOnly, onChange }: Pick<Imag
     }
   }
 
-  function preview(title: string, focus?: PhotoFocus) {
+  function preview(title: string, focus?: PhotoFocus, ratio=4/3) {
     return (
       <Stack space={2}>
         <Text size={1} muted>{title}</Text>
-        <img src={asset!.url + "?w=480&h=480&fit=max&auto=format" + (attempt ? "&retry=" + attempt : "")}
+        <img loading="lazy" src={asset!.url + "?w=480&h=480&fit=max&auto=format" + (attempt ? "&retry=" + attempt : "")}
           alt={title} onError={() => setPreviewFailed(true)}
-          style={{ display: "block", width: 120, height: 90, borderRadius: 3, objectFit: "cover",
-            objectPosition: coverPosition(focus, width, height, 4 / 3) }} />
+          style={{ display: "block", width: 120, height: 120/ratio, borderRadius: 3, objectFit: "cover",
+            objectPosition: coverPosition(focus, width, height, ratio) }} />
       </Stack>
     );
   }
@@ -139,15 +140,25 @@ function FocusPreview({ photoId, assetId, value, readOnly, onChange }: Pick<Imag
               <Button type="button" tone="primary" disabled={!editable} text={value?.hotspot ? "替换当前焦点" : "应用建议"}
                 onClick={() => { if (editable) onChange(set(suggestion, ["hotspot"])); suggest(undefined); }} />
               <Button type="button" mode="ghost" text="放弃" onClick={() => suggest(undefined)} />
-            </> : <Button type="button" mode="ghost" tone="primary" disabled={!editable || busy}
+            </> : <Button type="button" mode="ghost" tone="primary" disabled={!aiAllowed || !editable || busy}
               text={busy ? "正在分析…" : error ? "重试 AI 建议" : "AI 建议焦点"} onClick={() => void ask()} />}
           </Flex>
           <div role="status" aria-live="polite">
             <Text size={1} muted>{previewFailed ? "封面预览加载失败。" : !checking && !editable ? "当前照片为只读。"
-              : error || (suggestion ? "应用后只更新草稿，可在上方手动调整。" : "也可在上方图片编辑器中手动调整焦点。")}</Text>
+              : !aiAllowed ? "AI 已关闭，可在上方手动调整焦点。"
+              : error || (suggestion ? "应用后只更新草稿，可在上方手动调整。" : "可手动调整，也可将缩略图发给模型建议焦点。")}</Text>
           </div>
         </Stack>
       </Flex>
+      {!previewFailed && <details style={{marginTop:12}}><summary style={{cursor:"pointer"}}>多比例构图参考</summary>
+        <p style={{fontSize:13}}>按当前焦点模拟裁切。首页和影展实际版式随屏幕变化，发布前请检查页面预览。</p>
+        <Flex wrap="wrap" gap={3} align="flex-start">
+          {preview("首页 · 16:9", value?.hotspot, 16/9)}
+          {preview("影展 · 3:2", value?.hotspot, 3/2)}
+          {preview("分享 · 1.91:1", value?.hotspot, 1.91)}
+          {preview("竖屏 · 4:5", value?.hotspot, 4/5)}
+        </Flex>
+      </details>}
     </Card>
   );
 }

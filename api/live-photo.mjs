@@ -32,6 +32,17 @@ function photoPath(document) {
   return `/photos/${encodeURIComponent(document.slug.current)}`;
 }
 
+export function uploadSettings(form, importId) {
+  return {
+    importBatch: importId, isHidden: form.get("visibility") !== "public",
+    geo: { visibility: "private" }, aiEnabled: false, aiLocation: "none",
+  };
+}
+
+function receipt(document, duplicate) {
+  return { path: photoPath(document), hidden: document.isHidden === true, duplicate };
+}
+
 export default async function handler(request, response) {
   if (request.method !== "POST") {
     response.setHeader("Allow", "POST");
@@ -86,7 +97,7 @@ export default async function handler(request, response) {
 
   try {
     const existing = await client.getDocument(documentId);
-    if (existing?.slug?.current) return send(response, 200, { path: photoPath(existing) });
+    if (existing?.slug?.current) return send(response, 200, receipt(existing, true));
 
     const [imageAsset, videoAsset, lastSortOrder] = await Promise.all([
       client.assets.upload("image", imageBytes, { filename: image.name, contentType: image.type }),
@@ -102,11 +113,11 @@ export default async function handler(request, response) {
       sourceFilename,
       image: { _type: "image", asset: { _type: "reference", _ref: imageAsset._id } },
       liveVideo: { _type: "file", asset: { _type: "reference", _ref: videoAsset._id } },
-      isHidden: false,
+      ...uploadSettings(form, importId),
       sortOrder: lastSortOrder + 1,
       ...(date ? { date } : {}),
     });
-    return send(response, 200, { path: photoPath(document) });
+    return send(response, 200, receipt(document, false));
   } catch (error) {
     console.error("Live Photo upload failed", { status: error?.statusCode, name: error?.name });
     return send(response, 502, { error: "CMS 暂时无法保存实况照片，请重试。" });

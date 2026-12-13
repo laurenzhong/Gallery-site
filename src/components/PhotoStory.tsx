@@ -9,7 +9,8 @@ import {
   type PhotoStory as PhotoStoryData,
 } from "../data/stories";
 import { aboutPortraitSources } from "../lib/aboutPortrait";
-import { photoPath, storyPath } from "../lib/routes";
+import { photoIndex, photoPath, storyPath } from "../lib/routes";
+import { compareStories } from "../lib/storyVisibility";
 import { revealOnScroll } from "../lib/revealOnScroll";
 import { imageSrcSet, publishedAssetName, readingImageSrcSet, sizedImageUrl } from "../lib/imageUrl";
 import { journalCoverSizes } from "../lib/photoSizes";
@@ -21,10 +22,6 @@ type PhotoStoryProps = {
   photoStories?: Record<string, PhotoStoryData[]>;
   aboutData?: AboutData;
 };
-
-function findPhoto(photos: Photo[], filename: string): Photo | undefined {
-  return photos.find((photo) => photo.filename === filename);
-}
 
 function MetaRow({ label, value }: { label: string; value?: string | number }) {
   if (value === undefined || value === "") {
@@ -127,31 +124,6 @@ function StoryEntry({
   );
 }
 
-function storyTime(story: PhotoStoryData) {
-  const time = story.publishedAt ? Date.parse(story.publishedAt) : 0;
-  return Number.isNaN(time) ? 0 : time;
-}
-
-function compareStories(a: PhotoStoryData, b: PhotoStoryData) {
-  if (a.orderRank && b.orderRank && a.orderRank !== b.orderRank) {
-    return a.orderRank.localeCompare(b.orderRank);
-  }
-
-  if (a.orderRank !== b.orderRank) {
-    return a.orderRank ? -1 : 1;
-  }
-
-  if (a.isPinned !== b.isPinned) {
-    return a.isPinned ? -1 : 1;
-  }
-
-  if (a.isPinned && b.isPinned) {
-    return (a.pinOrder ?? 100) - (b.pinOrder ?? 100) || storyTime(b) - storyTime(a);
-  }
-
-  return storyTime(b) - storyTime(a);
-}
-
 export function AboutSection({
   aboutData = staticAboutData,
   bioContent,
@@ -225,9 +197,10 @@ export function AboutSection({
 }
 
 export function MetadataSection({ photos, photoMeta = staticPhotoMeta }: PhotoStoryProps) {
+  const findPhoto = photoIndex(photos);
   const metaEntries = Object.entries(photoMeta)
-    .map(([filename, meta]) => {
-      const photo = findPhoto(photos, filename);
+    .map(([key, meta]) => {
+      const photo = findPhoto(key);
       return photo ? { photo, meta } : null;
     })
     .filter((entry): entry is { photo: Photo; meta: PhotoMeta } => entry !== null);
@@ -266,9 +239,10 @@ export function JournalSection({
   directory?: boolean;
   toolbar?: (count: number) => ReactNode;
 }) {
+  const findPhoto = photoIndex(photos);
   const storyEntries = Object.entries(photoStories)
-    .flatMap(([filename, storyList]) => {
-      const photo = findPhoto(photos, filename);
+    .flatMap(([key, storyList]) => {
+      const photo = findPhoto(key);
       if (!photo) return [];
       return storyList.map((story) => ({ photo, story }));
     })

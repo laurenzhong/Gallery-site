@@ -1,4 +1,5 @@
 import type { SanityClient } from "sanity";
+import { makeLibraryChange, type LibraryChange } from "./libraryChanges.ts";
 
 type Tags = { subjects?: string[]; conditions?: string[] };
 type PhotoTags = Tags & { _id: string; _rev: string };
@@ -16,7 +17,7 @@ function planTags(current: Tags, requested: Tags) {
   return Object.keys(changes).length ? { status: "changed", changes } as const : { status: "existing" } as const;
 }
 
-export async function addPhotoTags(client: SanityClient, ids: string[], requested: Tags) {
+export async function addPhotoTags(client: SanityClient, ids: string[], requested: Tags, journal?: LibraryChange[]) {
   const result = { changed: 0, full: 0, existing: 0, failed: [] as string[] };
   const writer = client.withConfig({ useCdn: false });
   for (let start = 0; start < ids.length; start += 40) {
@@ -35,7 +36,13 @@ export async function addPhotoTags(client: SanityClient, ids: string[], requeste
           changes++;
         }
         if (changes) await tx.commit();
-        for (const plan of plans) result[plan.status]++;
+        for (const plan of plans) {
+          result[plan.status]++;
+          if (journal && plan.status === "changed") {
+            const change = makeLibraryChange(plan.photo, plan.changes);
+            if (change) journal.push(change);
+          }
+        }
         const found = new Set(photos.map(photo => photo._id));
         result.failed.push(...group.filter(id => !found.has(id)));
         break;

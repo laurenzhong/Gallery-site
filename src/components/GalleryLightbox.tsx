@@ -7,7 +7,7 @@ import {
   type PhotoMeta,
   type PhotoStory,
 } from "../data/stories";
-import { storyPath } from "../lib/routes";
+import { photoRecordsById, storyPath } from "../lib/routes";
 
 type GalleryLightboxProps = {
   photos: Photo[];
@@ -37,12 +37,12 @@ export function GalleryLightbox({
   index,
   onClose,
   onView,
-  photoMeta = staticPhotoMeta,
-  photoStories = staticPhotoStories,
+  photoMeta = photoRecordsById(photos, staticPhotoMeta),
+  photoStories = photoRecordsById(photos, staticPhotoStories),
   showMeta = true,
 }: GalleryLightboxProps) {
   const slides = photos.map((photo) => ({
-    src: photo.src,
+    photoId: photo.id, src: photo.src,
     alt: `${photo.category} ${photo.title}`,
     width: photo.width,
     height: photo.height,
@@ -61,15 +61,15 @@ export function GalleryLightbox({
       }}
       render={showMeta ? {
         slideFooter: ({ slide }) => {
-          const photoIndex = photos.findIndex((photo) => photo.src === slide.src);
+          const photoIndex = "photoId" in slide ? photos.findIndex((item) => item.id === slide.photoId) : -1;
           const photo = photoIndex >= 0 ? photos[photoIndex] : photos[index];
 
           if (!photo) {
             return null;
           }
 
-          const meta = photoMeta[photo.filename];
-          const story = photoStories[photo.filename]?.[0];
+          const meta = photoMeta[photo.id];
+          const story = photoStories[photo.id]?.[0];
           const title = photo.title;
           const exposure = meta
             ? [

@@ -259,13 +259,14 @@ export function adaptPublishedPages(documents: CmsPageContent[], photos: Photo[]
 
 export function pagePhotoPlacements(
   pages: AdaptedPages,
-  photos: Photo[],
+  photos: Photo[] | undefined,
   fallback: { home?: CmsHomepageLayout | null; balcony?: CmsPhotobalconyLayout | null; hero?: CmsStoryPhoto | null },
 ) {
   const placements = new Map<string, Set<ContentPageKey>>();
-  const publicIds = new Set(photos.map(({ id }) => id));
+  // A preloaded page has resolved public references before the full catalogue is available.
+  const publicIds = photos && new Set(photos.map(({ id }) => id));
   const add = (key: ContentPageKey, id?: string) => {
-    if (!id || !publicIds.has(id)) return;
+    if (!id || (publicIds && !publicIds.has(id))) return;
     const pagesForPhoto = placements.get(id) ?? new Set<ContentPageKey>();
     pagesForPhoto.add(key);
     placements.set(id, pagesForPhoto);

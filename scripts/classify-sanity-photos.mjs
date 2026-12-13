@@ -1,3 +1,4 @@
+import { aiContext, photoChanges } from "../server/photo-ai-policy.mjs";
 import { readFile, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createClient } from "@sanity/client";
@@ -94,7 +95,7 @@ function buildPrompt(photo) {
 
 照片标题：${photo.title ?? "未命名"}
 拍摄日期（如果有）：${photo.date ?? "未知"}
-已有地点信息（仅供文字生成参考，不要据此推断图片中的地点）：${photo.location ?? "未知"}
+已有地点信息（仅供文字生成参考，不要据此推断图片中的地点）：${[photo.place, photo.spot].filter(Boolean).join(" / ") || "未知"}
 
 替代文本应客观、简短、适合无障碍阅读，不要使用诗意夸张表达。caption 可以为空。`;
 }
@@ -180,6 +181,9 @@ async function callVisionModel(photo, model) {
       ? configuredEndpoint
       : `${configuredEndpoint.replace(/\/$/, "")}${configuredEndpoint.endsWith("/v1") ? "" : "/v1"}/responses`
     : `${baseUrl}/v1/responses`;
+  const thumbnail = new URL(photo.imageUrl);
+  if (thumbnail.protocol !== "https:" || thumbnail.hostname !== "cdn.sanity.io") throw new Error("Missing Sanity image");
+  thumbnail.search = "?w=1400&h=1400&fit=max&fm=jpg";
   const response = await fetch(endpoint, {
     method: "POST",
     headers: {
@@ -196,8 +200,8 @@ async function callVisionModel(photo, model) {
         {
           role: "user",
           content: [
-            { type: "input_text", text: buildPrompt(photo) },
-            { type: "input_image", image_url: photo.imageUrl, detail: "low" },
+            { type: "input_text", text: buildPrompt(aiContext(photo)) },
+            { type: "input_image", image_url: thumbnail.href, detail: "low" },
           ],
         },
       ],
@@ -236,11 +240,13 @@ if (!process.env.OPENAI_API_KEY) throw new Error("Missing OPENAI_API_KEY");
 const proxyUrl = process.env.OPENAI_HTTPS_PROXY ?? process.env.HTTPS_PROXY ?? process.env.HTTP_PROXY ?? "http://127.0.0.1:7897";
 setGlobalDispatcher(new ProxyAgent({ uri: proxyUrl, requestTls: { rejectUnauthorized: true } }));
 
-const client = createClient({ projectId, dataset, token, apiVersion, useCdn: false, perspective: "raw", proxy: proxyUrl });
-const baseFilter = args.force ? "true" : "(!defined(aiClassification.status) || aiClassification.status in [\"error\", \"processing\", \"queued\"])";
+const client = createClient({ projectId, dataset, token, apiVersion, useCdn: false, perspective: "published", proxy: proxyUrl });
+const baseFilter = args.force ? "true" : "(!defined(aiClassification.status) || aiClassification.status == \"error\")";
 const idFilter = args.ids?.length ? " && _id in $ids" : "";
-const query = `*[_type == "photo" && defined(image.asset->url) && (${baseFilter})${idFilter}] | order(_createdAt asc) {
-  _id, title, date, location, subjects, conditions, primarySubject, altText, "place": place->title, spot, "imageUrl": image.asset->url
+const query = `*[_type == "photo" && defined(image.asset->url) && aiEnabled != false &&
+  !(aiClassification.status in ["queued","processing"]) && (${baseFilter})${idFilter}] | order(_createdAt asc) {
+  _id, _rev, title, sourceFilename, date, aiLocks, aiLocation, geo{visibility}, subjects, conditions, primarySubject, altText,
+  caption, "place": place->title, spot, "imageUrl": image.asset->url, "assetId": image.asset._ref, aiClassification{storyId}
 }`;
 let photos;
 try {
@@ -254,37 +260,40 @@ console.log(`AI classification: ${selected.length} photo(s), model=${model}, dry
 const report = [];
 await runPool(selected, args.concurrency, async (photo, index) => {
   const prefix = `[${index + 1}/${selected.length}] ${photo._id}`;
+  const task = { runId: crypto.randomUUID(), startedAt: new Date().toISOString(), model,
+    ...(photo.aiClassification?.storyId ? { storyId: photo.aiClassification.storyId } : {}) };
+  let claimed = false;
   try {
-    if (!args.dryRun) await client.patch(photo._id).set({ aiClassification: { status: "processing", model } }).commit();
+    if (!args.dryRun) {
+      await client.patch(photo._id).ifRevisionId(photo._rev).set({ aiClassification: { ...task, status: "processing" } }).commit();
+      claimed = true;
+    }
     const result = await callVisionModel(photo, model);
     if (!args.dryRun) {
-      const subjects = Array.from(new Set([...(photo.subjects ?? []), ...result.subjects.map((item) => item.value)])).slice(0, 5);
-      const conditions = Array.from(new Set([...(photo.conditions ?? []), ...result.conditions.map((item) => item.value)])).slice(0, 4);
-      await client.patch(photo._id).set({
-        isHidden: false,
-        subjects,
-        conditions,
-        ...(result.primarySubject ? { primarySubject: result.primarySubject } : {}),
-        ...(!photo.altText && result.altText ? { altText: result.altText } : {}),
-        aiClassification: {
-          status: "approved",
-          model,
-          subjects: result.subjects,
-          conditions: result.conditions,
-          primarySubject: result.primarySubject,
-          altText: result.altText,
-          caption: result.caption,
-          processedAt: new Date().toISOString(),
-        },
+      const current = await client.getDocument(photo._id);
+      if (!current || current.aiClassification?.runId !== task.runId || current.aiClassification.status !== "processing") {
+        throw new Error("Task superseded");
+      }
+      if (current.aiEnabled === false || current.image?.asset?._ref !== photo.assetId) {
+        throw new Error("AI permission or photo changed during analysis");
+      }
+      await client.patch(photo._id).ifRevisionId(current._rev).set({
+        ...photoChanges(photo, current, result),
+        aiClassification: { ...task, ...result, status: "approved", processedAt: new Date().toISOString() },
       }).commit();
     }
     report.push({ id: photo._id, status: args.dryRun ? "suggested" : "approved", ...result });
     console.log(`${prefix} ok -> ${result.subjects.map((item) => item.value).join(", ") || "no subject"}`);
   } catch (error) {
     const message = errorMessage(error);
-    if (!args.dryRun) {
+    if (claimed) {
       try {
-        await client.patch(photo._id).set({ aiClassification: { status: "error", model, error: message.slice(0, 1000), processedAt: new Date().toISOString() } }).commit();
+        const current = await client.getDocument(photo._id);
+        if (current?.aiClassification?.runId === task.runId && current.aiClassification.status === "processing") {
+          await client.patch(photo._id).ifRevisionId(current._rev).set({ aiClassification: {
+            ...task, status: "error", error: "命令行分类未完成，请检查图片、授权和网络后重试。", processedAt: new Date().toISOString(),
+          } }).commit();
+        }
       } catch (writeError) {
         console.error(`${prefix} could not save error status -> ${errorMessage(writeError)}`);
       }

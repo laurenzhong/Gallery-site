@@ -23,8 +23,8 @@ function DetailMetaRow({ label, value }: { label: string; value?: string | numbe
 }
 
 export function PhotoDetail({ photo, photoMeta = {}, photoStories = {} }: PhotoDetailProps) {
-  const meta = photoMeta[photo.filename];
-  const stories = photoStories[photo.filename] ?? [];
+  const meta = photoMeta[photo.id];
+  const stories = photoStories[photo.id] ?? [];
 
   return (
     <article className="detail-page photo-detail-page">

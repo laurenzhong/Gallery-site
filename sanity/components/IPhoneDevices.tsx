@@ -72,7 +72,7 @@ export function IPhoneDevices() {
           {device && <Card padding={4} radius={2} border><Stack space={4}>
             <Text>请核对 Gallery 上传 App 显示的本机识别码。</Text>
             <Heading>{code(device)}</Heading>
-            <Text size={1}>授权后，这台 iPhone 选中的实况照片会直接发布到网站。</Text>
+            <Text size={1}>授权后，这台 iPhone 可将实况照片导入图库。默认隐藏，公开展示需主动开启。</Text>
             <Button text="授权这台 iPhone" tone="primary" disabled={busy} onClick={() => change("approve", device)} />
           </Stack></Card>}
           {message && <div role="status"><Text>{message}</Text></div>}

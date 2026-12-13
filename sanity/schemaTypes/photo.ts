@@ -1,42 +1,12 @@
 import { defineArrayMember, defineField, defineType } from "sanity";
-import { PhotoFocusInput } from "../components/PhotoFocusInput";
+import { PhotoFocusInput, PhotoStoryDraftInput } from "../components/LazyInputs";
 import { PhotoReadinessInput } from "../components/PhotoReadinessInput";
-import { PhotoStoryDraftInput } from "../components/PhotoStoryDraftInput";
 import { PhotoUsageInput } from "../components/PhotoUsageInput";
 import { photoConditionOptions, photoSubjectOptions } from "../photoTaxonomy";
+import { libraryFields } from "./libraryFields";
+import { importFields } from "./importFields";
 
-const usageWarningQuery = `{
-  "pageCount": count(*[_type in ["pageContent", "exhibitionProgram", "yearbookSettings", "lightClockSettings", "atlasSettings"] && (references($publishedId) || references($draftId))]),
-  "homepageCount": count(*[
-    _type == "homepageLayout" &&
-    (references($publishedId) || references($draftId))
-  ]),
-  "siteHeroCount": count(*[
-    _type == "siteSettings" &&
-    (heroPhoto._ref == $publishedId || heroPhoto._ref == $draftId)
-  ]),
-  "photobalconyCount": count(*[
-    _type == "photobalconyLayout" &&
-    (references($publishedId) || references($draftId))
-  ]),
-  "visibleStoryCount": count(*[
-    _type == "story" &&
-    isHidden != true &&
-    (references($publishedId) || references($draftId))
-  ]),
-  "mapRouteCount": count(*[
-    _type == "mapRoute" &&
-    (references($publishedId) || references($draftId))
-  ])
-}`;
-
-function documentIds(id: string | undefined) {
-  const publishedId = id?.replace(/^drafts\./, "");
-  return {
-    publishedId: publishedId ?? "",
-    draftId: publishedId ? `drafts.${publishedId}` : "",
-  };
-}
+import { photoReferenceSourcesQuery, referenceSourceLabel, type PhotoReferenceSource } from "../components/photoReferenceSources";
 
 export const photoType = defineType({
   name: "photo",
@@ -150,6 +120,8 @@ export const photoType = defineType({
       readOnly: true,
       components: { input: PhotoStoryDraftInput },
     }),
+    ...libraryFields,
+    ...importFields,
     defineField({
       name: "subjects",
       title: "主体标签",
@@ -218,6 +190,8 @@ export const photoType = defineType({
           },
         }),
         defineField({ name: "model", title: "模型", type: "string" }),
+        defineField({ name: "runId", title: "AI 任务编号", type: "string", hidden: true }),
+        defineField({ name: "startedAt", title: "开始时间", type: "datetime" }),
         defineField({
           name: "subjects",
           title: "主体建议",
@@ -291,31 +265,19 @@ export const photoType = defineType({
       title: "从网站隐藏",
       type: "boolean",
       fieldset: "placement",
-      initialValue: false,
+      initialValue: true,
       description:
         "在不删除文档的前提下，将这张照片从线上网站隐藏。当某篇手记可能引用了此照片时，推荐使用此方式。",
       validation: (Rule) =>
         Rule.custom(async (value, context) => {
           if (!value) return true;
           const client = context.getClient({ apiVersion: "2025-02-19" });
-          const usage = await client.fetch<{
-            pageCount: number;
-            homepageCount: number;
-            siteHeroCount: number;
-            photobalconyCount: number;
-            visibleStoryCount: number;
-          mapRouteCount: number;
-          }>(usageWarningQuery, documentIds(context.document?._id));
-          const warnings = [];
-          if (usage.pageCount) warnings.push(`${usage.pageCount} 个页面内容文档`);
-          if (usage.siteHeroCount) warnings.push("站点设置主视觉");
-          if (usage.homepageCount) warnings.push("首页布局");
-          if (usage.photobalconyCount) warnings.push("影像阳台布局");
-          if (usage.visibleStoryCount) warnings.push(`${usage.visibleStoryCount} 篇可见手记`);
-          if (usage.mapRouteCount) warnings.push(`${usage.mapRouteCount} 条地图路线`);
-          if (!warnings.length) return true;
-
-          return `此照片仍被 ${warnings.join("、")} 引用。继续隐藏可能会让它从线上页面消失或触发兜底图片。`;
+          const id = context.document?._id?.replace(/^drafts\./, "");
+          if (!id) return true;
+          const sources = await client.fetch<PhotoReferenceSource[]>(photoReferenceSourcesQuery,
+            {ids:[id, "drafts." + id]}, {perspective:"raw",useCdn:false});
+          const labels = [...new Set(sources.map(referenceSourceLabel))];
+          return !labels.length || "此照片仍被" + labels.join("、") + "引用。隐藏后相关内容可能不再显示，请检查引用来源。";
         }).warning(),
     }),
     defineField({
@@ -393,7 +355,7 @@ export const photoType = defineType({
           title: "公开精度",
           type: "string",
           options: { list: [{ title: "精确位置", value: "exact" }, { title: "显示近似区域", value: "approximate" }, { title: "不在公开地图显示", value: "private" }], layout: "radio" },
-          initialValue: "exact",
+          initialValue: "private",
         }),
       ],
     }),

@@ -1,0 +1,235 @@
+.wb-shell {
+  height: 100%;
+  overflow: auto;
+  container: workbench / inline-size;
+  background: var(--card-bg-color, Canvas);
+  color: var(--card-fg-color, CanvasText);
+}
+.wb {
+  --line: color-mix(in srgb, currentColor 16%, transparent);
+  --quiet: color-mix(in srgb, currentColor 6%, transparent);
+  --em: #216852;
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.55;
+  max-width: 1120px;
+  margin: auto;
+  padding: clamp(16px, 4cqi, 46px);
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+}
+.wb :is(button, input, select, textarea) {
+  color: inherit;
+  box-sizing: border-box;
+  font: inherit;
+  padding: 9px 13px;
+  background: var(--card-bg-color, Canvas);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  min-height: 40px;
+  max-width: 100%;
+}
+.wb button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.wb input[type="checkbox"] {
+  accent-color: var(--em);
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  vertical-align: middle;
+}
+.wb label {
+  display: block;
+}
+.wb :is(button, a):focus-visible {
+  outline: 3px solid #598deb;
+  outline-offset: 2px;
+}
+.wb button:hover:not(:disabled) {
+  background: var(--quiet);
+  border-color: currentColor;
+}
+.wb :is(button[aria-pressed="true"], button.primary, button.primary:hover:not(:disabled)) {
+  color: white;
+  background: var(--em);
+  border-color: var(--em);
+}
+.wb button:disabled {
+  opacity: 0.48;
+  cursor: default;
+}
+.wb svg {
+  width: 17px;
+  height: 17px;
+  flex: none;
+}
+.wb :is(h1, h2, h3, p) {
+  margin: 0;
+}
+.wb h1 {
+  font-size: 25px;
+  letter-spacing: -0.5px;
+}
+.wb h2 {
+  font-size: 18px;
+  margin: 26px 0 12px;
+}
+.wb h3 {
+  font-size: 15px;
+  margin: 12px 0 6px;
+}
+.wb p {
+  margin: 10px 0;
+}
+.wb .wb-muted,
+.wb small {
+  display: block;
+  font-size: 13px;
+  color: color-mix(in srgb, currentColor 74%, transparent);
+}
+.wb a {
+  color: inherit;
+  text-underline-offset: 4px;
+}
+.wb-tools,
+.wb-row,
+.wb nav {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+  margin: 12px 0;
+}
+.wb nav {
+  border-block: 1px solid var(--line);
+  padding-block: 10px;
+  margin: 20px 0;
+}
+.wb nav button {
+  border: none;
+}
+.wb-grow {
+  flex: 1 1 150px;
+  min-width: 0;
+}
+.wb .wb-link,
+.wb .wb-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  text-align: left;
+  border: none;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  margin: 0;
+  padding: 13px 4px;
+}
+.wb img {
+  border-radius: 4px;
+  object-fit: cover;
+  max-width: 100%;
+}
+.wb .wb-link img,
+.wb-row img {
+  width: 52px;
+  height: 42px;
+}
+.wb-metrics,
+.wb-columns,
+.wb-tiles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+.wb-columns {
+  grid-template-columns: 1.25fr 1fr;
+  gap: 36px;
+}
+.wb-columns > section {
+  min-width: 0;
+}
+.wb-metrics button {
+  display: grid;
+  text-align: left;
+  justify-content: flex-start;
+  padding: 18px;
+  background: var(--quiet);
+  border: 0;
+  font-size: 13px;
+}
+.wb-metrics strong {
+  font-size: 30px;
+  line-height: 1.1;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+}
+.wb-tiles {
+  grid-template-columns: repeat(auto-fill, minmax(125px, 1fr));
+}
+.wb-tiles button {
+  display: block;
+  text-align: left;
+  padding: 6px;
+}
+.wb-tiles img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4/3;
+  margin-bottom: 6px;
+}
+.wb textarea {
+  width: 100%;
+  min-height: 92px;
+}
+.wb [role="alert"] {
+  color: var(--card-critical-fg-color, inherit);
+  border-inline-start: 3px solid #df643c;
+  padding-inline: 10px;
+}
+.wb details {
+  border-top: 1px solid var(--line);
+  padding: 12px 0;
+}
+.wb summary {
+  cursor: pointer;
+}
+.wb .wb-box {
+  background: var(--quiet);
+  padding: 16px;
+  border-radius: 8px;
+  margin-block: 12px;
+}
+@container workbench (max-width:680px) {
+  .wb-columns {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+  .wb-metrics {
+    grid-template-columns: 1fr 1fr;
+  }
+  .wb nav {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .wb :is(button, input, select) {
+    min-height: 44px;
+  }
+  .wb h1 {
+    flex-basis: 100%;
+  }
+  .wb-row .wb-grow {
+    flex-basis: 65%;
+  }
+  .wb button {
+    padding: 8px;
+  }
+  .wb-metrics button {
+    padding: 16px;
+  }
+}

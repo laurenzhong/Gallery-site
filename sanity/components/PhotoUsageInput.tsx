@@ -3,11 +3,12 @@ import { getPublishedId, useClient, useFormValue } from "sanity";
 import { useRouter } from "sanity/router";
 import { cmsPlacementQueryFields, cmsSinglePhotoUsageQuery, type CmsPlacementSnapshot } from "../../src/lib/cmsQueries";
 import { resolveCmsPlacements } from "../../src/lib/pageContentAdapter";
+import { storyIsPlaced } from "../../src/lib/storyVisibility";
 import { contentPages, isContentPageKey } from "../../src/lib/pageContentPages";
 import { photoReferenceSourcesQuery, referenceSourceLabel, type PhotoReferenceSource } from "./photoReferenceSources";
 
 type Usage = CmsPlacementSnapshot & {
-  stories: { title: string; coverId: string; ready: boolean }[];
+  stories: { title: string; coverId: string; independent?: boolean; ready: boolean }[];
 };
 
 export function PhotoUsageInput() {
@@ -41,7 +42,9 @@ export function PhotoUsageDetails({ documentId }: { documentId: string }) {
   const usage = result.usage;
   const placements = resolveCmsPlacements(usage);
   const pages = [...(placements.get(id) ?? [])].map((key) => contentPages[key].label);
-  const visibleStories = usage.stories.filter(({ coverId, ready }) => ready && placements.has(coverId)).map(({ title }) => title);
+  const covers = new Set(usage.photos.filter(photo => photo.src && photo.filename && photo.title).map(photo => photo.id));
+  const visibleStories = usage.stories.filter(({ title, coverId, independent, ready }) =>
+    title && ready && covers.has(coverId) && storyIsPlaced(coverId, independent, placements)).map(({ title }) => title);
   const sources = new Map(result.sources?.map(source => [getPublishedId(source._id), source]));
   return (
     <div>

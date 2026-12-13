@@ -1,3 +1,6 @@
+import { aiContext, photoChanges } from "../server/photo-ai-policy.mjs";
+
+import { createProposal } from "../server/gallery-creation.mjs";
 const apiVersion = "2025-02-19";
 const defaultModel = "gpt-4o-mini";
 
@@ -267,15 +270,9 @@ async function requestModel(endpoint, request, parseResult = readClassification)
   }
 }
 
-async function storyInstructions(prompt, photoId = "") {
-  const examples = await sanityQuery(`*[_type == "story" && isHidden != true && defined(body) &&
-    ($photoId == "" || (sourcePhoto._ref != $photoId && coverPhoto._ref != $photoId)) &&
-    (!defined(publishedAt) || dateTime(publishedAt) <= dateTime(now()))] | order(publishedAt desc)[0...3]{title,excerpt,"body":body[0...3]}`, { photoId }).catch(() => []);
-  const style = (examples ?? []).map((story) => {
-    const body = (story.body || []).map((block) => block.children?.map((child) => child.text || "").join("") || "").join("\n");
-    return [story.title, story.excerpt, body].filter(Boolean).join("\n").slice(0, 600);
-  }).join("\n\n");
-  return `为这张照片写一段第一人称摄影手记。${prompt ? `\n用户补充提示词：${prompt}` : ""}\n\n手记风格参考：\n${style || "使用具体、克制、第一人称的摄影现场记录。"}`;
+async function storyInstructions(prompt) {
+  // A photo task is not permission to share unrelated stories with the model.
+  return `为这张照片写一段第一人称摄影手记。使用具体、克制的摄影现场记录，基于画面、拍摄参数和作者提示，避免虚构经历、对话或地点。${prompt ? "\n用户补充提示词：" + prompt : ""}`;
 }
 
 function imageModelRequest(photo, instruction, model, name, schema) {
@@ -290,10 +287,11 @@ function modelEndpoint() {
   return env("OPENAI_API_ENDPOINT") || `${env("OPENAI_BASE_URL", "https://api.openai.com").replace(/\/$/, "")}/v1/responses`;
 }
 
-async function callModel(photo, options, model) {
+async function callModel(input, options, model) {
+  const photo = aiContext(input);
   const locationText = [photo.place, photo.spot].filter(Boolean).join(" / ") || "未知";
   const storyTask = options.generateStory ? await storyInstructions(options.prompt) : "只填写照片标签、标题及说明。story 必须为 null。";
-  const instruction = `你是摄影档案的分类助手。请直接观察图片，并参考 EXIF 和地点信息。\n\n地点标签用于归档：${locationText}。不要把宽泛地点和具体拍摄点混淆。\n\n主体标签只能使用：${subjects.map(([value, title]) => `${value}（${title}）`).join(", ")}\n时间 / 天气标签只能使用：${conditions.map(([value, title]) => `${value}（${title}）`).join(", ")}\n\n照片文件名：${photo.sourceFilename || "未知"}\n原始标题：${photo.title || "未命名"}\n拍摄日期：${photo.date || "未知"}\nEXIF 地点：${photo.location || "未知"}\n相机：${photo.camera || "未知"}\n镜头：${photo.lens || "未知"}\n光圈：${photo.aperture || "未知"}\n快门：${photo.shutter || "未知"}\nISO：${photo.iso || "未知"}\n焦距：${photo.focalLength || "未知"}\n\n${storyTask}`;
+  const instruction = `你是摄影档案的分类助手。请直接观察图片，并参考 EXIF 和地点信息。\n\n地点标签用于归档：${locationText}。不要把宽泛地点和具体拍摄点混淆。\n\n主体标签只能使用：${subjects.map(([value, title]) => `${value}（${title}）`).join(", ")}\n时间 / 天气标签只能使用：${conditions.map(([value, title]) => `${value}（${title}）`).join(", ")}\n\n原始标题：${photo.title || "未命名"}\n拍摄日期：${photo.date || "未知"}\n相机：${photo.camera || "未知"}\n镜头：${photo.lens || "未知"}\n光圈：${photo.aperture || "未知"}\n快门：${photo.shutter || "未知"}\nISO：${photo.iso || "未知"}\n焦距：${photo.focalLength || "未知"}\n\n${storyTask}`;
   return requestModel(modelEndpoint(), imageModelRequest(photo, `${instruction}\n\n${focusInstruction}`, model, "photo_ai_result", responseSchema));
 }
 
@@ -324,14 +322,15 @@ async function generateStoryDraft(job, dataset) {
   if (!finish) return skipped;
 
   try {
-    const photo = job.input;
+    if (job.policy?.aiEnabled === false) throw new Error("这张照片已关闭 AI 处理。");
+    const photo = aiContext({ ...job.input, ...job.policy });
     if (!job.photoExists) throw new Error("找不到已发布的来源照片。");
     if (!photo?.imageUrl || new URL(photo.imageUrl).hostname !== "cdn.sanity.io") {
       throw new Error("找不到照片的图片资源，请检查图片后重试。");
     }
     const context = [
       ["照片名称", photo.title], ["图片说明", photo.caption], ["替代文本", photo.altText],
-      ["拍摄地点", photo.location], ["地点标签", photo.place], ["具体拍摄点", photo.spot],
+      ["地点标签", photo.place], ["具体拍摄点", photo.spot],
       ["拍摄日期", photo.date], ["相机", photo.camera], ["镜头", photo.lens],
       ["光圈", photo.aperture], ["快门", photo.shutter], ["ISO", photo.iso], ["焦距", photo.focalLength],
       ["主主体", subjects.find(([key]) => key === photo.primarySubject)?.[1] ?? photo.primarySubject],
@@ -392,6 +391,8 @@ async function processStoryRequest(id, runId, dataset) {
   const job = await sanityQuery(`*[_type == "photoStoryRequest" && _id == $id && runId == $runId && status == "queued"][0]{
     _id,_rev,photoId,runId,prompt,
     "photoExists": defined(*[_type == "photo" && _id == ^.photoId][0]._id),
+    "policy": coalesce(*[_type == "photo" && _id == "drafts." + ^.photoId][0],
+      *[_type == "photo" && _id == ^.photoId][0]){aiEnabled,aiLocation,geo{visibility}},
     input {
       title, caption, altText, date, location, spot, camera, lens, aperture, shutter, iso, focalLength, primarySubject, subjects, conditions,
       "imageUrl": *[_type == "sanity.imageAsset" && _id == ^.assetId][0].url,
@@ -408,10 +409,12 @@ async function suggestPhotoFocus(id, runId, photoId, dataset) {
   const job = await sanityQuery(`*[_type == "photoFocusRequest" && _id == $id && runId == $runId &&
     status == "queued" && photoId == $photoId && dateTime(_updatedAt) > dateTime(now()) - 180][0]{
       _id, _rev, assetId,
+      "aiEnabled": coalesce(*[_type == "photo" && _id == "drafts." + $photoId][0],
+                            *[_type == "photo" && _id == $photoId][0]).aiEnabled,
       "asset": coalesce(*[_type == "photo" && _id == "drafts." + $photoId][0],
                         *[_type == "photo" && _id == $photoId][0]).image.asset->{_id,_type,url}
     }`, { id, runId, photoId }, "raw");
-  if (job?._id !== id || !job._rev) return null;
+  if (job?._id !== id || !job._rev || job.aiEnabled === false) return null;
   const finish = await claimRequest(job, dataset);
   if (!finish) return null;
 
@@ -443,63 +446,96 @@ async function suggestPhotoFocus(id, runId, photoId, dataset) {
   return suggestion;
 }
 
+const classificationFields = `_id,_rev,title,sourceFilename,subjects,conditions,primarySubject,altText,caption,
+  date,camera,lens,aperture,shutter,iso,focalLength,aiEnabled,aiLocks,aiLocation,geo{visibility},
+  "imageUrl": image.asset->url, "assetId": image.asset._ref, "hotspot": image.hotspot,
+  "place": place->title, spot, aiClassification`;
+
 async function processPhoto(photo, options) {
+  const id = photo._id;
+  const skipped = { id, status: "skipped" };
+  if (photo.aiEnabled === false || photo.pending?.aiEnabled === false ||
+      (photo.pending && (!photo.pending.assetId || photo.pending.assetId !== photo.assetId))) return skipped;
   const model = env("OPENAI_VISION_MODEL", defaultModel);
   const mutationPath = `/data/mutate/${options.dataset}`;
-  const task = { model, generateStory: options.generateStory, prompt: options.prompt || "" };
+  const mutate = (mutations, returnDoc = false) => sanityRequest(mutationPath + (returnDoc ? "?returnDocuments=true" : ""), {
+    method: "POST", body: JSON.stringify({ mutations }),
+  });
+  const task = {
+    runId: crypto.randomUUID(), startedAt: new Date().toISOString(),
+    model, generateStory: options.generateStory, prompt: options.prompt || "",
+    ...(photo.aiClassification?.storyId ? { storyId: photo.aiClassification.storyId } : {}),
+  };
+  let current;
   try {
-    await sanityRequest(mutationPath, { method: "POST", body: JSON.stringify({ mutations: [{ patch: { id: photo._id, ifRevisionID: photo._rev, set: { aiClassification: { ...task, status: "processing" } } } }] }) });
+    const claim = await mutate([{ patch: {
+      id, ifRevisionID: photo._rev, set: { aiClassification: { ...task, status: "processing" } },
+    } }], true);
+    const revision = claim.results?.[0]?.document?._rev;
+    if (!revision) throw new Error("AI 任务没有返回版本号。");
+    current = { ...photo, _rev: revision };
   } catch (error) {
-    if ([404, 409].includes(error.status)) return { id: photo._id, status: "skipped" };
+    if ([404, 409].includes(error.status)) return skipped;
     throw error;
   }
+  let result, failure;
   try {
-    const result = await callModel(photo, options, model);
-    const existingSubjects = Array.isArray(photo.subjects) ? photo.subjects : [];
-    const existingConditions = Array.isArray(photo.conditions) ? photo.conditions : [];
-    const nextSubjects = [...new Set([...existingSubjects, ...result.subjects.map((item) => item.value)])].slice(0, 5);
-    const nextConditions = [...new Set([...existingConditions, ...result.conditions.map((item) => item.value)])].slice(0, 4);
-    const sourceBase = String(photo.sourceFilename || "").replace(/\.[^.]+$/, "");
-    const set = {
-      subjects: nextSubjects,
-      conditions: nextConditions,
-      ...(result.primarySubject ? { primarySubject: result.primarySubject } : {}),
-      ...(result.title && (!photo.title || photo.title === sourceBase) ? { title: result.title } : {}),
-      ...(result.altText && !photo.altText ? { altText: result.altText } : {}),
-      ...(result.caption ? { caption: result.caption } : {}),
-      aiClassification: { ...task, model: result.model, status: "approved", subjects: result.subjects, conditions: result.conditions, primarySubject: result.primarySubject, title: result.title, altText: result.altText, caption: result.caption, processedAt: new Date().toISOString() },
-    };
-    const mutations = [{ patch: { id: photo._id, set } }];
-    if (options.generateStory && result.story) {
-      const storyId = `story-ai-${safePart(photo._id)}`;
-      const storyTitle = result.story.title || result.title || photo.title || "照片手记";
-      mutations.push({ createIfNotExists: { _id: storyId, _type: "story", title: storyTitle, slug: { _type: "slug", current: `${slugify(storyTitle, safePart(photo._id))}-${safePart(photo._id).slice(-8)}` }, publishedAt: new Date().toISOString(), isHidden: false, isPinned: false, excerpt: result.story.excerpt, coverPhoto: { _type: "reference", _ref: photo._id }, relatedPhotos: [{ _type: "reference", _ref: photo._id }], body: blocksFromStory(result.story.body, safePart(storyId)), aiGenerated: true, aiModel: result.model, aiPrompt: options.prompt || "", sourcePhoto: { _type: "reference", _ref: photo._id } } });
-      set.aiClassification.storyId = storyId;
+    result = await callModel(photo, options, model);
+  } catch (error) {
+    failure = error instanceof Error ? error.message : "AI 处理失败，请稍后重试。";
+    if (error instanceof ModelAttemptError && error.model) task.model = error.model;
+  }
+
+  // Use the version returned by the claim on the fast path. On conflict read
+  // the current record, preserve manual changes, and never repeat inference.
+  for (let attempt = 0; attempt < 4; attempt++) {
+    if (attempt) {
+      current = await sanityQuery(`*[_type == "photo" && _id == $id][0]{${classificationFields}}`, { id });
+      if (!current || current.aiClassification?.status !== "processing" ||
+          current.aiClassification?.runId !== task.runId) return skipped;
     }
-    const suggest = result.focalPoint && photo.assetId && !photo.hotspot;
-    const approval = await sanityRequest(mutationPath + (suggest ? "?returnDocuments=true" : ""), {
-      method: "POST", body: JSON.stringify({ mutations }),
-    });
-    // Use the live revision returned by approval. A replacement image or a
-    // manual edit before or during this optional write takes precedence.
-    const current = approval.results?.[0]?.document;
-    if (suggest && current?._id === photo._id && current._rev && current.image?.asset?._ref === photo.assetId && !current.image.hotspot) {
-      const patch = {
-        id: photo._id, ifRevisionID: current._rev,
-        setIfMissing: { "image.hotspot": imageHotspot(result.focalPoint) },
-      };
+    const error = current.aiEnabled === false ? "已关闭 AI，本次结果未应用。"
+      : current.assetId !== photo.assetId ? "图片已更换，请重新分析当前图片。"
+      : failure;
+    const processedAt = new Date().toISOString();
+    const aiClassification = error
+      ? { ...task, status: "error", error, processedAt }
+      : { ...task, model: result.model, status: "approved", subjects: result.subjects, conditions: result.conditions,
+          primarySubject: result.primarySubject, title: result.title, altText: result.altText, caption: result.caption, processedAt };
+    const set = { ...(!error && photoChanges(photo, current, result)), aiClassification };
+    const mutations = [{ patch: { id, ifRevisionID: current._rev, set } }];
+    if (!error && options.generateStory && result.story && !task.storyId) {
+      const storyId = `story-ai-${safePart(id)}`;
+      const title = result.story.title || result.title || current.title || "照片手记";
+      const reference = { _type: "reference", _ref: id };
+      mutations.push({ createIfNotExists: {
+        _id: "drafts." + storyId, _type: "story", title,
+        slug: { _type: "slug", current: `${slugify(title, safePart(id)).slice(0, 80)}-${safePart(id).slice(-8)}` },
+        excerpt: result.story.excerpt, coverPhoto: reference,
+        relatedPhotos: [{ ...reference, _key: "source-photo" }], body: blocksFromStory(result.story.body, storyId),
+        aiGenerated: true, aiModel: result.model, aiPrompt: task.prompt, sourcePhoto: reference,
+      } });
+      aiClassification.storyId = storyId;
+    }
+    const suggest = !error && result.focalPoint && current.assetId && !current.hotspot;
+    let approval;
+    try {
+      approval = await mutate(mutations, !!suggest);
+    } catch (reason) {
+      if (reason.status === 404) return skipped;
+      if (reason.status === 409 && attempt < 3) continue;
+      throw reason;
+    }
+    if (error) return { id, status: "error", error };
+    const approved = approval.results?.[0]?.document;
+    if (suggest && approved?._id === id && approved._rev && approved.image?.asset?._ref === photo.assetId && !approved.image.hotspot) {
       try {
-        await sanityRequest(mutationPath, { method: "POST", body: JSON.stringify({ mutations: [{ patch }] }) });
-      } catch (error) {
-        if (![404, 409].includes(error.status)) console.warn("Photo AI optional hotspot was not saved");
+        await mutate([{ patch: { id, ifRevisionID: approved._rev, setIfMissing: { "image.hotspot": imageHotspot(result.focalPoint) } } }]);
+      } catch (reason) {
+        if (![404, 409].includes(reason.status)) console.warn("Photo AI optional hotspot was not saved");
       }
     }
-    return { id: photo._id, status: "approved" };
-  } catch (error) {
-    const message = error instanceof SyntaxError ? "AI 返回的内容无法读取，请重试 AI。"
-      : error instanceof Error ? error.message : "AI 处理失败，请稍后重试 AI。";
-    await sanityRequest(mutationPath, { method: "POST", body: JSON.stringify({ mutations: [{ patch: { id: photo._id, set: { aiClassification: { ...task, model: error instanceof ModelAttemptError ? error.model : model, status: "error", error: message, processedAt: new Date().toISOString() } } } }] }) });
-    return { id: photo._id, status: "error", error: message };
+    return { id, status: "approved" };
   }
 }
 
@@ -520,6 +556,19 @@ export default async function handler(req, res) {
   }
   try {
     const dataset = env("SANITY_STUDIO_DATASET", env("VITE_SANITY_DATASET", "production"));
+    if (payload.action === "createGalleryProposal") {
+      res.setHeader("Cache-Control", "no-store");
+      try {
+        const result = await createProposal(payload, dataset, {
+          query: sanityQuery, claim: claimRequest, context: aiContext,
+          imageUrl: modelImageUrl, model: env("OPENAI_VISION_MODEL", defaultModel),
+          ask: (request, parse) => requestModel(modelEndpoint(), request, parse),
+        });
+        return result ? json(res, 200, result) : json(res, 409, { status: "expired" });
+      } catch {
+        return json(res, 502, { status: "error" });
+      }
+    }
     if (payload.action === "suggestPhotoFocus") {
       res.setHeader("Cache-Control", "no-store");
       const { id, runId } = payload;
@@ -550,11 +599,17 @@ export default async function handler(req, res) {
     if (!expectedSecret) return json(res, 500, { error: "AI_WEBHOOK_SECRET is not configured" });
     if (req.headers["x-ai-webhook-secret"] !== expectedSecret) return json(res, 401, { error: "Unauthorized" });
     const photoId = payload.photoId || payload._id || payload.documentId;
-    const filter = `_type == "photo" && aiClassification.status == "queued" && !(_id in path("drafts.**"))`;
+    // Only the published document can be claimed. A draft may veto a task or
+    // narrow the context, never supply a new asset or grant more permission.
+    const filter = `_type == "photo" && aiEnabled != false && aiClassification.status == "queued" &&
+      !(_id in path("drafts.**")) && !(_id in path("versions.**")) &&
+      !defined(*[_id == "drafts." + ^._id && (aiEnabled == false || !defined(image.asset._ref) ||
+        image.asset._ref != ^.image.asset._ref)][0]._id)`;
     const pick = photoId ? `*[${filter} && _id == $id][0]` : `*[${filter}] | order(_createdAt asc)[0]`;
-    const query = `${pick}{_id,_rev,title,sourceFilename,subjects,conditions,altText,date,location,camera,lens,aperture,shutter,iso,focalLength,
-      "imageUrl": image.asset->url, "assetId": image.asset._ref, "hotspot": image.hotspot, "place": place->title, spot, aiClassification}`;
-    const photo = await sanityQuery(query, photoId ? { id: photoId } : {});
+    const query = `${pick}{${classificationFields},
+      "pending": *[_id == "drafts." + ^._id][0]{aiEnabled, aiLocation, geo{visibility}, "assetId": image.asset._ref}
+    }`;
+    const photo = await sanityQuery(query, photoId ? { id: photoId } : {}, "raw");
     if (!photo) return json(res, 200, { status: "empty" });
     const result = await processPhoto(photo, { dataset, prompt: photo.aiClassification?.prompt || "", generateStory: photo.aiClassification?.generateStory === true });
     return json(res, 200, result);

@@ -63,6 +63,22 @@ async function readFrame(ffmpeg: FFmpeg, video: File, time: number, duration: nu
 
 export type LiveCover = Awaited<ReturnType<typeof readFrame>>;
 
+export async function removeLiveAudio(video: File, signal: AbortSignal) {
+  // Strip the track from the uploaded bytes. A muted player alone would still
+  // make the microphone recording available in the MP4.
+  return withTranscoder(signal, async ffmpeg => {
+    await ffmpeg.writeFile("sound.mp4", new Uint8Array(await video.arrayBuffer()));
+    const status = await ffmpeg.exec([
+      "-v", "error", "-xerror", "-i", "sound.mp4", "-map", "0:v:0", "-an",
+      "-map_metadata", "-1", "-map_chapters", "-1", "-c:v", "copy", "-movflags", "+faststart", "silent.mp4",
+    ], 30_000);
+    if (status !== 0) throw new Error("无法移除原声，请重试。");
+    const data = await ffmpeg.readFile("silent.mp4");
+    if (!(data instanceof Uint8Array) || !data.byteLength) throw new Error(invalidVideo);
+    return new File([data as Uint8Array<ArrayBuffer>], video.name, { type: "video/mp4" });
+  });
+}
+
 export function changeLiveCover(video: File, position: number, duration: number, signal: AbortSignal) {
   return withTranscoder(signal, async ffmpeg => {
     await ffmpeg.writeFile("live.mp4", new Uint8Array(await video.arrayBuffer()));
@@ -125,6 +141,6 @@ export async function prepareLiveVideo(source: File, signal: AbortSignal, progre
     const clip = new File([data as Uint8Array<ArrayBuffer>], name, { type: "video/mp4" });
     progress("正在提取封面…");
     const cover = await readFrame(ffmpeg, clip, duration / 2, duration);
-    return { video: clip, date, cover };
+    return { video: clip, date, cover, hasAudio: Boolean(audio) };
   });
 }

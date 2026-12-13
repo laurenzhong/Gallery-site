@@ -1,11 +1,13 @@
 import { defineArrayMember, defineField, defineType } from "sanity";
 import { orderRankField, orderRankOrdering } from "@sanity/orderable-document-list";
+import { StoryPublicationInput, StoryPublicationPreview } from "../components/StoryPublicationInput";
 import { photoReference, photoReferenceArray } from "./photoReference";
 
 export const storyType = defineType({
   name: "story",
   title: "手记",
   type: "document",
+  components: { preview: StoryPublicationPreview },
   fieldsets: [
     {
       name: "identity",
@@ -59,25 +61,25 @@ export const storyType = defineType({
       type: "datetime",
       fieldset: "identity",
       description:
-        "用于 /journal 的排序与站点地图 lastmod。设置为未来时间时，手记会在该时间之前从列表中隐藏。",
+        "未来时间到达前，网站不会展示这篇手记。",
       initialValue: () => new Date().toISOString(),
     }),
     defineField({
       name: "isPinned",
-      title: "Pin to top",
+      title: "置顶手记",
       type: "boolean",
       fieldset: "identity",
       initialValue: false,
-      description: "When enabled, this story appears before non-pinned stories in /journal.",
+      description: "在手记目录和全文中优先显示，普通手记按拖拽顺序排列。",
     }),
     defineField({
       name: "pinOrder",
-      title: "Pin order",
+      title: "置顶顺序",
       type: "number",
       fieldset: "identity",
       initialValue: 100,
       hidden: ({ parent }) => parent?.isPinned !== true,
-      description: "When multiple stories are pinned, smaller numbers appear first.",
+      description: "数字越小越靠前，数字相同则按拖拽顺序排列。",
     }),
     defineField({
       name: "excerpt",
@@ -93,8 +95,17 @@ export const storyType = defineType({
       ...photoReference,
       fieldset: "cover",
       description:
-        "手记使用此照片作为封面。封面照片加入一个公开页面的内容模块后，手记才会出现在网站。",
+        "封面必须公开且有可用的图片。默认跟随封面在公开页面上的使用情况显示。",
       validation: (Rule) => Rule.required().error("公开手记必须设置封面照片。"),
+    }),
+    defineField({
+      name: "independent",
+      title: "独立发布",
+      type: "boolean",
+      fieldset: "cover",
+      initialValue: false,
+      description: "开启后，封面无需被其他公开页面采用。隐藏设置、发布时间和封面的公开状态仍然有效。",
+      components: { input: StoryPublicationInput },
     }),
     defineField({
       name: "relatedPhotos",
@@ -158,6 +169,7 @@ export const storyType = defineType({
   ],
   preview: {
     select: {
+      storyId: "_id",
       title: "title",
       excerpt: "excerpt",
       publishedAt: "publishedAt",
@@ -166,15 +178,16 @@ export const storyType = defineType({
       hidden: "isHidden",
       coverImage: "coverPhoto.image",
     },
-    prepare({ title, excerpt, publishedAt, pinned, pinOrder, hidden, coverImage }) {
-      const dateLabel = publishedAt ? new Date(publishedAt).toISOString().slice(0, 10) : "未设置日期";
-      const status = hidden ? "已隐藏" : "正常显示";
+    prepare({ storyId, title, excerpt, publishedAt, pinned, pinOrder, hidden, coverImage }) {
+      const dateLabel = publishedAt ? new Date(publishedAt).toLocaleDateString("zh-CN") : "未设置日期";
+      const status = hidden ? "设置为隐藏" : publishedAt && Date.parse(publishedAt) > Date.now() ? "预定发布" : null;
       const pinnedLabel = pinned ? `置顶 ${pinOrder ?? 100}` : null;
       const excerptLabel = excerpt ? `"${excerpt.slice(0, 60)}${excerpt.length > 60 ? "…" : ""}"` : null;
 
       return {
         title,
-        subtitle: [dateLabel, pinnedLabel, status, excerptLabel].filter(Boolean).join(" / "),
+        storyId,
+        subtitle: [pinnedLabel, status, dateLabel, excerptLabel].filter(Boolean).join(" / "),
         media: coverImage,
       };
     },

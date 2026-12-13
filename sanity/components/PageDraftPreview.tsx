@@ -1,4 +1,5 @@
-import { Box, Card, Flex, Text } from "@sanity/ui";
+import { Card, Flex, Text } from "@sanity/ui";
+import { PreviewFrame } from "./PreviewFrame";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useDocumentStore } from "sanity";
 import type { UserViewComponent } from "sanity/structure";
@@ -6,7 +7,7 @@ import { pageDraftContent, pageDraftParameter, pageDraftReady, isPagePreviewOrig
 import { cmsPageDraftQuery, type CmsPageDraft } from "../../src/lib/cmsQueries";
 import { contentPages, type ContentPageKey } from "../../src/lib/pageContentPages";
 
-export const PageDraftPreview: UserViewComponent<{ origin: string; pageKey: ContentPageKey }> = ({ documentId, options }) => {
+export const PageDraftPreview: UserViewComponent<{ origin: string; pageKey: ContentPageKey }> = ({ documentId, document, options }) => {
   const store = useDocumentStore();
   const iframe = useRef<HTMLIFrameElement>(null);
   const [request, setRequest] = useState(0);
@@ -50,9 +51,7 @@ export const PageDraftPreview: UserViewComponent<{ origin: string; pageKey: Cont
   return (
     <Flex direction="column" height="fill">
       <Card padding={3} borderBottom><Text size={1}>{target.label} · 草稿保存后自动更新</Text></Card>
-      <Box flex={1}>
-        <iframe ref={iframe} src={href} title={`${target.label}草稿预览`} referrerPolicy="origin" style={{ width: "100%", height: "100%", border: 0, display: "block" }} />
-      </Box>
+      <PreviewFrame frame={iframe} href={href} title={target.label+"草稿预览"} id={documentId} type="pageContent" doc={document.displayed}/>
     </Flex>
   );
 };

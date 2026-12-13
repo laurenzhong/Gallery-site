@@ -6,7 +6,8 @@ import { PageSections } from "./components/GallerySections";
 import { adaptStoryDocument, validateGalleryContent, type CmsGalleryDocuments, type CmsStoryDocument } from "./lib/galleryContent";
 import { cmsJournalQuery, cmsStoryDetailQuery, cmsStoryRouteIndexQuery, sanityReadQueryUrl } from "./lib/cmsQueries";
 import { adaptPublishedPages, pagePhotoPlacements, photosForPlacement } from "./lib/pageContentAdapter";
-import { findPublishedStory, matchesStorySlug } from "./lib/routes";
+import { findPublishedStory, matchStoryEntry } from "./lib/routes";
+import { storyIsPlaced } from "./lib/storyVisibility";
 
 const project = import.meta.env.VITE_SANITY_PROJECT_ID;
 const dataset = import.meta.env.VITE_SANITY_DATASET ?? "production";
@@ -21,20 +22,12 @@ async function readPublished<T>(url: string | URL, signal: AbortSignal): Promise
 
 function storyRouteId(index: CmsGalleryDocuments, slug: string, placements: ReadonlyMap<string, unknown>) {
   const photos = new Map(index.photos.map(photo => [photo.id, photo]));
-  const byFilename = new Map<string, { story: CmsGalleryDocuments["stories"][number]; cover: CmsGalleryDocuments["photos"][number] }[]>();
-  // Use the same cover grouping and order as the full reading catalogue.
-  for (const story of index.stories) {
-    const coverId = story.coverPhoto?.id;
-    const cover = coverId && placements.has(coverId) ? photos.get(coverId) : undefined;
-    if (!story.title || !cover?.filename) continue;
-    const group = byFilename.get(cover.filename) ?? [];
-    group.push({ story, cover });
-    byFilename.set(cover.filename, group);
-  }
-  for (const stories of byFilename.values()) {
-    const match = stories.find(({ story, cover }) => matchesStorySlug(story, slug, cover));
-    if (match) return match.story.id;
-  }
+  const entries = index.stories.flatMap(story => {
+    const id = story.coverPhoto?.id;
+    const photo = id && storyIsPlaced(id, story.independent, placements) ? photos.get(id) : undefined;
+    return photo?.filename && photo.title && story.title ? [{ story, photo }] : [];
+  });
+  return matchStoryEntry(entries, slug)?.story.id;
 }
 
 export async function loadStoryDocument(slug: string) {
@@ -60,7 +53,7 @@ export async function loadStoryDocument(slug: string) {
   if (selected?.id !== id || !selected.stories.some(story => story.id === id)) return;
   return {
     photos: selected.photos,
-    stories: selected.stories.filter(story => story.coverPhoto?.id && placements.has(story.coverPhoto.id)),
+    stories: selected.stories.filter(story => storyIsPlaced(story.coverPhoto?.id, story.independent, placements)),
     siteSettings: selected.siteSettings,
   } satisfies CmsStoryDocument;
 }

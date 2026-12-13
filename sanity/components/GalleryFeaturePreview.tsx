@@ -1,4 +1,5 @@
 import { Box, Card, Flex, Select, Text } from "@sanity/ui";
+import { PreviewFrame } from "./PreviewFrame";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useDocumentStore } from "sanity";
 import type { UserViewComponent } from "sanity/structure";
@@ -35,7 +36,7 @@ function destinations(key: GalleryFeatureKey, draft: GalleryFeatureDocuments, pa
   }
 }
 
-export const GalleryFeaturePreview: UserViewComponent<{ origin: string; feature: GalleryFeatureKey }> = ({ options }) => {
+export const GalleryFeaturePreview: UserViewComponent<{ origin: string; feature: GalleryFeatureKey }> = ({ options, document }) => {
   const { feature } = options;
   const store = useDocumentStore();
   const iframe = useRef<HTMLIFrameElement>(null);
@@ -96,10 +97,7 @@ export const GalleryFeaturePreview: UserViewComponent<{ origin: string; feature:
         </Box>
         <Text size={1}>{!draft ? "正在读取草稿…" : (feature === "atlasSettings" ? draft.atlasSettings?.title : draft[feature]) ? "草稿保存后自动更新" : "尚未保存，显示默认内容"}</Text>
       </Flex>
-      <Box flex={1}>
-        <iframe key={href} ref={iframe} title="页面草稿预览" src={href} referrerPolicy="origin"
-          style={{ width: "100%", height: "100%", border: 0, display: "block" }} />
-      </Box>
+      <PreviewFrame frame={iframe} href={href} title="页面草稿预览" id={feature} type={feature} doc={document.displayed}/>
     </Flex>
   );
 };

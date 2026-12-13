@@ -26,17 +26,20 @@ import {
   cmsStoriesQuery,
   type CmsHomepageLayout,
   type CmsPageContent,
+  type CmsPlacementSnapshot,
   type CmsPhotobalconyLayout,
   type CmsPhoto,
   type CmsSiteSettings,
   type CmsStory,
   type PortableTextBlock,
 } from "./cmsQueries";
+import { photoIndex, photoRecordsById } from "./routes";
+import { compareStories, storyIsPlaced } from "./storyVisibility";
 import type { prepareArchive } from "./yearArchive";
 import { normalizeCaptureTime } from "./captureTime";
 import { galleryDisplayQuery } from "./imageUrl";
 import type { HomepageLayout } from "./homepageLayout";
-import { adaptPublishedPages, galleryPhotoLimit, pagePhotoPlacements, sectionPhotoReferences } from "./pageContentAdapter";
+import { adaptPublishedPages, resolveCmsPlacements, galleryPhotoLimit, pagePhotoPlacements, sectionPhotoReferences } from "./pageContentAdapter";
 import { usesPublishedPageContent } from "./pageContentPages";
 import type { PhotobalconyLayout } from "./photobalconyLayout";
 import { fetchCms, fetchPreloadedCms, fetchPublishedPageContent, isSanityConfigured } from "./sanity";
@@ -62,15 +65,12 @@ export type GalleryContent = {
   error?: string;
 };
 
-const staticPhotosByFilename = new Map<string, Photo>();
-for (const photo of staticPhotos) {
-  if (!staticPhotosByFilename.has(photo.filename)) staticPhotosByFilename.set(photo.filename, photo);
-}
+const staticPhoto = photoIndex(staticPhotos);
 
 const staticContent: GalleryContent = {
   photos: staticPhotos,
-  photoMeta: staticPhotoMeta,
-  photoStories: staticPhotoStories,
+  photoMeta: photoRecordsById(staticPhotos, staticPhotoMeta),
+  photoStories: photoRecordsById(staticPhotos, staticPhotoStories),
   aboutData: staticAboutData,
   heroPhoto: staticHeroPhoto,
   source: "static",
@@ -79,11 +79,15 @@ const staticContent: GalleryContent = {
 
 // The previous page-layout rollout stored a different content shape under v4.
 // Never reuse those entries after restoring the native gallery renderer.
-const CMS_CONTENT_CACHE_KEY = "queenstown.cmsContent.v11";
-const CMS_HOME_CACHE_KEY = "queenstown.cmsHome.v1";
-const CMS_JOURNAL_CACHE_KEY = "queenstown.cmsJournal.v1";
+const CMS_CONTENT_CACHE_KEY = "queenstown.cmsContent.v12";
+const CMS_HOME_CACHE_KEY = "queenstown.cmsHome.v2";
+const CMS_JOURNAL_CACHE_KEY = "queenstown.cmsJournal.v2";
 const ABOUT_DATA_CACHE_VERSION = 1;
 const LEGACY_CMS_CONTENT_CACHE_KEYS = [
+  "queenstown.cmsContent.v11",
+  "queenstown.cmsHome.v1",
+  "queenstown.cmsJournal.v1",
+  "queenstown.cmsAbout.v1",
   "queenstown.cmsContent.v10",
   "queenstown.cmsContent.v9",
   "queenstown.cmsContent.v8",
@@ -144,14 +148,24 @@ function hasMeta(photo: CmsPhoto) {
   );
 }
 
+// Static files are a local migration fallback. A new image with the same
+// filename must never inherit another asset's pixels or GPS coordinates.
+function matchingStaticPhoto(photo?: { id?: string; legacyId?: string; filename?: string; src?: string }) {
+  if (!photo?.filename) return;
+  const candidate = (photo.legacyId && staticPhoto(photo.legacyId)) || staticPhoto(photo.filename);
+  if (!candidate || candidate.filename !== photo.filename) return;
+  if (photo.src && (!candidate.hash || !photo.src.includes("/" + candidate.hash + "-"))) return;
+  return candidate;
+}
+
 export function toPhoto(photo: CmsPhoto): Photo | null {
-  const src = resolvePhotoSrc(photo.src, photo.legacyPublicPath, photo.filename);
+  const staticMatch = matchingStaticPhoto(photo);
+  const src = resolvePhotoSrc(photo.src, photo.legacyPublicPath, staticMatch);
   if (!src || !photo.title || !photo.filename) {
     return null;
   }
 
   const capturedAt = normalizeCaptureTime(photo.assetDate) ?? (photo.liveVideoUrl && photo.date ? photo.date + "T00:00:00" : undefined);
-  const staticMatch = staticPhotosByFilename.get(photo.filename);
   const staticLatitude = staticMatch?.latitude;
   const staticLongitude = staticMatch?.longitude;
   const visibility = photo.geo?.visibility ?? "exact";
@@ -209,10 +223,9 @@ const IMAGE_CDN_PARAMS = galleryDisplayQuery;
 function resolvePhotoSrc(
   sanityUrl: string | undefined,
   legacyPublicPath: string | undefined,
-  filename?: string,
+  localPhoto?: Photo,
 ): string | undefined {
-  if (!shouldUseRemoteImages() && import.meta.env.DEV && filename) {
-    const localPhoto = staticPhotosByFilename.get(filename);
+  if (!shouldUseRemoteImages() && import.meta.env.DEV) {
     if (localPhoto) {
       return localPhoto.src;
     }
@@ -230,10 +243,10 @@ function resolvePhotoSrc(
 }
 
 function toPhotoMeta(photos: CmsPhoto[]) {
-  return photos.reduce<Record<string, PhotoMeta>>((metaByFilename, photo) => {
-    if (!hasMeta(photo)) return metaByFilename;
+  return photos.reduce<Record<string, PhotoMeta>>((metaById, photo) => {
+    if (!hasMeta(photo)) return metaById;
 
-    metaByFilename[photo.filename] = {
+    metaById[photo.id] = {
       date: photo.date,
       location: photo.location,
       camera: photo.camera,
@@ -244,12 +257,12 @@ function toPhotoMeta(photos: CmsPhoto[]) {
       focalLength: photo.focalLength,
     };
 
-    return metaByFilename;
-  }, {});
+    return metaById;
+  }, Object.create(null));
 }
 
 export function toReferencedPhoto(photo: CmsSiteSettings["heroPhoto"]): Photo | undefined {
-  const src = resolvePhotoSrc(photo?.src, photo?.legacyPublicPath, photo?.filename);
+  const src = resolvePhotoSrc(photo?.src, photo?.legacyPublicPath, matchingStaticPhoto(photo));
   if (photo?.isHidden || photo?.categoryIsVisible === false || !photo?.id || !src || !photo.title || !photo.filename) {
     return undefined;
   }
@@ -329,10 +342,9 @@ function collectPhotobalconyReferencedPhotos(layout: CmsPhotobalconyLayout | nul
 
 function toPhotoStories(stories: CmsStory[], photos: Photo[], placements: { has(id: string): boolean }) {
   const photosById = new Map(photos.map((photo) => [photo.id, photo]));
-  return stories.reduce<Record<string, PhotoStory[]>>((storiesByFilename, story) => {
+  return [...stories].sort(compareStories).reduce<Record<string, PhotoStory[]>>((byId, story) => {
     const cover = story.coverPhoto;
-    const filename = cover?.id && placements.has(cover.id) ? photosById.get(cover.id)?.filename : undefined;
-    if (!filename || !story.title) return storiesByFilename;
+    if (!cover?.id || !storyIsPlaced(cover.id, story.independent, placements) || !photosById.has(cover.id) || !story.title) return byId;
 
     const entry: PhotoStory = {
       title: story.title,
@@ -351,13 +363,9 @@ function toPhotoStories(stories: CmsStory[], photos: Photo[], placements: { has(
       }),
     };
 
-    if (!storiesByFilename[filename]) {
-      storiesByFilename[filename] = [];
-    }
-    storiesByFilename[filename].push(entry);
-
-    return storiesByFilename;
-  }, {});
+    (byId[cover.id] ??= []).push(entry);
+    return byId;
+  }, Object.create(null));
 }
 
 export function toAboutData(settings: CmsSiteSettings | null | undefined): AboutData {
@@ -534,7 +542,7 @@ function readsPageContent() {
   return usesPublishedPageContent(import.meta.env.VITE_PAGE_CONTENT_MODE, window.location.search);
 }
 
-export type CatalogDocuments = Omit<CmsGalleryDocuments, "stories"> & { storyCoverIds: string[] };
+export type CatalogDocuments = Omit<CmsGalleryDocuments, "stories"> & { storyCoverIds: string[]; independentCoverIds?: string[] };
 type GalleryCatalogPage = CatalogPage | "exhibitions";
 
 async function loadCatalogContent(page: GalleryCatalogPage): Promise<GalleryContent> {
@@ -575,7 +583,7 @@ export function adaptCatalog(page: CatalogPage, documents: CatalogDocuments, pre
     siteTitle: siteSettings?.siteTitle?.trim(),
     catalogPages: pageContent?.filter(document => document.pageKey === page) ?? [],
     catalogPlacements: placements,
-    storyCoverIds: documents.storyCoverIds.filter(id => placements.has(id)),
+    storyCoverIds: documents.storyCoverIds.filter(id => storyIsPlaced(id, documents.independentCoverIds?.includes(id), placements)),
     source: "cms", isLoading: false,
   };
 }
@@ -635,11 +643,12 @@ async function loadAboutContent(): Promise<GalleryContent> {
     }
   }
   const ids = [...photoIds].sort();
-  const { photos: records, stories } = ids.length
-    ? await fetchCms<{ photos: CmsPhoto[]; stories: CmsStory[] }>(cmsAboutPhotosQuery(ids))
-    : { photos: [], stories: [] };
+  const snapshot = ids.length
+    ? await fetchCms<CmsPlacementSnapshot & { stories: CmsStory[] }>(cmsAboutPhotosQuery(ids, true))
+    : undefined;
+  const { photos: records, stories } = snapshot ?? { photos: [], stories: [] };
   const photos = records.map(toPhoto).filter((photo): photo is Photo => photo !== null);
-  const placements = pagePhotoPlacements(adaptPublishedPages(pageContent, photos), photos, {});
+  const placements = snapshot ? resolveCmsPlacements(snapshot, readPages) : new Set<string>();
   return {
     photos,
     photoMeta: toPhotoMeta(records),
@@ -743,7 +752,7 @@ function toGalleryContent({
   pageContent,
 }: CmsGalleryDocuments, balconyPlacements = cmsPhotobalconyLayout): GalleryContent {
   const cmsPhotoEntries = cmsPhotos.map(toPhoto).filter((photo): photo is Photo => photo !== null);
-  const harborFallbackPhoto = staticPhotosByFilename.get("DSC_5026.JPG");
+  const harborFallbackPhoto = staticPhoto("DSC_5026.JPG");
   const needsHarborFallback =
     harborFallbackPhoto && !cmsPhotoEntries.some((photo) => photo.filename === harborFallbackPhoto.filename);
   const photos = uniquePhotosById(

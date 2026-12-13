@@ -40,6 +40,7 @@ test("Studio can check availability without queuing a job or calling the provide
 async function runWorker(t, {
   modelReplies = [], claimStatus = 200, finishStatus = 200, generateStory = true, storyDraft = false, storyRunId = runId,
   focusData, focusRequest = focusBody, hotspot, approvedImage = image, hotspotStatus = 200,
+  before = {}, concurrent, policy, classificationData, photoId = "test-photo",
 } = {}) {
   const config = {
     AI_WEBHOOK_SECRET: "fixture-webhook",
@@ -86,11 +87,11 @@ async function runWorker(t, {
       queries.push(query);
       if (query.includes('_type == "story"')) return Response.json({ result: [] });
       assert.match(query, /_rev/);
-      if (focusData) {
+      if (focusData || classificationData) {
         assert.equal(url.searchParams.get("perspective"), "raw");
         const params = {};
         for (const [key, value] of url.searchParams) if (key.startsWith("$")) params[key.slice(1)] = JSON.parse(value);
-        const result = await evaluate(parse(query), { dataset: focusData, params });
+        const result = await evaluate(parse(query), { dataset: focusData ?? classificationData, params });
         return Response.json({ result: await result.get() });
       }
       if (storyDraft) {
@@ -100,7 +101,7 @@ async function runWorker(t, {
         if (JSON.parse(url.searchParams.get("$runId")) !== runId) return Response.json({ result: null });
         return Response.json({ result: {
           _id: draftRequestId, _rev: "queued-revision", photoId: "test-photo",
-          runId, photoExists: true, prompt: "从潮水写起",
+          runId, photoExists: true, prompt: "从潮水写起", policy,
           input: {
             title: "潮退之后", caption: "岩石上的积水映着天空", location: "海边",
             date: "2026-10-11", subjects: ["ocean"], imageUrl: "https://cdn.sanity.io/images/new-frame.jpg",
@@ -109,7 +110,10 @@ async function runWorker(t, {
       }
       return Response.json({ result: {
         _id: "test-photo", _rev: "queued-revision", title: "fixture", sourceFilename: "fixture.jpg",
-        imageUrl: asset.url, assetId: asset._id, hotspot, aiClassification: { generateStory },
+        imageUrl: asset.url, assetId: asset._id, hotspot, aiClassification: { generateStory }, ...before,
+        ...(mutationCount ? {
+          _rev: "editor-revision", aiClassification: mutations[0].patch.set.aiClassification, ...concurrent,
+        } : {}),
       } });
     }
     assert.match(url.pathname, /\/data\/mutate\//);
@@ -117,6 +121,7 @@ async function runWorker(t, {
     if (++mutationCount === 1) {
       return Response.json({ results: [{ document: { _rev: "claimed-revision" } }] }, { status: claimStatus });
     }
+    if (mutationCount === 2 && concurrent) return Response.json({}, { status: 409 });
     if (mutations.at(-1)?.patch?.setIfMissing) return Response.json({}, { status: hotspotStatus });
     if (url.searchParams.get("returnDocuments") === "true") {
       return Response.json({ results: [{ document: { ...photo, _rev: "approved-revision", image: approvedImage } }] }, { status: finishStatus });
@@ -132,7 +137,7 @@ async function runWorker(t, {
   };
   const body = focusData ? focusRequest : storyDraft
     ? { action: "generateStoryDraft", id: draftRequestId, runId: storyRunId }
-    : { photoId: "test-photo" };
+    : { photoId };
   const headers = storyDraft || focusData ? {} : { "x-ai-webhook-secret": config.AI_WEBHOOK_SECRET };
   await handler({ method: "POST", headers, body }, response);
   return { response, mutations, requests, queries, failures };
@@ -167,6 +172,127 @@ test("a temporary outage uses the compatible model and records which model succe
   assert.equal(mutations[1].patch.set.aiClassification.model, "gpt-5.6-sol");
   assert.equal(mutations[1].patch.set.isHidden, undefined);
   assert.equal(mutations[2].createIfNotExists.aiModel, "gpt-5.6-sol");
+  assert.match(mutations[2].createIfNotExists._id, /^drafts\.story-ai-/);
+  assert.equal(mutations[2].createIfNotExists.publishedAt, undefined);
+});
+
+const annotated = {
+  ...classification, caption: "model caption", primarySubject: "mountain",
+  subjects: [{ value: "mountain" }, { value: "ocean" }], conditions: [{ value: "day" }],
+};
+
+test("classification claims only published photos and honors stricter draft consent before sending", async t => {
+  const published = {
+    ...photo, _rev: "published", aiEnabled: true, aiLocation: "exact", geo: { visibility: "exact" },
+    place: { _type: "reference", _ref: "place-region" }, spot: "specific-spot", aiClassification: { status: "queued" },
+  };
+  const place = { _id: "place-region", _type: "place", title: "general-place" };
+  const draft = { ...published, _id: "drafts.test-photo", _rev: "draft" };
+  const version = { ...published, _id: "versions.release.test-photo", _rev: "version" };
+  for (const [name, candidates, photoId, allowed] of [
+    ["disabled in draft", [published, { ...draft, aiEnabled: false }], photo._id, null],
+    ["replacement in draft", [published, { ...draft, image: { asset: { _ref: "other" } } }], photo._id, null],
+    ["removed in draft", [published, { ...draft, image: {} }], photo._id, null],
+    ["only draft", [draft], draft._id, null],
+    ["release version", [version], version._id, null],
+    ["no pending edit", [published], photo._id, [true, true]],
+    ["draft disables location", [published, { ...draft, aiLocation: "none" }], photo._id, [false, false]],
+    ["draft allows only region", [published, { ...draft, aiLocation: "place" }], photo._id, [true, false]],
+    ["draft hides map", [published, { ...draft, geo: { visibility: "private" } }], photo._id, [true, false]],
+    ["published policy wins", [{ ...published, aiLocation: "none" }, draft], photo._id, [false, false]],
+    ["unrelated release", [published, { ...version, aiEnabled: false }], photo._id, [true, true]],
+  ]) {
+    await t.test(name, async sub => {
+      const { requests, mutations, response } = await runWorker(sub, {
+        classificationData: [...candidates, asset, place], photoId, modelReplies: [reply(annotated)],
+      });
+      assert.equal(response.code, 200);
+      if (!allowed) {
+        assert.equal(response.body.status, "empty");
+        assert.equal(requests.length, 0);
+        assert.equal(mutations.length, 0);
+        return;
+      }
+      assert.equal(response.body.status, "approved");
+      assert.equal(mutations[0].patch.id, photo._id);
+      assert.equal(mutations[0].patch.ifRevisionID, "published");
+      const context = JSON.stringify(requests[0]);
+      assert.deepEqual([context.includes("general-place"), context.includes("specific-spot")], allowed);
+    });
+  }
+});
+
+test("classification rebases once without trampling edits during inference", async t => {
+  const { response, mutations, requests } = await runWorker(t, {
+    before: { subjects: ["mountain"] },
+    concurrent: { subjects: ["city"], title: "my title", caption: "my caption", altText: "my alt" },
+    modelReplies: [reply(annotated)],
+  });
+  assert.equal(response.body.status, "approved");
+  assert.equal(requests.length, 1);
+  assert.equal(mutations[1].patch.ifRevisionID, "claimed-revision");
+  const final = mutations[2].patch;
+  assert.equal(final.ifRevisionID, "editor-revision");
+  assert.deepEqual(final.set.subjects, ["city", "ocean"]);
+  for (const field of ["title", "caption", "altText", "primarySubject"]) assert.ok(!(field in final.set));
+});
+
+test("locked metadata remains unchanged and the AI proposal stays available", async t => {
+  const { mutations } = await runWorker(t, {
+    before: { aiLocks: { title: true, caption: true, altText: true, tags: true } }, modelReplies: [reply(annotated)],
+  });
+  assert.deepEqual(Object.keys(mutations[1].patch.set), ["aiClassification"]);
+  assert.equal(mutations[1].patch.set.aiClassification.caption, "model caption");
+});
+
+test("an edited image or revoked AI permission cannot receive stale classification", async t => {
+  for (const concurrent of [{ assetId: "other" }, { aiEnabled: false }]) {
+    await t.test(JSON.stringify(concurrent), async sub => {
+      const { mutations, response } = await runWorker(sub, { concurrent, modelReplies: [reply(annotated)] });
+      assert.equal(response.body.status, "error");
+      assert.deepEqual(Object.keys(mutations[2].patch.set), ["aiClassification"]);
+    });
+  }
+});
+
+test("stale completions do not overwrite a newly queued task", async t => {
+  const { response, mutations } = await runWorker(t, {
+    concurrent: { aiClassification: { status: "queued" } }, modelReplies: [reply(annotated)],
+  });
+  assert.equal(response.body.status, "skipped");
+  assert.equal(mutations.length, 2);
+});
+
+test("disabling AI prevents inference, including manual draft and focus jobs", async t => {
+  for (const args of [
+    { before: { aiEnabled: false } },
+    { storyDraft: true, policy: { aiEnabled: false } },
+    { focusData: [focusJob, { ...photo, aiEnabled: false }, asset] },
+  ]) {
+    await t.test(Object.keys(args)[0], async sub => {
+      const { requests } = await runWorker(sub, args);
+      assert.equal(requests.length, 0);
+    });
+  }
+});
+
+test("model context omits raw coordinates, unrelated stories and unauthorized location details", async t => {
+  for (const [aiLocation, visibility, place, spot] of [
+    [undefined, "exact", true, false], ["none", "exact", false, false],
+    ["exact", "private", true, false], ["exact", "approximate", true, false], ["exact", "exact", true, true],
+  ]) {
+    await t.test(String(aiLocation) + visibility, async sub => {
+      const { requests, queries } = await runWorker(sub, {
+        before: { place: "general-place", spot: "specific-spot", location: "22.23987,114.23456",
+          geo: { visibility }, aiLocation }, modelReplies: [reply(annotated)],
+      });
+      const input = JSON.stringify(requests[0]);
+      assert.equal(input.includes("general-place"), place);
+      assert.equal(input.includes("specific-spot"), spot);
+      assert.ok(!input.includes("22.23987"));
+      assert.ok(!queries.some(query => query.includes('_type == "story"')));
+    });
+  }
 });
 
 test("a competing worker claim does not call the model again", async (t) => {

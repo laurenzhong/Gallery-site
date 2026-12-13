@@ -353,8 +353,8 @@ function ArchiveContent({ includeLocal, justifyRows, catalog, photoMeta, photoSt
         storyCoverIds={catalog?.storyCoverIds}
         openingPreview={openingPreview}
         retryDetails={retry}
-        photoMeta={{ [active.filename]: { ...(detail?.photoMeta ?? photoMeta)[active.filename],
-          date: active.capturedAt?.replace("T", " ") ?? (detail?.photoMeta ?? photoMeta)[active.filename]?.date } }}
+        photoMeta={{ [active.id]: { ...(detail?.photoMeta ?? photoMeta)[active.id],
+          date: active.capturedAt?.replace("T", " ") ?? (detail?.photoMeta ?? photoMeta)[active.id]?.date } }}
         photoStories={detail?.photoStories ?? photoStories} />}
     </article>
   );

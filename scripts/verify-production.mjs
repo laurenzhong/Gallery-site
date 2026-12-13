@@ -1,3 +1,5 @@
+import { storyPublicationQuery, storyPublicationRows } from "../src/lib/storyPublication.ts";
+import { usesPublishedPageContent } from "../src/lib/pageContentPages.ts";
 import { createClient } from "@sanity/client";
 import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
@@ -116,11 +118,7 @@ async function checkSanity() {
     "visiblePhotos": count(*[_type == "photo" && isHidden != true]),
     "photosWithImages": count(*[_type == "photo" && defined(image.asset)]),
     "stories": count(*[_type == "story"]),
-    "visibleStories": count(*[
-      _type == "story" &&
-      isHidden != true &&
-      (!defined(publishedAt) || dateTime(publishedAt) <= dateTime(now()))
-    ]),
+    "publication": ${storyPublicationQuery},
     "siteSettings": count(*[_type == "siteSettings"]),
     "homepageLayouts": count(*[_type == "homepageLayout"]),
     "photobalconyLayouts": count(*[_type == "photobalconyLayout"]),
@@ -145,7 +143,8 @@ async function checkSanity() {
     dataset,
     apiVersion: "2025-02-19",
     token,
-    useCdn: true,
+    perspective: "published",
+    useCdn: false,
   });
 
   let counts;
@@ -160,6 +159,9 @@ async function checkSanity() {
     counts = await fetchSanityWithPowerShell({ projectId, dataset, token, query });
   }
 
+  const rows = storyPublicationRows(counts.publication, usesPublishedPageContent(process.env.VITE_PAGE_CONTENT_MODE));
+  counts.visibleStories = rows.filter(row => row.visible).length;
+  delete counts.publication;
   const issues = [];
 
   if (counts.categories < expectedMinimums.categories) issues.push("No categories found.");
@@ -189,12 +191,12 @@ async function checkSanity() {
 
 async function fetchSanityWithPowerShell({ projectId, dataset, token, query }) {
   const url = new URL(`https://${projectId}.api.sanity.io/v2025-02-19/data/query/${dataset}`);
-  url.searchParams.set("query", query);
+  url.searchParams.set("perspective", "published");
 
   const command = [
     "$headers = @{}",
     "if ($env:SANITY_STATUS_TOKEN) { $headers.Authorization = \"Bearer $env:SANITY_STATUS_TOKEN\" }",
-    "$response = Invoke-WebRequest -UseBasicParsing -Uri $env:SANITY_STATUS_URL -Headers $headers -TimeoutSec 25",
+    "$response = Invoke-WebRequest -UseBasicParsing -Method Post -Uri $env:SANITY_STATUS_URL -Headers $headers -ContentType 'application/json' -Body $env:SANITY_STATUS_QUERY -TimeoutSec 25",
     "$response.Content",
   ].join("; ");
 
@@ -202,6 +204,7 @@ async function fetchSanityWithPowerShell({ projectId, dataset, token, query }) {
     env: {
       ...process.env,
       SANITY_STATUS_URL: url.toString(),
+      SANITY_STATUS_QUERY: JSON.stringify({ query }),
       SANITY_STATUS_TOKEN: token ?? "",
     },
     timeout: 30000,

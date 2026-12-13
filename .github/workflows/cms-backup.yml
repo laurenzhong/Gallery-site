@@ -1,0 +1,52 @@
+name: Encrypted CMS backup
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '37 19 * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cms-backup-production
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    if: github.ref == 'refs/heads/master' && vars.CMS_BACKUP_ENABLED == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check configuration without printing credentials
+        id: config
+        env:
+          CMS_BACKUP_READ_TOKEN: ${{ secrets.CMS_BACKUP_READ_TOKEN }}
+          CMS_BACKUP_STORAGE_KEY: ${{ secrets.CMS_BACKUP_STORAGE_KEY }}
+          CMS_BACKUP_KEY: ${{ secrets.CMS_BACKUP_KEY }}
+        run: |
+          if [[ -n "$CMS_BACKUP_READ_TOKEN" && -n "$CMS_BACKUP_STORAGE_KEY" && -n "$CMS_BACKUP_KEY" ]]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::CMS backup skipped because credentials are incomplete."
+          fi
+      - if: steps.config.outputs.ready == 'true'
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - if: steps.config.outputs.ready == 'true'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - if: steps.config.outputs.ready == 'true'
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Test encrypted restore without credentials
+        if: steps.config.outputs.ready == 'true'
+        run: node --test scripts/cms-backup.test.mjs
+      - name: Encrypt, rehearse recovery and verify private storage
+        if: steps.config.outputs.ready == 'true'
+        env:
+          CMS_BACKUP_ENABLED: ${{ vars.CMS_BACKUP_ENABLED }}
+          CMS_BACKUP_READ_TOKEN: ${{ secrets.CMS_BACKUP_READ_TOKEN }}
+          CMS_BACKUP_STORAGE_KEY: ${{ secrets.CMS_BACKUP_STORAGE_KEY }}
+          CMS_BACKUP_KEY: ${{ secrets.CMS_BACKUP_KEY }}
+        run: node scripts/cms-backup.mjs

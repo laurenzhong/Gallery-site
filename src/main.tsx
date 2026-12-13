@@ -5,6 +5,9 @@ import "./styles/motion.css";
 import { referringStoryUrl } from "./lib/routes";
 import { migratedStoryUrl } from "./lib/routeStoryLinks";
 
+if (window.parent !== window && new URLSearchParams(location.search).get("page-draft") === "1") {
+  void import("./lib/previewInspector").catch(() => {});
+}
 const storyUrl = migratedStoryUrl(new URL(location.href));
 if (storyUrl) history.replaceState(history.state, "", storyUrl);
 

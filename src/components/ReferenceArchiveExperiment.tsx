@@ -1,3 +1,4 @@
+import { photoIndex } from "../lib/routes";
 import "../styles/referenceArchive.css";
 import { useMemo, useState } from "react";
 import { ArrowRight, ArrowUpRight, Grid2X2, List, Map, MoveRight } from "lucide-react";
@@ -57,8 +58,9 @@ export function ReferenceArchiveExperiment({ photos, photoStories, onOpen }: Ref
     [archivePhotos, photos],
   );
   const story = useMemo(() => {
-    for (const [filename, entries] of Object.entries(photoStories)) {
-      const photo = photos.find((item) => item.filename === filename);
+    const findPhoto = photoIndex(photos);
+    for (const [key, entries] of Object.entries(photoStories)) {
+      const photo = findPhoto(key);
       if (photo && entries[0]) return { photo, entry: entries[0] };
     }
     return undefined;

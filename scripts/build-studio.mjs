@@ -1,5 +1,5 @@
 import { execSync } from "node:child_process";
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 
 // The Vercel project already has VITE_SANITY_PROJECT_ID and VITE_SANITY_DATASET
 // set. Reuse them so we don't need duplicate SANITY_STUDIO_* env vars.
@@ -19,9 +19,22 @@ execSync("sanity build dist-studio --yes", {
 // Mark the Studio document before its JavaScript runs so the browser leaves those nodes alone.
 const studioIndexPath = "dist-studio/index.html";
 const importRecovery = readFileSync(new URL("./studio-import-recovery.js", import.meta.url), "utf8");
+// Start the login connection while parsing the Studio bundle. These small
+// language resources are otherwise discovered only after Studio initializes.
+const project = process.env.SANITY_STUDIO_PROJECT_ID;
+const connection = /^[a-z0-9-]+$/.test(project)
+  ? `<link rel="preconnect" href="https://${project}.api.sanity.io" crossorigin="use-credentials">`
+  : "";
+const files = readdirSync("dist-studio/static");
+const entry = files.find(name => /^sanity-[a-zA-Z0-9_-]+\.js$/.test(name));
+const main = entry ? `<link rel="modulepreload" fetchpriority="high" href="/static/${entry}">` : "";
+const startup = files
+  .filter(name => /^(?:studio|structure)-[a-zA-Z0-9_-]+\.js$/.test(name))
+  .map(name => `<link rel="modulepreload" fetchpriority="low" href="/static/${name}">`)
+  .join("");
 const studioIndex = readFileSync(studioIndexPath, "utf8")
   .replace(/<html\b[^>]*>/i, (tag) => tag
     .replace(/\s(?:lang|translate)="[^"]*"/gi, "")
     .replace(/>$/, ' lang="zh-Hans" translate="no">'))
-  .replace(/<head\b[^>]*>/i, (head) => `${head}<meta name="google" content="notranslate"><script>${importRecovery}</script>`);
+  .replace(/<head\b[^>]*>/i, (head) => `${head}${main}<meta name="google" content="notranslate"><script>${importRecovery}</script>${connection}${startup}`);
 writeFileSync(studioIndexPath, studioIndex);

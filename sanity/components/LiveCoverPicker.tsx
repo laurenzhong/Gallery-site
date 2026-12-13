@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { LiveCover } from "./liveVideo";
 
 type Props = {
+  muted: boolean;
   video: File;
   time: number;
   duration: number;
@@ -10,7 +11,7 @@ type Props = {
   onBusy: (busy: boolean) => void;
 };
 
-export function LiveCoverPicker({ video, time, duration, disabled, onChange, onBusy }: Props) {
+export function LiveCoverPicker({ video, time, duration, disabled, onChange, onBusy, muted }: Props) {
   const details = useRef<HTMLDetailsElement>(null);
   const player = useRef<HTMLVideoElement>(null);
   const activeJob = useRef<AbortController | null>(null);
@@ -89,17 +90,17 @@ export function LiveCoverPicker({ video, time, duration, disabled, onChange, onB
   }
 
   const locked = disabled || saving;
-  const buttonStyle = { minHeight: 44, border: "1px solid #cbd5e1", borderRadius: 6, fontSize: 13, padding: "0 6px" };
+  const buttonStyle = { minHeight: 44, border: "1px solid var(--gi-line, #cbd5e1)", borderRadius: 6, fontSize: 13, padding: "0 6px" };
   return <details ref={details} name="gallery-live-cover" style={{ minWidth: 0, alignSelf: "start" }}
     onToggle={(event) => setExpanded(event.currentTarget.open)}>
     <summary aria-disabled={disabled || saving} onClick={(event) => {
       if (disabled || saving) event.preventDefault();
-    }} style={{ padding: "12px 0", color: disabled ? "#64748b" : "#1d4ed8", fontSize: 13, cursor: "pointer" }}>
+    }} style={{ padding: "12px 0", color: disabled ? "var(--gi-muted, #64748b)" : "var(--gi-link, #1d4ed8)", fontSize: 13, cursor: "pointer" }}>
       预览和选封面 · {duration.toFixed(1)} 秒
     </summary>
     {preview && <div style={{ display: "grid", gap: 6, minWidth: 0 }}>
-      <video ref={player} playsInline preload="auto" aria-label="实况预览" hidden={unavailable}
-        style={{ width: "100%", aspectRatio: "4 / 3", objectFit: "contain", background: "#eef2f5", borderRadius: 5 }}
+      <video ref={player} playsInline muted={muted} preload="auto" aria-label="实况预览" hidden={unavailable}
+        style={{ width: "100%", aspectRatio: "4 / 3", objectFit: "contain", background: "var(--gi-surface, #eef2f5)", borderRadius: 5 }}
         onLoadedMetadata={() => seek(time)} onLoadedData={() => setReady(true)}
         onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}
         onTimeUpdate={(event) => {
@@ -107,20 +108,20 @@ export function LiveCoverPicker({ video, time, duration, disabled, onChange, onB
         }}
         onError={() => { setUnavailable(true); setReady(false); }} />
       {unavailable && <span style={{ fontSize: 13 }}>当前浏览器无法播放本地预览，仍可选取时间并应用封面。</span>}
-      <label style={{ display: "grid", fontSize: 13, color: "#475569", minWidth: 0 }}>
+      <label style={{ display: "grid", fontSize: 13, color: "var(--gi-muted, #475569)", minWidth: 0 }}>
         封面位置 · {position.toFixed(2)} 秒
         <input type="range" aria-label="封面位置" aria-valuetext={position.toFixed(2) + " 秒"}
           min={0} max={Math.max(0, duration - 0.05)} step={0.01} value={position} disabled={locked}
-          style={{ minWidth: 0, width: "100%", margin: 0, height: 40, accentColor: "#1d4ed8" }}
+          style={{ minWidth: 0, width: "100%", margin: 0, height: 40, accentColor: "var(--gi-link, #1d4ed8)" }}
           onChange={(event) => seek(event.currentTarget.valueAsNumber)} />
       </label>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <button type="button" style={{ ...buttonStyle, background: "#fff", color: "#334155" }}
+        <button type="button" style={{ ...buttonStyle, background: "var(--gi-paper, #fff)", color: "var(--gi-text, #334155)" }}
           onClick={togglePlayback} disabled={locked || !ready}>{playing ? "暂停" : "从头播放"}</button>
-        <button type="button" style={{ ...buttonStyle, background: locked ? "#cbd5e1" : "#1d4ed8", color: "#fff" }}
+        <button type="button" style={{ ...buttonStyle, background: locked ? "var(--gi-line, #cbd5e1)" : "#1d4ed8", color: "#fff" }}
           onClick={() => void apply()} disabled={locked}>{saving ? "生成中…" : "应用封面"}</button>
       </div>
-      {error && <span role="alert" style={{ fontSize: 12, color: "#a5281b" }}>{error}</span>}
+      {error && <span role="alert" style={{ fontSize: 12, color: "var(--gi-error, #a5281b)" }}>{error}</span>}
     </div>}
   </details>;
 }
