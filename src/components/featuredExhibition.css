@@ -34,9 +34,8 @@
   letter-spacing: 0.08em;
   scroll-margin-top: var(--header-h);
 }
-.featured-exhibition picture {
-  display: contents;
-}
+/* Keep the entire picture, including its source elements, out of the flex layout. */
+.featured-exhibition picture,
 .featured-exhibition img,
 .featured-exhibition::after {
   position: absolute;
