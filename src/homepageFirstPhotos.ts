@@ -1,6 +1,8 @@
 import { watchHomepagePhoto } from "./lib/homepagePhotos";
 
 const stop: (() => void)[] = [];
+// Leave speculative downloads to the interactive queue so the document
+// handoff cannot spend the idle budget twice.
 for (const image of document.querySelectorAll<HTMLImageElement>("#photography img[data-home-src]")) {
   const { homeSrc, homeSrcset } = image.dataset;
   stop.push(watchHomepagePhoto(image, image.hasAttribute("data-home-rail"), () => {
@@ -10,7 +12,7 @@ for (const image of document.querySelectorAll<HTMLImageElement>("#photography im
     if (source instanceof HTMLSourceElement && source.dataset.homeAvif) source.srcset = source.dataset.homeAvif;
     if (homeSrcset) image.srcset = homeSrcset;
     if (homeSrc) image.src = homeSrc;
-  }));
+  }, { prefetch: false }));
 }
 
 window.__releaseHomepagePhotos = () => {
