@@ -1,6 +1,7 @@
 import { useContext, useEffect, useRef } from "react";
 import { exhibitionHref } from "../data/exhibitions";
 import { ExhibitionContext } from "../lib/useGalleryFeatures";
+import { publishedAssetName } from "../lib/imageUrl";
 import { ExhibitionCover } from "./ExhibitionCover";
 import { revealDetailOnScroll } from "../lib/revealOnScroll";
 
@@ -22,7 +23,7 @@ export function FeaturedExhibition() {
   const { name, chapters, title, cover } = featuredExhibition;
   return (
     <div className="featured-exhibition-wrap">
-      <a ref={entry} className="featured-exhibition" id="exhibitions" href={exhibitionHref(featuredExhibition)}>
+      <a ref={entry} className="featured-exhibition" id="exhibitions" data-print={publishedAssetName(cover)} href={exhibitionHref(featuredExhibition)}>
         <ExhibitionCover key={cover} cover={cover} sizes="(max-width: 640px) max(100vw, 85svh), 100vw"
           width={6048} height={4032} loading="lazy" decoding="async" />
         <div ref={revealDetailOnScroll}>

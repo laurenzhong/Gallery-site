@@ -4,6 +4,7 @@ import { defineConfig, loadEnv, type Connect, type Plugin, type Rollup, type Use
 import react from '@vitejs/plugin-react'
 import { build as bundleScript } from 'esbuild'
 import type { GalleryImageRelease } from './scripts/gallery-image-release.ts'
+import { exhibitionPreviewStyle } from './scripts/exhibition-preview.ts'
 import { galleryImageBase, galleryImageReleaseFile } from './src/lib/galleryImagePaths.ts'
 import { sharedHomeFormats } from './src/lib/publishedPrints.ts'
 import { cmsHomePublicationQuery, cmsHomePrintSections, cmsHomeEntryModules } from './src/lib/cmsQueries.ts'
@@ -350,11 +351,12 @@ export default defineConfig(async ({ mode, command, isSsrBuild }): Promise<UserC
     ...Object.fromEntries(archiveSnapshot.filter(photo => photo.capturedAt).map(photo => [photo.hash, photo.capturedAt])),
     ...images?.archiveCaptureDates,
   }
+  const features = command === 'build' && env.VITE_SANITY_PROJECT_ID
+    ? await publishedFeatures(env.VITE_SANITY_PROJECT_ID, env.VITE_SANITY_DATASET ?? 'production', !!isSsrBuild)
+    : {}
   return {
     define: {
-      __GALLERY_FEATURES__: JSON.stringify(command === 'build' && env.VITE_SANITY_PROJECT_ID
-        ? await publishedFeatures(env.VITE_SANITY_PROJECT_ID, env.VITE_SANITY_DATASET ?? 'production', !!isSsrBuild)
-        : {}),
+      __GALLERY_FEATURES__: JSON.stringify(features),
       __PUBLISHED_PRINTS__: JSON.stringify(images?.prints ?? {}),
       __HOME_GALLERY_JPEGS__: JSON.stringify(images?.homeGalleryJpegs ?? {}),
       __ARCHIVE_GRID_WEBPS__: JSON.stringify(images?.archiveGridWebps ?? {}),
@@ -379,7 +381,8 @@ export default defineConfig(async ({ mode, command, isSsrBuild }): Promise<UserC
       async generateBundle() {
         const photoShell = styledEntryShell().replace(/(<script id="gallery-cms-preload"[^>]*>[\s\S]*?<\/script>)([\s\S]*?)(<\/body>)/,
           (_match, preload: string, rest: string, end: string) => rest + preload + end)
-        this.emitFile({ type: 'asset', fileName: 'photography.html', source: photoShell })
+        const preview = images ? await exhibitionPreviewStyle(features, images.files) : ''
+        this.emitFile({ type: 'asset', fileName: 'photography.html', source: photoShell.replace('</head>', () => preview + '</head>') })
         this.emitFile({ type: 'asset', fileName: 'entry.html', source: archiveShell() });
         if (images) {
           this.emitFile({ type: 'asset', fileName: 'balcony-images.json', source: JSON.stringify(images.entry.balconyImages) });

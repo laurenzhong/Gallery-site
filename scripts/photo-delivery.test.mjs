@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { test } from "node:test";
 import { renderPhotographyEntry } from "./render-photography-entry.mjs";
 import { galleryImageBase } from "../src/lib/galleryImagePaths.ts";
@@ -26,6 +27,38 @@ globalThis.__PRINT_AVIFS__ = { [asset]: [1200, 1400, 1600, 1920] };
 const { archiveImageSrcSet, coverPrints, galleryAssetBase, galleryDisplayQuery, homeFormatSrcSet, loadedLightboxImages, loadedThumbnailPrints, readingImageSrcSet } = await import("../src/lib/imageUrl.ts");
 const src = galleryAssetBase + asset;
 const entries = value => value.split(", ").map(entry => entry.split("/").at(-1));
+
+test("the exhibition placeholder follows only the first visible cover and its verified release file", async t => {
+  const { exhibitionPreviewStyle } = await import("./exhibition-preview.ts");
+  const { galleryDefaults } = await import("../src/lib/galleryFeatures.ts");
+  const [first, next] = galleryDefaults.exhibitionProgram.editions;
+  const name = first.cover.split("/").pop();
+  const hash = name.split("-")[0];
+  const path = printPath(name, 160);
+  const bytes = Buffer.from("preview");
+  const files = { [path]: createHash("sha256").update(bytes).digest("hex") };
+  const request = t.mock.method(globalThis, "fetch", async () => new Response(bytes));
+  const published = { exhibitionProgram: null, availableCovers: [hash] };
+  const style = await exhibitionPreviewStyle(published, files);
+  assert.equal(request.mock.calls[0].arguments[0], galleryImageBase + path);
+  assert.ok(style.includes(`[data-print="${name}"]`));
+  assert.ok(style.includes("data:image/webp;base64," + bytes.toString("base64")));
+
+  const edition = { ...next, chapters: [{ title: "New", frames: [hash] }] };
+  for (const documents of [
+    {}, { ...published, availableCovers: [] },
+    { exhibitionProgram: { editions: [edition] } },
+    { exhibitionProgram: { editions: [{ ...edition, cover: first.cover }], showOnHome: false } },
+    { exhibitionProgram: { editions: [{ ...edition, cover: first.cover, isHidden: true }] } },
+  ]) assert.equal(await exhibitionPreviewStyle(documents, files), "");
+  assert.equal(request.mock.callCount(), 1);
+
+  const warn = t.mock.method(console, "warn", () => {});
+  assert.equal(await exhibitionPreviewStyle(published, { [path]: "0".repeat(64) }), "");
+  request.mock.mockImplementation(async () => new Response(null, { status: 404 }));
+  assert.equal(await exhibitionPreviewStyle(published, files), "");
+  assert.equal(warn.mock.callCount(), 2);
+});
 
 test("the home document shares each embedded preview once and omits unpublished previews", () => {
   const shell = '<html><head></head><body><div><!--photography-cover--></div></body></html>';

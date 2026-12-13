@@ -28,7 +28,7 @@
   justify-content: space-between;
   min-height: clamp(360px, 35vw, 710px);
   padding: clamp(40px, 5vw, 88px) var(--feature-gutter);
-  background: #101a25;
+  background: #101a25 50% 58% / cover no-repeat;
   color: #fff;
   font-size: 14px;
   letter-spacing: 0.08em;
