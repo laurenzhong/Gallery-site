@@ -15,6 +15,7 @@
 .annual-heading a:hover, .annual-month-link:hover { color: #141915; }
 .annual-heading h1 { font-size: clamp(38px, 5vw, 84px); font-variant-numeric: lining-nums; }
 .annual-heading h1 em { font-weight: 400; }
+.annual-heading h1, .qt-annual .annual-nav h2 { overflow-wrap: anywhere; }
 .annual-heading .tools { gap: 24px; }
 .annual-heading .tools a { min-width: 56px; text-align: center; padding: 10px 0; }
 .annual-heading .tools a[aria-current] { border-bottom: 2px solid currentColor; }
@@ -36,6 +37,7 @@
 .qt-annual .annual-stats li { display: flex; align-items: center; gap: 12px; }
 .qt-annual .annual-toolbar { gap: clamp(12px, 2.5vw, 32px); margin-bottom: 16px; }
 .qt-annual .annual-nav { justify-content: space-between; flex: 1; }
+.qt-annual .annual-nav div { flex: none; }
 .qt-annual .annual-toggle { min-height: 44px; min-width: 44px; justify-content: center; gap: 8px; font: 13px Poppins,"Microsoft Yahei",sans-serif; }
 .qt-annual .annual-toggle svg { width: 18px; height: 18px; }
 .qt-annual .annual-toggle[aria-pressed=true] path:first-child,
@@ -90,6 +92,7 @@
 .qt-annual .annual-months button::after { content: ""; position: absolute; bottom: 5px; height: 2px; inset-inline: 0; background: currentColor; transform: scaleX(0); transition: transform .32s ease; }
 .qt-annual .annual-months button[aria-current=page]::after { transform: scaleX(1); }
 .qt-annual .annual-stats { display: grid; grid-template-columns: 2fr 3fr; gap: 6vw; margin: 40px 0; border-bottom: 1px solid var(--line); padding-bottom: 40px; }
+.qt-annual .annual-stats > section:only-child { grid-column: 1 / -1; }
 .qt-annual .annual-stats h3 { margin: 6px 0 14px; }
 .qt-annual .annual-stats ul { margin: 0 0 12px; padding: 0; }
 .qt-annual .annual-stats li { justify-content: space-between; border-bottom: 1px solid var(--line); padding: 9px 0; font-size: 14px; }

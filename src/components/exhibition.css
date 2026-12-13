@@ -11,6 +11,7 @@
   font-weight: 400;
 }
 .qt-exhibit :where(h1, h2) {
+  overflow-wrap: anywhere;
   font-family: "Playfair Display", "Songti SC", SimSun, serif;
   line-height: 1.12;
   letter-spacing: -0.035em;
@@ -108,6 +109,7 @@
   margin: 0 calc(-1 * var(--pad));
   padding: 0 var(--pad);
   gap: 0 clamp(12px, 2.3vw, 46px);
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   font-size: 13px;
@@ -741,7 +743,12 @@
 @media (max-width: 740px) {
   .qt-exhibit .volumes {
     display: grid;
-    grid-template-columns: 42px repeat(5, minmax(0, 1fr));
+    grid-auto-flow: column;
+    grid-template-columns: 42px;
+    grid-auto-columns: minmax(max-content, 1fr);
+    overscroll-behavior-inline: contain;
+    overflow-x: auto;
+    scrollbar-width: none;
     gap: 0;
     padding-inline: 6px;
   }
@@ -760,7 +767,7 @@
   }
   .qt-exhibit .volumes a {
     display: block;
-    padding: 14px 0;
+    padding: 14px 4px;
     text-align: center;
     white-space: nowrap;
   }

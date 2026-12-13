@@ -13,6 +13,7 @@ type PrintProps = {
   selection: Frame[];
   colour: boolean;
   sheet: boolean;
+  sheetLabel: string;
   tone: string | null;
   swatches: string[];
   density: number;
@@ -108,15 +109,15 @@ function groupByMonth(frames: Frame[]) {
   return Array.from(groups, ([month, list]) => ({ month, list }));
 }
 
-export default function Prints({ selection, colour, sheet, tone, swatches, density, saved, picks, onlyPicks,
+export default function Prints({ selection, colour, sheet, sheetLabel, tone, swatches, density, saved, picks, onlyPicks,
   onTone, onDensity, onPicks, open }: PrintProps) {
   const panel = useRef<HTMLDivElement>(null);
   const groups = colour ? [{ month: "", list: selection }] : groupByMonth(selection);
   return (
     <div className="chronicle-prints" data-sheet={sheet} data-colour={colour} ref={panel}>
-      {colour && <ColourPicker tone={tone} swatches={swatches} onTone={onTone} />}
+      {colour && <ColourPicker key={swatches.join()} tone={tone} swatches={swatches} onTone={onTone} />}
       <div className="print-filters">
-        <output>{colour ? (tone ? tone.toUpperCase() : "By hue") : "Contact sheet"}　/　{selection.length}</output>
+        <output>{colour ? (tone ? tone.toUpperCase() : "By hue") : sheetLabel}　/　{selection.length}</output>
         {sheet && <>
           <button type="button" id="picks" aria-pressed={onlyPicks} onClick={onPicks}>Picks only</button>
           <label>Density <input type="range" aria-label="Density" min="1" max="5" value={density}

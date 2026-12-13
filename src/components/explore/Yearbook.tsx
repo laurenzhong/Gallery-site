@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { YearbookSettings } from "../../lib/galleryFeatures";
 import { revealDetailOnScroll, revealOnScroll } from "../../lib/revealOnScroll";
 import { large, thumb, when, type Frame, type OpenFrame } from "./catalog";
 import { describeYear, pad } from "./yearbookModel";
@@ -24,7 +25,7 @@ function Counter({ value }: { value: string }) {
   );
 }
 
-function AnnualStats({ summary, year }: { summary: Summary; year: string }) {
+function AnnualStats({ summary, year, settings }: { summary: Summary; year: string; settings: YearbookSettings }) {
   const { pages, tones, located, places, named, coloured } = summary;
   const [activeTone, setActiveTone] = useState<string>();
   function toneLink(tone: Summary["tones"][number]) {
@@ -38,16 +39,17 @@ function AnnualStats({ summary, year }: { summary: Summary; year: string }) {
       onBlur: () => setActiveTone(undefined),
     };
   }
+  if (!settings.showPlaces && !settings.showPalette) return null;
   return (
     <div className="annual-stats">
-      <section ref={revealOnScroll}>
+      {settings.showPlaces && <section ref={revealOnScroll}>
         <small>PLACES　/　{pages.reduce((n, page) => n + page.count, 0)} 张</small>
         <h3>拍摄地点</h3>
         <p>有公开定位的照片共 {located} 张。</p>
         <ul>{[...places].map(([place, count]) => <li key={place} ref={revealOnScroll}>{place}<span>{count} 张</span></li>)}</ul>
         <p>以上按明确的归档地名统计，共 {named} 张。定位和地名分开统计。</p>
-      </section>
-      <section ref={revealOnScroll}>
+      </section>}
+      {settings.showPalette && <section ref={revealOnScroll}>
         <small>PALETTE　/　{coloured} 张</small>
         <h3>这一年的颜色</h3>
         <div className="annual-band" ref={revealOnScroll}>
@@ -62,7 +64,7 @@ function AnnualStats({ summary, year }: { summary: Summary; year: string }) {
             </a>
           ))}
         </div>
-      </section>
+      </section>}
     </div>
   );
 }
@@ -97,9 +99,9 @@ function Leaf({ page, show }: { page: Page; show: ShowPhoto }) {
   );
 }
 
-type BookProps = { pages: Page[]; show: ShowPhoto; viewerOpen: boolean };
+type BookProps = { title: string; pages: Page[]; show: ShowPhoto; viewerOpen: boolean; onRead: () => void };
 
-function PhotoBook({ pages, show, viewerOpen }: BookProps) {
+function PhotoBook({ title, pages, show, viewerOpen, onRead }: BookProps) {
   const [month, setMonth] = useState(() => new URLSearchParams(location.search).get("month"));
   const index = Math.max(0, pages.findIndex(page => page.main.at.slice(0, 7) === month));
   const [previous, setPrevious] = useState<number | null>(null);
@@ -165,6 +167,7 @@ function PhotoBook({ pages, show, viewerOpen }: BookProps) {
   function turn(to: number) {
     const next = Math.min(pages.length - 1, Math.max(0, to));
     if (next === index) return;
+    onRead();
     restorePhotoFocus.current = Boolean(spread.current?.contains(document.activeElement));
     setPrevious(window.matchMedia("(prefers-reduced-motion: reduce)").matches ? null : index);
     setMonth(pages[next].main.at.slice(0, 7));
@@ -190,7 +193,7 @@ function PhotoBook({ pages, show, viewerOpen }: BookProps) {
       }}>
       <div className="annual-toolbar">
         <div className="annual-nav">
-          <h2 id="annual-title">年度摄影书</h2>
+          <h2 id="annual-title">{title}</h2>
           <div>
             <button type="button" aria-label="上一页" aria-disabled={!index} onClick={() => turn(index - 1)}>←</button>
             <output aria-live="polite" aria-atomic="true">{pad(index + 1)} / {pad(pages.length)}</output>
@@ -198,7 +201,10 @@ function PhotoBook({ pages, show, viewerOpen }: BookProps) {
           </div>
         </div>
         <button ref={toggle} type="button" className="annual-toggle" title={label} aria-label={label} aria-pressed={reading}
-          onClick={() => setReadingHeight(reading ? 0 : book.current!.getBoundingClientRect().height)}>
+          onClick={() => {
+            onRead();
+            setReadingHeight(reading ? 0 : book.current!.getBoundingClientRect().height);
+          }}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
             <path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6" />
             <path d="M9 3v6H3m18 0h-6V3m0 18v-6h6M3 15h6v6" />
@@ -245,13 +251,18 @@ function PhotoBook({ pages, show, viewerOpen }: BookProps) {
   return <>{reader}{reading && <div aria-hidden="true" style={{ height: readingHeight }} />}</>;
 }
 
-export default function Yearbook({ dated, onOpen, viewerOpen }: {
-  dated: Frame[]; onOpen: OpenFrame; viewerOpen: boolean;
+export default function Yearbook({ dated, settings, onOpen, viewerOpen }: {
+  dated: Frame[]; settings: YearbookSettings; onOpen: OpenFrame; viewerOpen: boolean;
 }) {
   const years = useMemo(() => [...new Set(dated.map(p => p.at.slice(0, 4)))], [dated]);
-  const [requested] = useState(() => new URLSearchParams(location.search).get("year"));
-  const year = years.find(y => y === requested) ?? years[0];
-  const summary = useMemo(() => describeYear(dated.filter(p => p.at.startsWith(year))), [dated, year]);
+  const [requested, setRequested] = useState(() => {
+    const query = new URLSearchParams(location.search);
+    return query.get("year") || query.get("month")?.slice(0, 4);
+  });
+  // A new default can update the preview until the visitor starts reading.
+  const year = years.find(y => y === (requested ?? settings.defaultYear?.toString())) ?? years[0];
+  const summary = useMemo(() => describeYear(dated.filter(p => p.at.startsWith(year)), settings.months),
+    [dated, year, settings.months]);
   // Navigate only the prints actually in the book, from left to right.
   const selection = summary.pages.flatMap(page => page.other ? [page.other, page.main] : [page.main]);
   return (
@@ -259,18 +270,22 @@ export default function Yearbook({ dated, onOpen, viewerOpen }: {
       <header className="annual-heading">
         <div>
           <a href={`/archive?year=${year}`} lang="en">← Photo archive</a>
-          <h1 lang="en">{year} <em>Yearbook</em></h1>
+          <h1 lang="en">{year} <em>{settings.title}</em></h1>
         </div>
         <nav aria-label="选择年份" className="tools">
           {years.map(y => <a key={y} href={`/yearbook?year=${y}`} aria-current={y === year ? "page" : undefined}>{y}</a>)}
         </nav>
       </header>
-      <section className="qt-annual" aria-label={`${year} 年度摄影书与统计`}>
-        <PhotoBook key={year} pages={summary.pages} show={frame => onOpen(frame, selection)} viewerOpen={viewerOpen} />
+      <section className="qt-annual" aria-label={`${year} ${settings.bookTitle}与统计`}>
+        <PhotoBook key={year} title={settings.bookTitle} pages={summary.pages} viewerOpen={viewerOpen}
+          onRead={() => setRequested(year)} show={frame => {
+            setRequested(year);
+            onOpen(frame, selection);
+          }} />
         <div className="stats">
           {summary.totals.map(([value, label]) => <div key={label}><Counter value={value} /><small>{label}</small></div>)}
         </div>
-        <AnnualStats summary={summary} year={year} />
+        <AnnualStats summary={summary} year={year} settings={settings} />
       </section>
     </div>
   );

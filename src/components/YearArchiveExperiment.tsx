@@ -1,3 +1,4 @@
+import { galleryDefaults, type ArchiveSettings } from "../lib/galleryFeatures";
 import { ChevronDown } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { type Photo } from "../data/photos";
@@ -12,6 +13,7 @@ import { BackToTop } from "./BackToTop";
 import ArchiveViews, { type ArchiveView } from "./explore/ArchiveViews";
 
 export type ArchiveProps = {
+  settings?: ArchiveSettings;
   snapshot?: ArchivePhoto[];
   includeLocal: boolean;
   justifyRows: boolean;
@@ -89,7 +91,7 @@ export default function YearArchiveExperiment(props: ArchiveProps) {
   const render = (view?: ArchiveView) => <ArchiveContent {...props} archive={archive} selection={selection}
     onChange={setSelection} view={view} />;
   if (!documentSelection && !includeLocal && location.pathname.replace(/\/$/, "") === "/archive") {
-    return <ArchiveViews archive={archive} selection={selection} onChange={() => setSelection(readSelection())}
+    return <ArchiveViews settings={props.settings ?? galleryDefaults.archiveSettings} archive={archive} selection={selection} onChange={() => setSelection(readSelection())}
       storyCoverIds={catalog?.storyCoverIds}>{render}</ArchiveViews>;
   }
   return render();

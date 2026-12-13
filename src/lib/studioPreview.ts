@@ -1,3 +1,5 @@
+import { galleryFeatureQuery } from "./galleryFeatureQuery";
+import type { GalleryFeatureDocuments } from "./galleryFeatures";
 import { useEffect, useState } from "react";
 import {
   cmsHomepageLayoutQuery,
@@ -11,7 +13,7 @@ import {
 import type { CmsGalleryDocuments } from "./galleryContent";
 import { pageDraftParameter } from "./pageDraftPreview";
 
-type PreviewDocuments = CmsGalleryDocuments & { pageContent: CmsPageContent[] | null };
+type PreviewDocuments = CmsGalleryDocuments & { galleryFeatures?: GalleryFeatureDocuments; pageContent: CmsPageContent[] | null };
 
 export type StudioPreview = {
   documents?: PreviewDocuments;
@@ -47,6 +49,7 @@ export const isStudioPreview = openedFromStudio();
 // Keep the catalog and the page references on the same draft snapshot.
 const previewQuery = `{
   "photos": ${cmsPhotosQuery},
+  "galleryFeatures": ${galleryFeatureQuery()},
   "stories": ${cmsStoriesQuery},
   "siteSettings": ${cmsSiteSettingsQuery},
   "homepageLayout": ${cmsHomepageLayoutQuery},

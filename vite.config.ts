@@ -1,4 +1,5 @@
-﻿import { existsSync, readFileSync } from "node:fs"
+﻿import { galleryFeatureQuery } from "./src/lib/galleryFeatureQuery.ts"
+import { existsSync, readFileSync, mkdirSync, writeFileSync } from "node:fs"
 import { defineConfig, loadEnv, type Connect, type Plugin, type Rollup, type UserConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { build as bundleScript } from 'esbuild'
@@ -224,7 +225,7 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
             document.head.append(tiles);
           }
           if (readPages === ${usePageContent}) preload(${mapUrl});
-        } else if (['/archive', '/yearbook', '/light-clock'].includes(path)) {
+        } else if (['/archive', '/yearbook', '/light-clock', '/exhibition'].includes(path)) {
           if (readPages === ${usePageContent}) preload(${archiveUrl}, 'high');
         } else if (path === '/journal' || path === '/photostory' || path.startsWith('/photos/') || path.startsWith('/stories/')) {
           if (readPages === ${usePageContent}) preload(${journalUrl});
@@ -297,6 +298,27 @@ function archiveShell() {
   return shell.replace('<head>', () => '<head>' + early.join(''))
 }
 
+// Use the same published selection in the static homepage and React.
+async function publishedFeatures(project: string, dataset: string, ssr: boolean) {
+  const file = 'node_modules/.tmp/gallery-features.json'
+  if (ssr && existsSync(file)) {
+    const snapshot = JSON.parse(readFileSync(file, 'utf8'))
+    if (snapshot.project === project && snapshot.dataset === dataset) return snapshot.documents
+  }
+  let documents = {}
+  try {
+    const url = sanityReadQueryUrl(project, dataset, galleryFeatureQuery())
+    const response = await fetch(url, { signal: AbortSignal.timeout(8000) })
+    if (!response.ok) throw new Error('HTTP ' + response.status)
+    documents = (await response.json()).result ?? {}
+  } catch {
+    console.warn('Gallery settings unavailable. Using built-in curations until the first successful read.')
+  }
+  mkdirSync('node_modules/.tmp', { recursive: true })
+  writeFileSync(file, JSON.stringify({ project, dataset, documents }))
+  return documents
+}
+
 // https://vite.dev/config/
 export default defineConfig(async ({ mode, command, isSsrBuild }): Promise<UserConfig> => {
   const env = loadEnv(mode, process.cwd(), '')
@@ -315,6 +337,9 @@ export default defineConfig(async ({ mode, command, isSsrBuild }): Promise<UserC
 
   return {
     define: {
+      __GALLERY_FEATURES__: JSON.stringify(command === 'build' && env.VITE_SANITY_PROJECT_ID
+        ? await publishedFeatures(env.VITE_SANITY_PROJECT_ID, env.VITE_SANITY_DATASET ?? 'production', !!isSsrBuild)
+        : {}),
       __PUBLISHED_PRINTS__: JSON.stringify(images?.prints ?? {}),
       __HOME_GALLERY_JPEGS__: JSON.stringify(images?.homeGalleryJpegs ?? {}),
       __ARCHIVE_GRID_WEBPS__: JSON.stringify(images?.archiveGridWebps ?? {}),

@@ -2,6 +2,9 @@ import type { StructureResolver } from "sanity/structure";
 import { orderableDocumentListDeskItem } from "@sanity/orderable-document-list";
 import { PhotoImportDashboard, PhotoLibraryDashboard, PhotoMapEditorDashboard } from "./components/DashboardPanes";
 import { PageDraftPreview } from "./components/PageDraftPreview";
+import { GalleryFeaturePreview } from "./components/GalleryFeaturePreview";
+import { galleryFeatureDocuments } from "./schemaTypes/galleryFeatures";
+import { mapRouteOrdering } from "./schemaTypes/mapRoute";
 import { PagePhotoUsage, PhotoUsageDetails } from "./components/PhotoUsageInput";
 import { hiddenReferencedPhotoFilter } from "./components/photoReferenceSources";
 import { contentPageKeys, contentPages } from "../src/lib/pageContentPages";
@@ -40,6 +43,20 @@ const photoNeedsAttentionFilter = `
   )
 `;
 
+function galleryFeatureItems(S: Parameters<StructureResolver>[0], origin: string, group: "map" | "pages") {
+  return galleryFeatureDocuments.filter(({ pane }) => pane.startsWith(group + ".")).map(({ pane, type }) => {
+    const title = type.title ?? type.name;
+    return li(S, pane).title(title).schemaType(type.name)
+      .child(pageDocument(S, type.name, type.name, title)
+        .initialValueTemplate(type.name)
+        .views([
+          S.view.form().title("编辑内容"),
+          S.view.component(GalleryFeaturePreview).id("feature-preview").title("草稿预览")
+            .options({ origin, feature: type.name }),
+        ]));
+  });
+}
+
 const storyUsedPhotoFilter = `
   _type == "photo" &&
   count(*[_type == "story" && references(^._id)]) > 0
@@ -66,6 +83,8 @@ export const galleryStructure = (previewOrigin: string): StructureResolver => (S
                   S.view.form().title("编辑内容"),
                   S.view.component(PageDraftPreview).id("page-preview").title("草稿预览").options({ origin: previewOrigin, pageKey: key }),
                 ]))),
+              S.divider(),
+              ...galleryFeatureItems(S, previewOrigin, "pages"),
               S.divider(),
               li(S, "pages.site-settings")
                 .title("网站设置")
@@ -131,13 +150,14 @@ export const galleryStructure = (previewOrigin: string): StructureResolver => (S
             .id("map-list")
             .title("地图")
             .items([
+              ...galleryFeatureItems(S, previewOrigin, "map"),
               li(S, "map.photo-map")
                 .title("照片地图")
                 .child(S.component(PhotoMapEditorDashboard).id("photo-map-editor").title("照片地图")),
               li(S, "map.routes")
                 .title("地图路线")
                 .schemaType("mapRoute")
-                .child(S.documentTypeList("mapRoute").title("地图路线").defaultOrdering([{ field: "_updatedAt", direction: "desc" }])),
+                .child(S.documentTypeList("mapRoute").title("地图路线").defaultOrdering(mapRouteOrdering)),
             ]),
         ),
       li(S, "journal")

@@ -8,14 +8,7 @@ export { fieldArea, fieldAreas, fieldHref, photoKey, type FieldArea } from "./fi
 // camera time for ordering and display, never its place to position a photo.
 let captureTimes: Map<string, string> | undefined;
 
-export const illustrations = [
-  "c78657e7907e65775ee2b8d6e78fafb1fd0e2792",
-  "83f429d30a4a9fc5f6c892c5678958ec41ef1e45",
-  "750d987b2eee9ec914d17b57a3e974dff16590b2",
-  "809edd62e7ce006190862ece49e3f3b12f12c190",
-  "ccc07c17c644e865e6b8180b93ea62db66bd3b38",
-  "961070a32e455e9dea2f91960adaa5edbf0e781c",
-];
+export { illustrations } from "../../lib/atlasSettings.ts";
 
 export function captureTime(photo: Photo) {
   const key = photoKey(photo);

@@ -11,14 +11,19 @@ import {
   usePerspective,
   type ArrayInputFunctionsProps,
   type ArrayOfObjectsInputProps,
+  type Path,
   type ReferenceInputProps,
 } from "sanity";
 import { photoCriteria, photoPageQuery, pickerFields, pickerOptionsQuery, orientationLabels, type Orientation, type PhotoCursor, type PhotoOrder } from "./photoPageQuery";
 import { usePhotoPages, useSearchTerm, type PhotoPage } from "./usePhotoPages";
 import { filenamePhotoPages } from "./filenamePhotoPages";
+import { galleryFeatureKeys } from "../../src/lib/galleryFeatureQuery";
+import {
+  featureCaptureDate, featureDateFields, hasClockTime, visiblePhoto, yearbookMonthFilter, type FeatureDate,
+} from "../../src/lib/galleryFeatureDefaults";
 import "./PhotoReferenceInput.css";
 
-type Photo = PhotoCursor & {
+type Photo = PhotoCursor & FeatureDate & {
   _originalId?: string;
   title?: string;
   filename?: string;
@@ -39,11 +44,18 @@ type PhotoPickerProps = {
   multiple?: boolean;
   currentIds?: string[];
   pagePhotos?: boolean;
+  publishedOnly?: boolean;
+  monthPath?: Path;
+  needsTime?: boolean;
 };
 
-function PhotoPicker({ onSelect, onDismiss, multiple, currentIds, pagePhotos }: PhotoPickerProps & { onDismiss: () => void }) {
+function PhotoPicker({ onSelect, onDismiss, multiple, currentIds, pagePhotos, publishedOnly, monthPath, needsTime }: PhotoPickerProps & { onDismiss: () => void }) {
   const client = useClient({ apiVersion: "2025-02-19" });
   const { perspectiveStack } = usePerspective();
+  const perspective = publishedOnly ? "published" : perspectiveStack;
+  const monthValue = useFormValue(monthPath ?? ["_type"]);
+  const month = monthPath && typeof monthValue === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(monthValue) ? monthValue : undefined;
+  const fields = publishedOnly ? `${pickerFields}, ${featureDateFields}` : pickerFields;
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const scrollArea = useRef<HTMLDivElement>(null);
@@ -57,8 +69,16 @@ function PhotoPicker({ onSelect, onDismiss, multiple, currentIds, pagePhotos }: 
   const [orientation, setOrientation] = useState<Orientation | "">("");
   const [ordering, setOrdering] = useState<PickerOrder>("imported");
   const term = useSearchTerm(search);
-  const criteria = useMemo(() => photoCriteria({ search: term, album, category, orientation: orientation || undefined }, ordering),
-    [term, album, category, orientation, ordering]);
+  const criteria = useMemo(() => {
+    const result = photoCriteria({ search: term, album, category, orientation: orientation || undefined }, ordering);
+    if (publishedOnly) result.where += " && " + visiblePhoto;
+    if (month) {
+      const { filter, params } = yearbookMonthFilter(month);
+      result.where += " && " + filter;
+      Object.assign(result.params, params);
+    }
+    return result;
+  }, [term, album, category, orientation, ordering, publishedOnly, month]);
   const [selection, setSelection] = useState<Photo[]>([]);
   const current = new Set(currentIds);
   const pending = selection.filter((photo) => !current.has(photo._id));
@@ -72,19 +92,19 @@ function PhotoPicker({ onSelect, onDismiss, multiple, currentIds, pagePhotos }: 
   useEffect(() => {
     const controller = new AbortController();
     setOptionsFailed(false);
-    client.fetch<typeof options>(pickerOptionsQuery, {}, { perspective: perspectiveStack, signal: controller.signal })
+    client.fetch<typeof options>(pickerOptionsQuery, {}, { perspective, signal: controller.signal })
       .then(value => { if (!controller.signal.aborted) setOptions(value); })
       .catch(() => { if (!controller.signal.aborted) setOptionsFailed(true); });
     return () => controller.abort();
-  }, [client, perspectiveStack, attempt]);
+  }, [client, perspective, attempt]);
 
   const readPage = useMemo(() => {
-    if (criteria.order === "filename") return filenamePhotoPages<Photo>(client, criteria, pickerFields, perspectiveStack);
+    if (criteria.order === "filename") return filenamePhotoPages<Photo>(client, criteria, fields, perspective);
     return (cursor: PhotoCursor | undefined, signal: AbortSignal) => {
-      const { query, params } = photoPageQuery(criteria, pickerFields, cursor);
-      return client.fetch<PhotoPage<Photo>>(query, params, { perspective: perspectiveStack, signal });
+      const { query, params } = photoPageQuery(criteria, fields, cursor);
+      return client.fetch<PhotoPage<Photo>>(query, params, { perspective, signal });
     };
-  }, [client, criteria, perspectiveStack]);
+  }, [client, criteria, fields, perspective]);
   const fetchPage = useCallback(async (cursor: PhotoCursor | undefined, signal: AbortSignal) => {
     const page = await readPage(cursor, signal);
     const ids = page.rows.filter(photo => photo._originalId && photo._originalId !== photo._id).map(photo => photo._id);
@@ -124,7 +144,7 @@ function PhotoPicker({ onSelect, onDismiss, multiple, currentIds, pagePhotos }: 
       }}
     >
       <div className="photo-reference-dialog__header">
-        <h2 id={titleId} ref={heading} tabIndex={-1}>从照片库选图</h2>
+        <h2 id={titleId} ref={heading} tabIndex={-1}>从照片库选图{month && ` · ${month}`}</h2>
         <button className="photo-reference-button" type="button" onClick={() => dialog.current?.close()}>关闭</button>
       </div>
       <div className="photo-reference-dialog__filters" onChange={() => {
@@ -174,8 +194,10 @@ function PhotoPicker({ onSelect, onDismiss, multiple, currentIds, pagePhotos }: 
             const selected = selectedIds.has(photo._id);
             const title = photo.title || photo.filename || "未命名照片";
             const hidden = photo.isHidden || photo.categoryVisible === false;
-            const unavailable = pagePhotos && (hidden || !photo.imageUrl);
-            const status = hidden ? "已隐藏" : !photo.imageUrl ? "缺少图片" : existing ? (multiple ? "已添加" : "当前照片") : selected ? "已选" : !photo.published ? "未发布" : "";
+            const at = publishedOnly ? featureCaptureDate(photo) : photo.date;
+            const dateIssue = month && at?.slice(0, 7) !== month ? "非当月照片" : needsTime && !hasClockTime(at) ? "无拍摄时刻" : "";
+            const unavailable = (pagePhotos && (hidden || !photo.imageUrl)) || (publishedOnly && !photo.published) || !!dateIssue;
+            const status = hidden ? "已隐藏" : !photo.imageUrl ? "缺少图片" : dateIssue || (existing ? (multiple ? "已添加" : "当前照片") : selected ? "已选" : !photo.published ? "未发布" : "");
             return (
               <button
                 className="photo-reference-card"
@@ -194,7 +216,7 @@ function PhotoPicker({ onSelect, onDismiss, multiple, currentIds, pagePhotos }: 
                 <span className="photo-reference-card__title" title={title}>{title}</span>
                 <span className="photo-reference-card__detail">
                   <span title={photo.filename}>{photo.filename === title ? "" : photo.filename}</span>
-                  {photo.date && <time dateTime={photo.date}>{photo.date}</time>}
+                  {at && <time dateTime={at}>{publishedOnly ? at.slice(0, needsTime ? 16 : 10).replace("T", " ") : at}</time>}
                 </span>
               </button>
             );
@@ -250,7 +272,8 @@ function referenceData(photo: Photo, type: string, weak: boolean) {
 export function PhotoReferenceInput(props: ReferenceInputProps) {
   const current = props.value?._ref;
   const documentType = useFormValue(["_type"]);
-  const pagePhotos = documentType === "pageContent" || props.path[0] === "aboutBio";
+  const publishedOnly = galleryFeatureKeys.some(key => key === documentType);
+  const pagePhotos = publishedOnly || documentType === "pageContent" || props.path[0] === "aboutBio";
   return (
     <>
       {!props.readOnly && (
@@ -258,6 +281,9 @@ export function PhotoReferenceInput(props: ReferenceInputProps) {
           label={current ? "从照片库更换" : "从照片库选图"}
           currentIds={current ? [getPublishedId(current)] : []}
           pagePhotos={pagePhotos}
+          publishedOnly={publishedOnly}
+          monthPath={documentType === "yearbookSettings" ? [...props.path.slice(0, -1), "month"] : undefined}
+          needsTime={documentType === "lightClockSettings" && props.path.at(-1) === "opening"}
           onSelect={([photo]) => {
             const reference = referenceData(photo, props.schemaType.name, Boolean(props.schemaType.weak));
             props.onChange([
@@ -280,7 +306,8 @@ export function PhotoReferenceInput(props: ReferenceInputProps) {
 type PhotoReferenceItem = { _key: string; _ref?: string };
 
 function PhotoArrayFunctions(props: ArrayInputFunctionsProps<PhotoReferenceItem, ArrayOfObjectsInputProps["schemaType"]>) {
-  const pagePhotos = useFormValue(["_type"]) === "pageContent";
+  const documentType = useFormValue(["_type"]);
+  const publishedOnly = galleryFeatureKeys.some(key => key === documentType);
   const member = props.schemaType.of[0];
   if (props.readOnly || !member || !("to" in member) || props.schemaType.options?.disableActions?.includes("add")) return null;
   const currentIds = (props.value ?? []).flatMap((item) => item._ref ? [getPublishedId(item._ref)] : []);
@@ -289,7 +316,9 @@ function PhotoArrayFunctions(props: ArrayInputFunctionsProps<PhotoReferenceItem,
       label="从照片库添加"
       multiple
       currentIds={currentIds}
-      pagePhotos={pagePhotos}
+      pagePhotos={publishedOnly || documentType === "pageContent"}
+      publishedOnly={publishedOnly}
+      needsTime={documentType === "lightClockSettings"}
       onSelect={(photos) => {
         const items = photos.map((photo) => ({
           ...referenceData(photo, member.name, "weak" in member && member.weak === true),

@@ -1,5 +1,6 @@
+import type { YearbookSettings } from "../../lib/galleryFeatures";
 import type { Frame } from "./catalog";
-import sunData from "./sun-data.json";
+import sunData from "./sun-data.json" with { type: "json" };
 
 // The legacy notes include prose. Only use named places from the archive
 // or these explicit labels when no place is supplied by the CMS.
@@ -23,7 +24,7 @@ function mostCommon(values: string[]) {
   return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0];
 }
 
-export function describeYear(frames: Frame[]) {
+export function describeYear(frames: Frame[], choices: YearbookSettings["months"] = []) {
   const months = new Map<string, Frame[]>();
   const places = new Map<string, number>();
   const colours = new Map<string, string[]>();
@@ -44,8 +45,12 @@ export function describeYear(frames: Frame[]) {
     coloured++;
   }
   const pages = [...months].sort(([a], [b]) => a.localeCompare(b)).map(([month, list]) => {
-    const main = list.find(p => p.story) ?? list[0];
-    const other = list.find(p => p.at.slice(0, 10) !== main.at.slice(0, 10)) ?? list.find(p => p !== main);
+    // Match only within this month's public photos, including after a date correction.
+    const choice = choices.find(item => item.month === list[0].at.slice(0, 7));
+    const main = list.find(p => p.hash === choice?.main) ?? list.find(p => p.story) ?? list[0];
+    const other = list.find(p => p !== main && p.hash === choice?.other)
+      ?? list.find(p => p.at.slice(0, 10) !== main.at.slice(0, 10))
+      ?? list.find(p => p !== main);
     return { month, main, other, count: list.length };
   });
   const totals = [

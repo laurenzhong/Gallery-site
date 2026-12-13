@@ -7,7 +7,9 @@ import { GallerySections, PageSections } from "./components/GallerySections";
 import { Header } from "./components/Header";
 import "./components/YearArchive.css";
 import "./components/pageModules.css";
-import { exhibitionHref, exhibitions, featuredExhibition } from "./data/exhibitions";
+import { exhibitionHref } from "./data/exhibitions";
+import { AtlasContext, ExhibitionContext, useGalleryFeatures } from "./lib/useGalleryFeatures";
+import { featureDraftParam } from "./lib/galleryFeatureQuery";
 import { explorePage } from "./lib/exploreRooms";
 import type { Photo } from "./data/photos";
 import { useGalleryContent, useCatalogPhotoDetail } from "./lib/galleryContent";
@@ -119,28 +121,31 @@ function App({ initialArchive, initialBalcony, initialMap, initialExplore, readi
   const searchParams = new URLSearchParams(window.location.search);
   // The lightbox temporarily replaces the URL with /photos/:slug.
   const [editionId] = useState(() => searchParams.get("set"));
-  const exhibition = pathname === "/exhibition"
-    ? exhibitions.find(item => item.id === editionId) ?? featuredExhibition
-    : undefined;
   const explore = explorePage(pathname);
-  const exhibitionIndex = pathname === "/exhibitions";
+  const exhibitionRoute = pathname === "/exhibition";
   const isFieldReader = pathname === "/field-notes";
-  const isGalleryFeature = Boolean(exhibition || exhibitionIndex || explore || isFieldReader);
+  const isGalleryFeature = Boolean(exhibitionRoute || pathname === "/exhibitions" || explore || isFieldReader);
   const archiveReader = explore?.id === "yearbook" || explore?.id === "light-clock";
   const showPreview = !isStudioPreview && searchParams.has("preview");
-  const draftPageKey = window.parent !== window && searchParams.get(pageDraftParameter) === "1" ? pageKey : undefined;
+  const draftPageKey = window.parent !== window && !searchParams.has(featureDraftParam) && searchParams.get(pageDraftParameter) === "1" ? pageKey : undefined;
   const draft = usePageDraftPreview(draftPageKey);
   const draftPage = draft?.document;
   const adaptedDraft = useMemo(() => draft?.document && adaptPageContent(draft.document, photosForPlacement(draft.photos), { draft: true }), [draft]);
   const showPageContentPreview = usesPublishedPageContent(import.meta.env.VITE_PAGE_CONTENT_MODE, window.location.search);
   const studioPreview = useStudioPreview(showPageContentPreview);
+  const { atlasSettings, atlasPending, exhibitionProgram: program, yearbookSettings: yearbook, archiveSettings, lightClockSettings: clock } =
+    useGalleryFeatures(pathname, studioPreview);
+  const exhibition = exhibitionRoute
+    ? editionId ? program.editions.find(item => item.id === editionId) : program.editions[0]
+    : undefined;
+  const exhibitionIndex = pathname === "/exhibitions" || (exhibitionRoute && !exhibition);
   const isJournalPage = pathname === "/journal";
   const isAboutPage = pathname === "/about";
   const isMapPage = pathname === "/map";
   const isMapRoutePage = pathname === "/map/route";
   const isArchivePage = pathname === "/archive";
   const catalogPage = draftPageKey || studioPreview ? undefined
-    : isArchivePage || archiveReader ? "archive" : isMapPage || isMapRoutePage || isFieldReader ? "map" : undefined;
+    : isArchivePage || archiveReader || exhibitionRoute ? "archive" : isMapPage || isMapRoutePage || isFieldReader ? "map" : undefined;
   const loadAbout = isAboutPage && !draftPageKey && !studioPreview;
   const loadJournal = (isJournalPage || pathname === "/photostory" || /^\/(photos|stories)\/[^/]+$/.test(pathname)) && !draftPageKey && !studioPreview;
   const { content, entryHero, publishedHeroPhoto, isPublishedHeroLoading, journalPages } = useGalleryContent({
@@ -359,14 +364,14 @@ function App({ initialArchive, initialBalcony, initialMap, initialExplore, readi
 
   const displayedPhoto = lightboxState?.shareUrl ? activePhoto : activeLightbox?.photos[activeLightbox.index] ?? activePhoto;
   useEffect(() => {
-    const title = displayedPhoto?.title ?? activeStory?.story.title ?? exhibition?.title ?? explore?.title ??
-      (exhibitionIndex ? "Exhibitions" : isAboutPage ? "About" : isJournalPage ? "Stories" : isBalconyPage ? balconyLayout?.title : isPhotographyPage ? previewHome?.title : undefined);
+    const title = displayedPhoto?.title ?? activeStory?.story.title ?? exhibition?.title ?? (explore?.id === "yearbook" ? yearbook.title : explore ? clock.title : undefined) ??
+      (exhibitionIndex ? program.title : isAboutPage ? "About" : isJournalPage ? "Stories" : isBalconyPage ? balconyLayout?.title : isPhotographyPage ? previewHome?.title : undefined);
     const description =
       (displayedPhoto ? displayedPhoto.caption || displayedPhoto.altText || displayedPhoto.title : activeStory?.story.excerpt) ??
-      exhibition?.introduction ?? explore?.description ?? (isPhotographyPage && homeSubtitle ? homeSubtitle
+      exhibition?.introduction ?? (explore?.id === "light-clock" ? clock.caption : explore?.description) ?? (isPhotographyPage && homeSubtitle ? homeSubtitle
         : isBalconyPage && balconyLayout?.subtitle ? balconyLayout.subtitle
         : isYearArchivePage ? "Browse the Queenstown.top photo archive by capture year and month." : DEFAULT_DESCRIPTION);
-    const image = displayedPhoto?.src ?? activeStory?.photo.src ?? exhibition?.cover ?? (isBalconyPage ? balconyLayout?.heroPhoto?.src : undefined) ?? heroPhoto?.src;
+    const image = displayedPhoto?.src ?? activeStory?.photo.src ?? exhibition?.cover ?? (explore?.id === "light-clock" ? clock.cover : undefined) ?? (isBalconyPage ? balconyLayout?.heroPhoto?.src : undefined) ?? heroPhoto?.src;
 
     const pageTitle = title
       ? `${title} | ${siteTitle}`
@@ -421,6 +426,9 @@ function App({ initialArchive, initialBalcony, initialMap, initialExplore, readi
   }, [
     displayedPhoto,
     exhibitionIndex,
+    program.title,
+    yearbook.title,
+    clock,
     exhibition,
     explore,
     isAboutPage,
@@ -467,7 +475,8 @@ function App({ initialArchive, initialBalcony, initialMap, initialExplore, readi
   const archiveEntry = <div className="chronicle-loading" role="status" aria-label="Loading photo archive" />;
 
   return (
-    <>
+    <AtlasContext.Provider value={atlasSettings}>
+    <ExhibitionContext.Provider value={program}>
       {(showPreview || isStudioPreview) && (
         <Suspense fallback={null}>
           <VisualEditingBridge enabled />
@@ -516,11 +525,12 @@ function App({ initialArchive, initialBalcony, initialMap, initialExplore, readi
               </a>
             </section>
           ) : explore ? (
-            <Explore room={explore.id} content={content} onOpen={openModulePhoto} viewerOpen={Boolean(activeLightbox)} />
+            <Explore yearbook={yearbook} clock={clock} room={explore.id} content={content} onOpen={openModulePhoto} viewerOpen={Boolean(activeLightbox)} />
           ) : exhibitionIndex ? (
-            <Exhibitions />
+            <Exhibitions program={program} clock={clock} />
           ) : exhibition ? (
-            <Exhibition edition={exhibition} photos={photos} onOpen={openModulePhoto} lightboxOpen={Boolean(activeLightbox)} />
+            <Exhibition key={exhibition.id + ":" + exhibition.sound} program={program} edition={exhibition}
+              photos={catalogContent?.archive?.index.frames ?? (content.source === "cms" ? photos : undefined)} onOpen={openModulePhoto} lightboxOpen={Boolean(activeLightbox)} />
           ) : isBalconyPage ? (
             !draftPageKey && !controlledBalcony?.heroPhoto && (content.isLoading || pageContentPreview.isLoading) ? (
               balconyEntry
@@ -546,8 +556,8 @@ function App({ initialArchive, initialBalcony, initialMap, initialExplore, readi
               failed={Boolean(content.error) && content.source !== "cms"}
               onContentReady={setJournalContentReady} />
           ) : isFieldReader ? (
-            content.source === "static" && (content.isLoading || content.error)
-              ? <p className="site-route-loading" role="status">{content.isLoading ? "正在加载路线与照片…" : <>照片加载失败。<a href={window.location.href}>重新加载</a></>}</p>
+            atlasPending || (content.source === "static" && (content.isLoading || content.error))
+              ? <p className="site-route-loading" role="status">{atlasPending || content.isLoading ? "正在加载路线与照片…" : <>照片加载失败。<a href={window.location.href}>重新加载</a></>}</p>
               : <FieldReader photos={mapPhotos} onOpen={openPhoto} storyCoverIds={storyCoverIds}
                 viewedPhotoId={viewedPhotoId} restoredPhotoId={restoredPhotoId} />
           ) : isMapPage ? (
@@ -587,6 +597,7 @@ function App({ initialArchive, initialBalcony, initialMap, initialExplore, readi
                   </div>
                 </div>
               ) : <ArchiveView
+                settings={archiveSettings}
                 catalog={catalogContent}
                 includeLocal={isLocalArchivePreview}
                 justifyRows={isArchivePage}
@@ -712,7 +723,8 @@ function App({ initialArchive, initialBalcony, initialMap, initialExplore, readi
           shareUrl={lightboxState?.shareUrl}
         />
       )}
-    </>
+    </ExhibitionContext.Provider>
+    </AtlasContext.Provider>
   );
 }
 

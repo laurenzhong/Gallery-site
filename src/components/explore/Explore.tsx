@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef } from "react";
 import type { ExploreRoom } from "../../lib/exploreRooms";
 import type { Photo } from "../../data/photos";
 import type { GalleryContent } from "../../lib/galleryContent";
+import type { LightClockSettings, YearbookSettings } from "../../lib/galleryFeatures";
 import { collectArchive } from "../../lib/yearArchive";
 import snapshot from "../../data/yearArchive.json";
 import { archiveFrames } from "./archiveFrames";
@@ -42,18 +43,21 @@ function PhotoCursor() {
 
 type ExploreProps = {
   room: ExploreRoom;
+  yearbook: YearbookSettings;
+  clock: LightClockSettings;
   content: GalleryContent;
   viewerOpen: boolean;
   onOpen: (photo: Photo, selection: Photo[]) => void;
 };
 
-function Reader({ room, content, viewerOpen, onOpen }: ExploreProps) {
+function Reader({ room, yearbook, clock, content, viewerOpen, onOpen }: ExploreProps) {
   const dated = useMemo(() => {
     // Use the same story selection rule before and after the live catalogue arrives.
-    const index = content.archive?.index ?? collectArchive(false, undefined, snapshot);
+    const index = content.archive?.index ?? (content.source === "cms"
+      ? collectArchive(false, content.photos) : collectArchive(false, undefined, snapshot));
     const frames = archiveFrames(index.frames, content.storyCoverIds ?? (room === "yearbook" ? snapshotCovers : undefined));
     return frames.filter(frame => frame.at && (room !== "light-clock" || !frame.at.endsWith("T00:00:00")));
-  }, [content.archive, content.storyCoverIds, room]);
+  }, [content.archive, content.photos, content.source, content.storyCoverIds, room]);
   const openFrame: OpenFrame = (frame, selection) => {
     onOpen(frame.photo, selection.map(item => item.photo));
   };
@@ -62,8 +66,8 @@ function Reader({ room, content, viewerOpen, onOpen }: ExploreProps) {
     <>
       {content.error && <p role="status">照片库暂时无法连接，当前显示最近一次发布的归档。</p>}
       {room === "yearbook"
-        ? <Yearbook dated={dated} onOpen={openFrame} viewerOpen={viewerOpen} />
-        : <LightClock dated={dated} onOpen={openFrame} viewerOpen={viewerOpen} />}
+        ? <Yearbook settings={yearbook} dated={dated} onOpen={openFrame} viewerOpen={viewerOpen} />
+        : <LightClock settings={clock} dated={dated} onOpen={openFrame} viewerOpen={viewerOpen} />}
       {!viewerOpen && room === "light-clock" && <PhotoCursor />}
     </>
   );

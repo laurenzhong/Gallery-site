@@ -32,6 +32,7 @@ import {
   type PortableTextBlock,
 } from "./cmsQueries";
 import type { prepareArchive } from "./yearArchive";
+import { normalizeCaptureTime } from "./captureTime";
 import { galleryDisplayQuery } from "./imageUrl";
 import type { HomepageLayout } from "./homepageLayout";
 import { adaptPublishedPages, galleryPhotoLimit, pagePhotoPlacements, sectionPhotoReferences } from "./pageContentAdapter";
@@ -148,6 +149,7 @@ export function toPhoto(photo: CmsPhoto): Photo | null {
     return null;
   }
 
+  const capturedAt = normalizeCaptureTime(photo.assetDate) ?? (photo.liveVideoUrl && photo.date ? photo.date + "T00:00:00" : undefined);
   const staticMatch = staticPhotosByFilename.get(photo.filename);
   const staticLatitude = staticMatch?.latitude;
   const staticLongitude = staticMatch?.longitude;
@@ -179,7 +181,7 @@ export function toPhoto(photo: CmsPhoto): Photo | null {
       archiveColours: photo.archiveColours,
       focal: photo.focalLength,
     } : {}),
-    ...(photo.liveVideoUrl && photo.date ? { capturedAt: `${photo.date}T00:00:00` } : {}),
+    ...(capturedAt ? { capturedAt } : {}),
     title: photo.title,
     slug: photo.slug,
     category: photo.category ?? "未分类",

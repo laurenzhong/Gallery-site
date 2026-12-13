@@ -4,6 +4,11 @@ import { CollapsedTrackPointsInput, MapRoutePhotosInput, MapRouteSlugInput, MapR
 import { MapRouteTitleInput } from "../components/MapRouteTitleInput";
 import { mapRouteSlugOptions } from "../mapRouteSlugOptions";
 
+export const mapRouteOrdering = [
+  { field: "sortOrder", direction: "asc" as const },
+  { field: "_updatedAt", direction: "desc" as const },
+];
+
 const coordinateFields = [
   defineField({ name: "latitude", title: "纬度", type: "number", validation: (Rule) => Rule.required().min(-90).max(90) }),
   defineField({ name: "longitude", title: "经度", type: "number", validation: (Rule) => Rule.required().min(-180).max(180) }),
@@ -37,6 +42,11 @@ export const mapRouteType = defineType({
     defineField({ name: "color", title: "路线颜色", type: "string", description: "可选，例如 #a1493e。留空时由地图自动分配。" }),
     defineField({ name: "photoSelection", title: "路线照片来源", type: "string", options: { list: [{ title: "按 EXIF GPS 自动匹配", value: "gps" }, { title: "按标注点手动关联", value: "manual" }], layout: "radio" }, initialValue: "manual", description: "GPS 模式只显示带 GPS 坐标且靠近路线点的照片，不会把未定位的参考图放到路线点。" }),
     defineField({ name: "isVisible", title: "显示在地图上", type: "boolean", initialValue: true }),
+    defineField({
+      name: "sortOrder", title: "地图路线排序", type: "number",
+      description: "可填 0 至 9999 的整数，数值越小越靠前。留空的路线仍按最近更新排序。调整顺序不影响原有分享链接。",
+      validation: rule => rule.integer().min(0).max(9999),
+    }),
     defineField({
       name: "stats",
       title: "路线统计",
@@ -92,6 +102,7 @@ export const mapRouteType = defineType({
     }),
   ],
   orderings: [
+    { title: "地图路线顺序", name: "routeOrder", by: mapRouteOrdering },
     { title: "最近更新", name: "updatedDesc", by: [{ field: "_updatedAt", direction: "desc" }] },
     { title: "名称", name: "titleAsc", by: [{ field: "title", direction: "asc" }] },
   ],

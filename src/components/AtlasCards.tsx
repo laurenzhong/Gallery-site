@@ -1,10 +1,11 @@
 import type { Photo } from "../data/photos";
-import { type CSSProperties, useLayoutEffect, useRef } from "react";
+import { type CSSProperties, useContext, useLayoutEffect, useRef } from "react";
 import { ArrowLeft, ArrowRight, BookOpen } from "lucide-react";
 import type { StoryRoute } from "../data/storyRoutes";
 import { maclehoseSection2 } from "../data/routes/maclehoseSection2";
 import { imageSrcSet, sizedImageUrl } from "../lib/imageUrl";
 import { routeStoryHref } from "../lib/mapRoutes";
+import { AtlasContext } from "../lib/useGalleryFeatures";
 import { createScrollReveal, revealDetailOnScroll } from "../lib/revealOnScroll";
 import type { PhotoStop } from "../lib/photoMapData";
 import { LightboxFilmstrip } from "./LightboxFilmstrip";
@@ -52,15 +53,16 @@ export function AtlasPrint({ photo, onOpen }: { photo: Photo; onOpen: () => void
 }
 
 export function AtlasOverview({ photos, locatedCount }: { photos: Photo[]; locatedCount: number }) {
+  const { intro, showStats } = useContext(AtlasContext);
   const originals = new Set(photos.map(photoKey)).size;
   return <aside className="map-hub-demo__sidebar" aria-label="Photo archive overview">
     <AtlasNotes photos={photos} />
-    <p className="map-hub-demo__copy">点选地图上的照片，或选择地区浏览一组作品。</p>
-    <div className="map-hub-demo__stats" ref={revealDetailOnScroll}>
+    <p className="map-hub-demo__copy">{intro}</p>
+    {showStats && <div className="map-hub-demo__stats" ref={revealDetailOnScroll}>
       <div><strong>{photos.length}</strong><span>records</span></div>
       <div><strong>{locatedCount}</strong><span>on map</span></div>
       <div><strong>{new Set(photos.map(photo => photo.category)).size}</strong><span>categories</span></div>
-    </div>
+    </div>}
     <a className="map-hub-demo__text-link" href="/archive">{`全部作品 · ${originals} 张`} <span aria-hidden="true">↗</span></a>
   </aside>;
 }
@@ -76,6 +78,8 @@ export function AtlasPhotoCard({ stop, index, photos, onSelect, onOpen, onClose 
   const caption = [...new Set([photo.spot && place, photo.title, photo.category])]
     .filter(value => value && value !== heading && value !== "未分类");
   const area = fieldArea(photo);
+  const { areas } = useContext(AtlasContext);
+  const areaLabel = area && (areas.find(item => item.id === area)?.label ?? fieldAreas[area]);
   const date = captureTime(photo).slice(0, 10);
   return <>
     <aside className="atlas-card" aria-label="Selected photograph" ref={revealPanel}>
@@ -85,11 +89,11 @@ export function AtlasPhotoCard({ stop, index, photos, onSelect, onOpen, onClose 
       </div>
       <AtlasPrint photo={photo} onOpen={onOpen} />
       <div className="atlas-card__caption" aria-live="polite">
-        <span className="atlas-card__meta" title={coordinateLabel(stop)}>{area
-          ? [fieldAreas[area], date].filter(Boolean).join("　/　") : coordinateLabel(stop)}</span>
+        <span className="atlas-card__meta" title={coordinateLabel(stop)}>{areaLabel
+          ? [areaLabel, date].filter(Boolean).join("　/　") : coordinateLabel(stop)}</span>
         <h2>{heading}</h2>
         {caption.length > 0 && <p>{caption.join(" · ")}</p>}
-        {area && <a className="atlas-place-link" href={fieldHref(photo)}>按拍摄时间浏览{fieldAreas[area].split(" · ").at(-1)} <span aria-hidden="true">↗</span></a>}
+        {areaLabel && <a className="atlas-place-link" href={fieldHref(photo)}>按拍摄时间浏览{areaLabel.split(" · ").at(-1)} <span aria-hidden="true">↗</span></a>}
       </div>
       <div className="atlas-card__actions">
         <button type="button" onClick={onOpen}>查看大图 <span aria-hidden="true">↗</span></button>
@@ -105,9 +109,10 @@ export function AtlasRouteCard({ routes, route, stopIndex, stopPhotos, onRoute, 
   routes: StoryRoute[]; route?: StoryRoute; stopIndex: number; stopPhotos: Photo[];
   onRoute: (routeId: string | null) => void; onStop: (index: number) => void; onOpen: (photo: Photo) => void;
 }) {
+  const { trailAvailable, trailTitle } = useContext(AtlasContext);
   const stop = route?.stops[stopIndex];
   const readerStop = stop ? maclehoseSection2.stops.findIndex(s => s.id === stop.id) : -1;
-  if (route?.id === maclehoseSection2.id && stop && readerStop >= 0) {
+  if (trailAvailable && route?.id === maclehoseSection2.id && stop && readerStop >= 0) {
     const chapter = maclehoseSection2.stops[readerStop];
     const name = stop.localTitle || chapter.localTitle || stop.title;
     const point = chapter.trackIndex;
@@ -144,7 +149,7 @@ export function AtlasRouteCard({ routes, route, stopIndex, stopPhotos, onRoute, 
       {routes.map((walk, i) => <div className="map-hub-demo__route-row" key={walk.id} ref={revealDetailOnScroll}>
         <a className="map-hub-demo__route-card" href={routeStoryHref(walk.id)}>
           <span className="map-hub-demo__route-number">{String(i + 1).padStart(2, "0")}</span>
-          <span className="map-hub-demo__route-copy"><strong>{walk.title} {walk.titleEmphasis}</strong>
+          <span className="map-hub-demo__route-copy"><strong>{walk.id === maclehoseSection2.id ? trailTitle : <>{walk.title} {walk.titleEmphasis}</>}</strong>
             <small>{walk.stats.distance} km · {walk.stops.length} stops</small></span>
           <span aria-hidden="true">↗</span>
         </a>
@@ -156,7 +161,7 @@ export function AtlasRouteCard({ routes, route, stopIndex, stopPhotos, onRoute, 
     <div className="atlas-card__bar"><span>Walking routes</span><button type="button" onClick={() => onRoute(null)}>All walks ↩</button></div>
       <div className="atlas-card__caption"><span className="atlas-card__meta">{route.stats.distance} km · {route.stops.length} stops</span>
         <h2>{route.title} {route.titleEmphasis}</h2>
-        {route.id === maclehoseSection2.id && (
+        {trailAvailable && route.id === maclehoseSection2.id && (
           <a className="atlas-place-link" href="/field-notes">
             路线跟读 <span aria-hidden="true">↗</span>
           </a>

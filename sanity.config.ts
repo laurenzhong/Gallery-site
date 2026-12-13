@@ -6,6 +6,7 @@ import { defineConfig } from "sanity";
 import { presentationTool } from "sanity/presentation";
 import { structureTool } from "sanity/structure";
 import { schemaTypes } from "./sanity/schemaTypes";
+import { galleryFeatureNames, galleryFeatureTemplates } from "./sanity/schemaTypes/galleryFeatures";
 import { galleryStructure } from "./sanity/structure";
 import { contentPageKeys, contentPages } from "./src/lib/pageContentPages";
 
@@ -59,7 +60,9 @@ export default defineConfig({
   schema: {
     types: schemaTypes,
     templates: (templates) => [
-      ...templates.filter(({ schemaType }) => !["pageContent", "siteCopy", "pageLayout", "homepageLayout", "photobalconyLayout"].includes(schemaType)),
+      ...templates.filter(({ schemaType }) => !galleryFeatureNames.has(schemaType) &&
+        !["pageContent", "siteCopy", "pageLayout", "homepageLayout", "photobalconyLayout"].includes(schemaType)),
+      ...galleryFeatureTemplates,
       ...contentPageKeys.map((key) => ({
         id: `pageContent-${key}`,
         title: contentPages[key].label,
@@ -69,9 +72,13 @@ export default defineConfig({
     ],
   },
   document: {
-    newDocumentOptions: (options) => options.filter(({ templateId }) => !templateId.startsWith("pageContent-")),
-    actions: (actions, { schemaType }) => schemaType === "pageContent"
-      ? actions.filter(({ action }) => action !== "duplicate")
-      : actions,
+    newDocumentOptions: (options) => options.filter(({ templateId }) =>
+      !templateId.startsWith("pageContent-") && !galleryFeatureNames.has(templateId)),
+    actions: (actions, { schemaType }) => {
+      if (galleryFeatureNames.has(schemaType)) {
+        return actions.filter(({ action }) => action !== "duplicate" && action !== "delete" && action !== "unpublish");
+      }
+      return schemaType === "pageContent" ? actions.filter(({ action }) => action !== "duplicate") : actions;
+    },
   },
 });

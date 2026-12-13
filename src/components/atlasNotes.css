@@ -4,6 +4,8 @@
   min-height: calc(100svh - var(--header-h));
 }
 .atlas-v2 .map-hub-demo__hero { margin-bottom: 16px; }
+.atlas-v2 :is(.map-hub-demo__hero, .map-hub-demo__copy, .atlas-card, .atlas-notes) { overflow-wrap: anywhere; }
+.atlas-v2 .map-hub-demo__tabs, .atlas-v2 .map-hub-demo__tabs :is(button, a) { min-width: 0; }
 .atlas-v2 .map-hub-demo__hero h1 { font-size: clamp(36px, 4vw, 58px); letter-spacing: -.055em; }
 .atlas-v2 h1 em { color: #8b4a3d; font-style: italic; }
 .atlas-v2 .map-hub-demo__workspace { min-height: 0; }
@@ -114,7 +116,7 @@
   color: var(--atlas-green);
 }
 .atlas-notes__walk img { width: 100%; height: 0; flex: 1; object-fit: cover; }
-.atlas-notes__walk span { display: grid; gap: 4px; }
+.atlas-notes__walk span { display: grid; gap: 4px; padding-right: 24px; }
 .atlas-notes__walk small { font: 12px/1.5 system-ui, sans-serif; color: #785044; }
 .atlas-notes__walk strong { font: 500 clamp(21px, 1.75vw, 28px)/1.35 Georgia, "Songti SC", serif; }
 .atlas-notes__walk svg { position: absolute; right: 0; bottom: 6px; }

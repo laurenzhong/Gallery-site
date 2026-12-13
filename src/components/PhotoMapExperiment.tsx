@@ -1,5 +1,5 @@
 import "../styles/photoMap.css";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import L, { type Map as LeafletMap, type Marker } from "leaflet";
 import { BookOpen, LocateFixed, Maximize, Minus, Plus } from "lucide-react";
 import "leaflet/dist/leaflet.css";
@@ -17,10 +17,11 @@ import { addMapBasemap } from "../lib/mapBasemap";
 import { enableAtlasGestures } from "../lib/atlasGestures";
 import { readAtlasEntry, saveAtlasEntry, type AtlasEntry } from "../lib/atlasHistory";
 import { maclehoseSection2 } from "../data/routes/maclehoseSection2";
+import { AtlasContext } from "../lib/useGalleryFeatures";
 
 import { AtlasPhotoCard, AtlasRouteCard, AtlasOverview } from "./AtlasCards";
 import { AtlasPlacePicker } from "./AtlasNotes";
-import { areaPhotos, fieldArea, fieldAreas, illustrations, photoKey, type FieldArea } from "./fieldReader/locations";
+import { areaPhotos, fieldArea, fieldAreas, photoKey, type FieldArea } from "./fieldReader/locations";
 import { resolveRouteStopPhotos } from "../lib/routePhotos";
 
 // Capture the public document's markers before React replaces its root.
@@ -113,7 +114,7 @@ export function PhotoMapExperiment(props: PhotoMapExperimentProps) {
   return <PhotoMapCanvas {...props} routes={routes} />;
 }
 
-export function PhotoMapCanvas({ photos, onOpen, compact = false, atlas = false, showRoutesOnly = false, publishedDataStatus, routes, photoLocations = routes, viewedPhotoId, restoredPhotoId, routeStatus, onRetryRoutes, onRouteFocus }: PhotoMapExperimentProps & {
+export function PhotoMapCanvas({ photos, onOpen, compact = false, atlas = false, showRoutesOnly = false, publishedDataStatus, routes: publishedRoutes, photoLocations: locations, viewedPhotoId, restoredPhotoId, routeStatus, onRetryRoutes, onRouteFocus }: PhotoMapExperimentProps & {
   routes: StoryRoute[];
   photoLocations?: PhotoLocationRoute[];
   viewedPhotoId?: string;
@@ -122,6 +123,11 @@ export function PhotoMapCanvas({ photos, onOpen, compact = false, atlas = false,
   onRetryRoutes?: () => void;
   onRouteFocus?: () => void;
 }) {
+  const { trailTitle, trailAvailable, stations } = useContext(AtlasContext);
+  const routes = useMemo(() => atlas && !trailAvailable
+    ? publishedRoutes.filter(route => route.id !== maclehoseSection2.id)
+    : publishedRoutes, [atlas, publishedRoutes, trailAvailable]);
+  const photoLocations = locations ?? routes;
   const mapElement = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<LeafletMap | null>(null);
   const enableDetailTiles = useRef<(() => void) | null>(null);
@@ -242,10 +248,10 @@ export function PhotoMapCanvas({ photos, onOpen, compact = false, atlas = false,
   const stopPhotos = useMemo(() => {
     const attached = routePhotos[routeStopIndex] ?? [];
     if (!showRoutesOnly || selectedRoute?.id !== maclehoseSection2.id) return attached;
-    const chapter = maclehoseSection2.stops.findIndex(stop => stop.id === selectedRoute.stops[routeStopIndex]?.id);
-    const cover = photos.find(photo => photoKey(photo) === illustrations[chapter]);
+    const station = stations.find(item => item.id === selectedRoute.stops[routeStopIndex]?.id);
+    const cover = station?.photo && photos.find(photo => photoKey(photo) === station.photo);
     return cover ? [cover, ...attached.filter(photo => photoKey(photo) !== photoKey(cover))] : attached;
-  }, [photos, routePhotos, routeStopIndex, selectedRoute, showRoutesOnly]);
+  }, [photos, routePhotos, routeStopIndex, selectedRoute, showRoutesOnly, stations]);
   const activeStop = stops[activeIndex] ?? stops[0];
   const lastAtlasView = useRef<AtlasEntry["photos"]>(saved?.photos);
   const lastRouteView = useRef<AtlasEntry["walk"]>(saved?.walk);
@@ -795,7 +801,7 @@ export function PhotoMapCanvas({ photos, onOpen, compact = false, atlas = false,
                   onChange={(event) => selectRoute(event.currentTarget.value || null)}>
                   <option value="">全部路线</option>
                   {routes.map((route) => <option key={route.id} value={route.id}>
-                    {route.id === maclehoseSection2.id ? fieldAreas.maclehose : route.name ?? routeLabel(route)}
+                    {route.id === maclehoseSection2.id ? trailTitle : route.name ?? routeLabel(route)}
                   </option>)}
                 </select>
                 {selectedRoute && (

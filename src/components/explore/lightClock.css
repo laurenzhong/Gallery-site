@@ -61,9 +61,15 @@
 .light-stage .light-label {
   display: flex;
   align-items: center;
+  max-width: calc(100vw - 2 * var(--pad) - clamp(140px, 17vw, 320px) - 20px);
   gap: 14px;
   font: 400 clamp(20px, 2vw, 36px)/1.2 var(--light-type);
   letter-spacing: -.015em;
+}
+.light-label em, .light-label span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .light-label span {
   font-size: 13px;
@@ -246,7 +252,7 @@
   .light-stage .id { top: 30px; }
   .light-stage .id h1 { font-size: clamp(60px, 17.5vw, 104px); }
   .light-stage .light-orbit { top: 64px; width: min(32vw, 154px); }
-  .light-stage .light-label { font-size: 20px; gap: 10px; }
+  .light-stage .light-label { font-size: 20px; gap: 10px; max-width: calc(100vw - 2 * var(--pad) - 120px); }
   .light-label span { font-size: 12px; padding-left: 11px; }
   .light-stage .light-play {
     top: 14px;

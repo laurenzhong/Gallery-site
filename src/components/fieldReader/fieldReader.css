@@ -10,7 +10,8 @@
   font: 15px/1.55 Poppins, "Microsoft Yahei", sans-serif;
 }
 .fn-reader .fn-inner { max-width: 1480px; margin-inline: auto; }
-.fn-reader :where(h1,h2,p) { margin: 0; font-weight: 400; }
+.fn-reader :where(h1,h2,p) { margin: 0; font-weight: 400; overflow-wrap: anywhere; }
+.fn-reader .fn-page small { overflow-wrap: anywhere; }
 .fn-reader :where(h1,h2) { font-family: "Playfair Display", "Songti SC", SimSun, serif; line-height: 1.15; }
 .fn-reader :where(small) { font: 12px/1.55 var(--mono); letter-spacing: .055em; }
 .fn-reader :where(button,select) { cursor: pointer; border: none; color: inherit; font: inherit; background: none; padding: 0; touch-action: manipulation; }

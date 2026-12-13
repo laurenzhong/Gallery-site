@@ -1,5 +1,6 @@
 import { ArrowUpRight, ChevronDown, Grid3x3, Heart, LayoutDashboard } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
+import type { ArchiveSettings } from "../../lib/galleryFeatures";
 import type { collectArchive } from "../../lib/yearArchive";
 import { archiveFrames } from "./archiveFrames";
 import { byColour, colourScale } from "./printColours";
@@ -20,6 +21,7 @@ export type ArchiveView = Archive & {
 
 type Props = {
   archive: Archive;
+  settings: ArchiveSettings;
   selection: { year: string | null; frame: string | null };
   storyCoverIds?: string[];
   onChange: () => void;
@@ -42,7 +44,7 @@ function selectedYears(years: Archive["years"], month: string, saved?: ReadonlyS
   });
 }
 
-export default function ArchiveViews({ archive, selection, storyCoverIds, onChange, children }: Props) {
+export default function ArchiveViews({ archive, settings, selection, storyCoverIds, onChange, children }: Props) {
   const { marks: saved } = useMarks("qt.saved");
   const { marks: picks } = useMarks("qt.picks");
   const params = new URLSearchParams(location.search);
@@ -51,7 +53,7 @@ export default function ArchiveViews({ archive, selection, storyCoverIds, onChan
   const onlySaved = params.get("saved") === "1";
   const onlyPicks = sheet && params.get("picks") === "1";
   const requestedDensity = Number(params.get("density"));
-  const density = Number.isInteger(requestedDensity) && requestedDensity >= 1 && requestedDensity <= 5 ? requestedDensity : 3;
+  const density = Number.isInteger(requestedDensity) && requestedDensity >= 1 && requestedDensity <= 5 ? requestedDensity : settings.density;
   const hex = params.get("tone")?.toLowerCase();
   const tone = colour && hex && /^#[0-9a-f]{6}$/.test(hex) ? hex : null;
   const year = archive.years.find(item => item.label === selection.year);
@@ -75,8 +77,8 @@ export default function ArchiveViews({ archive, selection, storyCoverIds, onChan
     years.flatMap(item => Array.from(item.months.values()).flatMap(group => group.photos)), [years, archive]);
   const prints = useMemo(() => colour || sheet ? archiveFrames(chronological, storyCoverIds) : [],
     [chronological, storyCoverIds, colour, sheet]);
-  const swatches = useMemo(() => colour ? colourScale(archiveFrames(archive.frames, storyCoverIds)) : [],
-    [archive.frames, storyCoverIds, colour]);
+  const swatches = useMemo(() => colour ? settings.palette ?? colourScale(archiveFrames(archive.frames, storyCoverIds)) : [],
+    [archive.frames, storyCoverIds, colour, settings.palette]);
   const ordered = useMemo(() => colour ? byColour(prints, tone) : prints, [colour, prints, tone]);
   const frames = useMemo(() => colour ? ordered.map(frame => frame.photo) : chronological, [chronological, colour, ordered]);
 
@@ -101,7 +103,7 @@ export default function ArchiveViews({ archive, selection, storyCoverIds, onChan
   const bookYear = month.slice(0, 4) || (year && year.label !== "Undated" ? year.label : "");
   const bookHref = bookYear ? "/yearbook?year=" + bookYear + (month ? "&month=" + month : "") : "/yearbook";
   const yearbook = months.length > 0 && <a className="chronicle-book" href={bookHref}>
-    Yearbook <ArrowUpRight size={16} aria-hidden="true" />
+    {settings.yearbookLabel} <ArrowUpRight size={16} aria-hidden="true" />
   </a>;
   const toolbar = <>
     {months.length > 0 && (
@@ -119,8 +121,8 @@ export default function ArchiveViews({ archive, selection, storyCoverIds, onChan
     )}
     <div className="chronicle-browse">
       <div className="chronicle-sort" role="group" aria-label="Sort photographs">
-        <button type="button" aria-pressed={!colour} onClick={() => update({ view: null })}>Timeline</button>
-        <button type="button" aria-pressed={colour} onClick={() => update({ view: "colour" })}>Colour</button>
+        <button type="button" aria-pressed={!colour} onClick={() => update({ view: null })}>{settings.timelineLabel}</button>
+        <button type="button" aria-pressed={colour} onClick={() => update({ view: "colour" })}>{settings.colourLabel}</button>
       </div>
       <button type="button" className="chronicle-saved" aria-label="Saved only" title="Saved only"
         aria-pressed={onlySaved} onClick={() => update({ saved: onlySaved ? null : "1" })}>
@@ -130,7 +132,7 @@ export default function ArchiveViews({ archive, selection, storyCoverIds, onChan
         <button type="button" aria-label="Gallery" title="Gallery" aria-pressed={!sheet} onClick={() => update({ layout: null })}>
           <LayoutDashboard size={18} aria-hidden="true" />
         </button>
-        <button type="button" aria-label="Contact sheet" title="Contact sheet" aria-pressed={sheet} onClick={() => update({ layout: "sheet" })}>
+        <button type="button" aria-label={settings.sheetLabel} title={settings.sheetLabel} aria-pressed={sheet} onClick={() => update({ layout: "sheet" })}>
           <Grid3x3 size={18} aria-hidden="true" />
         </button>
       </div>
@@ -146,7 +148,7 @@ export default function ArchiveViews({ archive, selection, storyCoverIds, onChan
       <button type="button" onClick={() => update({ picks: null, saved: null, month: null, year: null })}>Clear filters</button>
     </p>,
     prints: (colour || sheet) ? open => <Prints {...{ colour, sheet, tone, swatches, density, saved, picks, onlyPicks, open }}
-      selection={ordered} onTone={next => update({ tone: next }, true)}
+      selection={ordered} sheetLabel={settings.sheetLabel} onTone={next => update({ tone: next }, true)}
       onDensity={next => update({ density: String(next) }, true)} onPicks={() => update({ picks: onlyPicks ? null : "1" })} /> : undefined,
   });
 }

@@ -16,7 +16,8 @@ function frameAtCenter(frames: DOMRect[], height: number, requested: number) {
   return nearest + 1;
 }
 
-export function useExhibitionProjection(count: number, lightboxOpen: boolean) {
+export function useExhibitionProjection(selection: readonly unknown[], lightboxOpen: boolean) {
+  const count = selection.length;
   const viewRef = useRef<HTMLDivElement>(null);
   const navigate = useRef<((index: number) => void) | null>(null);
   const [current, setCurrent] = useState(0);
@@ -90,7 +91,7 @@ export function useExhibitionProjection(count: number, lightboxOpen: boolean) {
       reduced.removeEventListener?.("change", queue);
       window.cancelAnimationFrame(raf);
     };
-  }, [count]);
+  }, [selection]);
 
   useEffect(() => {
     if (lightboxOpen) return;

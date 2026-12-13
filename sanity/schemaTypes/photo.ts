@@ -5,7 +5,7 @@ import { PhotoUsageInput } from "../components/PhotoUsageInput";
 import { photoConditionOptions, photoSubjectOptions } from "../photoTaxonomy";
 
 const usageWarningQuery = `{
-  "pageCount": count(*[_type == "pageContent" && (references($publishedId) || references($draftId))]),
+  "pageCount": count(*[_type in ["pageContent", "exhibitionProgram", "yearbookSettings", "lightClockSettings", "atlasSettings"] && (references($publishedId) || references($draftId))]),
   "homepageCount": count(*[
     _type == "homepageLayout" &&
     (references($publishedId) || references($draftId))

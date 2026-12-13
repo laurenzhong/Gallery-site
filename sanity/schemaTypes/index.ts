@@ -10,6 +10,7 @@ import { siteSettingsType } from "./siteSettings";
 import { storyType } from "./story";
 import { siteCopyType } from "./siteCopy";
 import { mapRouteType } from "./mapRoute";
+import { galleryFeatureDocuments } from "./galleryFeatures";
 
 export const schemaTypes = [
   albumType,
@@ -17,6 +18,7 @@ export const schemaTypes = [
   homepageLayoutType,
   pageLayoutType,
   pageContentType,
+  ...galleryFeatureDocuments.map(({ type }) => type),
   placeType,
   photobalconyLayoutType,
   photoType,

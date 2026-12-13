@@ -9,6 +9,7 @@ export type CmsPhoto = {
   liveVideoUrl?: string | null;
   archiveHash?: string | null;
   archiveColours?: (string | null)[];
+  assetDate?: string | null;
   legacyPublicPath?: string;
   title: string;
   slug?: string;
@@ -341,7 +342,7 @@ export const cmsMapPhotoStopsQuery = `*[_type == "mapRoute" && isVisible != fals
 
 export function cmsMapRoutesQuery(onlyId?: string) {
   const selection = onlyId === undefined ? "" : ` && coalesce(sourceRouteId, "cms-" + _id) == ${JSON.stringify(onlyId)}`;
-  return `*[_type == "mapRoute" && isVisible != false${selection}] | order(_updatedAt desc) {
+  return `*[_type == "mapRoute" && isVisible != false${selection}] | order(coalesce(sortOrder,10000) asc, _updatedAt desc) {
   "id": _id,
   title,
   "slug": slug.current,
@@ -684,6 +685,7 @@ export function cmsCatalogQuery(page: CatalogPage, readPages: boolean) {
       defined(legacyId) => {legacyId},
       defined(altText) => {altText}, defined(caption) => {caption}, defined(credit) => {credit},
       ${page === "archive" ? `"archiveHash": image.asset->sha1hash,
+      "assetDate": image.asset->metadata.exif.DateTimeOriginal,
       defined(focalLength) => {focalLength},
       defined(place) && coalesce(geo.visibility, "exact") != "private" => {"place": place->{title}},
       geo.visibility == "private" => {"geo": {"visibility": "private"}},

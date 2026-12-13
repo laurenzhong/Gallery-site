@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import type { LightClockSettings } from "../../lib/galleryFeatures";
 import { revealDetailOnScroll } from "../../lib/revealOnScroll";
 import { large, thumb, type Frame, type OpenFrame } from "./catalog";
 import sunData from "./sun-data.json";
@@ -15,20 +16,8 @@ const stops = [
 const pad = (n: number) => String(n).padStart(2, "0");
 const minute = (photo: Frame) => Number(photo.at.slice(11, 13)) * 60 + Number(photo.at.slice(14, 16));
 
-// Twenty curated frames avoid flashing through bursts of near-identical shots.
-const curated = [
-  "18dee8", "4c50d3", "809edd", "6cf17f", "b64bc4", "c78657", "e032c6",
-  "750d98", "2a6c75", "aadd79", "5b62d1", "420ca1", "c5318c", "35b9c2",
-  "ded5df", "ee38fa", "885696", "2ee564", "e5e68c", "c37dc7",
-];
 const durationMs = 60_000;
 const reduced = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-function initialSelection(frames: Frame[]) {
-  const id = new URLSearchParams(window.location.search).get("photo") || "5b62d1";
-  const { hash } = frames.find(photo => photo.hash.startsWith(id) || photo.slug === id) ?? frames[0];
-  return { hash, previous: hash };
-}
 
 function timeLabel(seconds: number) {
   const n = Math.round(seconds / 60);
@@ -48,7 +37,7 @@ function phase(at: number, [dawnStart, dawnEnd, rise, set, duskStart, duskEnd]: 
 // Check both the asset and day so edits cannot silently change the location match.
 const windows: Record<string, { day: string; times: number[]; source: string }> = sunData;
 
-function clockModel(dated: Frame[]) {
+function clockModel(dated: Frame[], curated: string[]) {
   const frames = [...dated].sort((a, b) => a.at.slice(11).localeCompare(b.at.slice(11)));
   const byHash = new Map(frames.map((photo, i) => [photo.hash, i]));
   const minutes = frames.map(minute);
@@ -61,14 +50,13 @@ function clockModel(dated: Frame[]) {
     }, -1);
   }
 
-  // Keep published picks, then fill missing slots without repeating a photo.
-  const picks = curated.map(prefix => frames.findIndex(photo => photo.hash.startsWith(prefix)));
-  const indices = new Set(picks.filter(i => i >= 0));
-  picks.forEach((index, i) => {
-    if (index < 0 && indices.size < frames.length) {
-      indices.add(closestFrame(first + span * i / (picks.length - 1), indices));
-    }
-  });
+  // Keep valid picks. An empty or no longer playable reel samples the day.
+  const picks = curated.map(hash => byHash.get(hash));
+  const indices = new Set(picks.filter(i => i !== undefined));
+  const slots = indices.size < 2 ? 20 : picks.length;
+  for (let i = 0; i < slots && indices.size < Math.min(slots, frames.length); i++) {
+    if (picks[i] === undefined) indices.add(closestFrame(first + span * i / (slots - 1), indices));
+  }
   const reel = [...indices].sort((a, b) => a - b);
   const sunlight = frames.flatMap((photo, index) => {
     if (photo.photo.coordinateVisibility === "private") return [];
@@ -344,17 +332,26 @@ function Dial({ clock, index, activeStop, dragging, position, drag, select }: {
   );
 }
 
-export default function LightClock({ dated, onOpen, viewerOpen }: { dated: Frame[]; onOpen: OpenFrame; viewerOpen: boolean }) {
-  const clock = useMemo(() => clockModel(dated), [dated]);
+export default function LightClock({ dated, settings, onOpen, viewerOpen }: {
+  dated: Frame[]; settings: LightClockSettings; onOpen: OpenFrame; viewerOpen: boolean;
+}) {
+  const clock = useMemo(() => clockModel(dated, settings.reel), [dated, settings.reel]);
   const { frames, byHash, minutes, first, span, closestFrame, reel, filters } = clock;
-  const [selection, setSelection] = useState(() => initialSelection(frames));
-  const index = byHash.get(selection.hash) ?? 0;
-  const previous = byHash.get(selection.previous) ?? index;
+  const [shared] = useState(() => new URLSearchParams(location.search).get("photo"));
+  const opening = useMemo(() => {
+    const linked = shared && frames.find(photo => photo.hash.startsWith(shared) || photo.slug === shared);
+    if (linked) return linked.hash;
+    return settings.opening && byHash.has(settings.opening) ? settings.opening : frames[0].hash;
+  }, [frames, byHash, shared, settings.opening]);
+  // Live preview updates the opening frame until the visitor chooses a time.
+  const [selection, setSelection] = useState<{ hash: string; previous: string }>();
+  const index = byHash.get(selection?.hash ?? opening) ?? byHash.get(opening)!;
+  const previous = selection ? byHash.get(selection.previous) ?? index : index;
   const [dragMinute, setDragMinute] = useState<number | null>(null);
   const show = useCallback((i: number) => {
     const { hash } = frames[(i + frames.length) % frames.length];
-    setSelection(current => hash === current.hash ? current : { hash, previous: current.hash });
-  }, [frames]);
+    setSelection(current => hash === current?.hash ? current : { hash, previous: current?.hash ?? opening });
+  }, [frames, opening]);
   const { stage, pause, stop, playing, control } = useReel(show, reel);
   const select = useCallback((i: number) => {
     stop();
@@ -393,11 +390,11 @@ export default function LightClock({ dated, onOpen, viewerOpen }: { dated: Frame
 
   return (
     <div className="light-clock" style={style}>
-      <section className={dragging ? "clock light-stage scrubbing" : "clock light-stage"} ref={stage} aria-label="光影时钟">
+      <section className={dragging ? "clock light-stage scrubbing" : "clock light-stage"} ref={stage} aria-label={settings.name}>
         <div id="stage">
-          <ClockFrame photo={photo} playing={playing} open={() => { pause(); onOpen(photo, frames); }} />
+          <ClockFrame photo={photo} playing={playing} open={() => { pause(); show(current); onOpen(photo, frames); }} />
           <div className="id">
-            <div className="light-label"><em lang="en">Light Clock</em><span>光影时钟</span></div>
+            <div className="light-label"><em lang="en">{settings.title}</em><span>{settings.name}</span></div>
             <h1 aria-label={time}>
               {Array.from(time, (digit, i) => {
                 const changed = !dragging && digit !== prior[i];
@@ -420,8 +417,8 @@ export default function LightClock({ dated, onOpen, viewerOpen }: { dated: Frame
         <Dial clock={clock} index={current} activeStop={activeStop} dragging={dragging} position={position} select={select}
           drag={value => { stop(); setDragMinute(value); }} />
       </section>
-      <SolarPanel filters={filters} index={index} select={select} />
-      <section className="light-near" aria-label="相邻时刻">
+      {settings.showSolar && <SolarPanel filters={filters} index={index} select={select} />}
+      {settings.showNear && <section className="light-near" aria-label="相邻时刻">
         <div className="heading">
           <h2 ref={revealDetailOnScroll}>相邻时刻</h2>
           <small>按拍摄时间排序　 /　 {frames.length} 帧</small>
@@ -436,7 +433,7 @@ export default function LightClock({ dated, onOpen, viewerOpen }: { dated: Frame
             </button>
           ))}
         </div>
-      </section>
+      </section>}
       <a className="light-backlink" href="/exhibitions" lang="en">← Exhibitions</a>
     </div>
   );

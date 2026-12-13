@@ -1,11 +1,13 @@
-import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { useContext, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import type { Photo } from "../../data/photos";
 import type { RouteCoordinate } from "../../data/storyRoutes";
+import type { AtlasSettings } from "../../lib/atlasSettings";
+import { AtlasContext } from "../../lib/useGalleryFeatures";
 import { imageSrcSet, sizedImageUrl } from "../../lib/imageUrl";
 import { mapRouteHref } from "../../lib/mapRoutes";
 import { photoPath, photoSlug } from "../../lib/routes";
 import { revealOnScroll } from "../../lib/revealOnScroll";
-import { areaPhotos, captureTime, fieldArea, fieldAreas, fieldHref, illustrations, photoKey, type FieldArea } from "./locations";
+import { areaPhotos, captureTime, fieldArea, fieldAreas, fieldHref, photoKey, type FieldArea } from "./locations";
 import { canReturnToMap, replaceReadingPosition } from "./readerHistory";
 import { ascentM, distanceM, elevationM, km, numberLabel, stops } from "./track";
 import { ReaderNavigator } from "./ReaderNavigator";
@@ -28,16 +30,9 @@ export type ReaderEntry = {
   photo?: Photo;
   story?: string;
   crossLink?: string;
+  relatedStop?: number;
 };
 
-const notes = [
-  "从浪茄湾离开海岸，沿小径往北，向西湾出发。",
-  "小径绕过海岬，降至西湾。穿过海滩，再沿山坡往上走。",
-  "在咸田湾，沿着长长的沙滩横穿海湾。",
-  "从大浪村穿过，转向内陆。山路从这里通往赤径。",
-  "在赤径，山路贴着海湾延伸，随后是通往北潭凹的最后一段上坡。",
-  "小径与公路在北潭凹相遇，麦理浩径第二段在此结束。",
-];
 function photoTitle(photo: Photo) {
   return photo.title || photo.filename;
 }
@@ -48,7 +43,8 @@ function plainClick(event: MouseEvent<HTMLAnchorElement>) {
 
 // Only current publications can contribute photographs or stories. The story
 // router also accepts the cover's photo slug, including for duplicate assets.
-function collect(photos: Photo[], storyCoverIds: string[] | undefined, params: URLSearchParams) {
+function collect(photos: Photo[], storyCoverIds: string[] | undefined, params: URLSearchParams,
+  stations: AtlasSettings["stations"], trailAvailable: boolean) {
   const covers = storyCoverIds && new Set(storyCoverIds);
   const stories = new Map<string, string>();
   const byKey = new Map<string, Photo>();
@@ -64,14 +60,14 @@ function collect(photos: Photo[], storyCoverIds: string[] | undefined, params: U
   const area = (match && fieldArea(match)) || explicit;
   const trail = area === "maclehose";
   const entries: ReaderEntry[] = [];
-  const available = new Set<FieldArea>(["maclehose"]);
+  const available = new Set<FieldArea>();
   for (const photo of byKey.values()) {
     const region = fieldArea(photo);
     if (region) available.add(region);
   }
   if (!trail) for (const photo of areaPhotos(photos, area)) {
     const key = photoKey(photo);
-    const stop = illustrations.indexOf(key);
+    const stop = trailAvailable ? stations.findIndex(station => station.photo === key) : -1;
     entries.push({
       photo, title: photoTitle(photo), story: stories.get(key),
       label: captureTime(photo).slice(0, 16).replace("T", "　"),
@@ -79,14 +75,17 @@ function collect(photos: Photo[], storyCoverIds: string[] | undefined, params: U
       mapHref: `/map?map-photo=${encodeURIComponent(key)}#map-views`,
       note: photo.caption || "",
       crossLink: stop < 0 ? undefined : `/field-notes?stop=${stop}`,
+      relatedStop: stop < 0 ? undefined : stop,
     });
   }
-  if (trail) stops.forEach((stop, i) => {
-    const photo = byKey.get(illustrations[i]);
+  if (trail && trailAvailable) stops.forEach((stop, i) => {
+    // Only copy and illustration are editable. GPX anchors always follow the original stations.
+    const station = stations[i];
+    const photo = station.photo ? byKey.get(station.photo) : undefined;
     entries.push({
-      photo, title: stop.localTitle || stop.title, story: stories.get(illustrations[i]),
-      label: `${stop.title}　·　${km(distanceM[stop.trackIndex])} km　·　${elevationM[stop.trackIndex]} m`,
-      note: notes[i], coordinate: stop.coordinate, crossLink: photo && fieldHref(photo),
+      photo, title: station.localTitle || stop.localTitle || station.title || stop.title, story: photo && stories.get(photoKey(photo)),
+      label: `${station.title || stop.title}　·　${km(distanceM[stop.trackIndex])} km　·　${elevationM[stop.trackIndex]} m`,
+      note: station.note, coordinate: stop.coordinate, crossLink: photo && fieldHref(photo),
       mapHref: mapRouteHref("maclehose-section-2", stop.id),
     });
   });
@@ -97,11 +96,12 @@ function collect(photos: Photo[], storyCoverIds: string[] | undefined, params: U
 }
 
 export function FieldReader({ photos, onOpen, storyCoverIds, viewedPhotoId, restoredPhotoId }: ReaderProps) {
+  const { stations, areas, trailAvailable, trailTitle, trailIntro } = useContext(AtlasContext);
   // Opening the gallery temporarily replaces the URL with /photos/:slug.
   const [params, setParams] = useState(() => new URLSearchParams(window.location.search));
   const [fromMap] = useState(canReturnToMap);
   const { area, available, entries, start, trail } = useMemo(
-    () => collect(photos, storyCoverIds, params), [photos, storyCoverIds, params],
+    () => collect(photos, storyCoverIds, params, stations, trailAvailable), [photos, storyCoverIds, params, stations, trailAvailable],
   );
   const selection = entries.flatMap(entry => entry.photo ?? []);
   const previousPhoto = useRef(viewedPhotoId ?? restoredPhotoId);
@@ -120,6 +120,9 @@ export function FieldReader({ photos, onOpen, storyCoverIds, viewedPhotoId, rest
     });
     return () => cancelAnimationFrame(frame);
   }, [entries, trail, viewedPhotoId]);
+  if (trail && !trailAvailable) return <section className="fn-reader" lang="zh-CN">
+    <div className="fn-inner fn-mast"><p role="status">这条路线暂未开放。<a href="/map">返回地图 ↗</a></p></div>
+  </section>;
   const mapHref = trail ? mapRouteHref("maclehose-section-2") : "/map";
   function switchArea(area: FieldArea) {
     const next = replaceReadingPosition({ area });
@@ -129,8 +132,9 @@ export function FieldReader({ photos, onOpen, storyCoverIds, viewedPhotoId, rest
   }
   const toolbar = <div className="fn-toolbar">
     <select aria-label="切换地区和路线" value={area} onChange={event => switchArea(event.currentTarget.value as FieldArea)}>
-      {Object.entries(fieldAreas).map(([key, name]) =>
-        <option key={key} value={key} disabled={!available.has(key as FieldArea)}>{name}</option>)}
+      {trailAvailable && <option value="maclehose">{trailTitle}</option>}
+      {areas.map(({ id, label }) =>
+        <option key={id} value={id} disabled={!available.has(id)}>{label}</option>)}
     </select>
     {fromMap && <button type="button" onClick={() => window.history.back()}>← 返回原地图</button>}
     <a href={mapHref}>地图总览 ↗</a>
@@ -139,16 +143,16 @@ export function FieldReader({ photos, onOpen, storyCoverIds, viewedPhotoId, rest
     <div className="fn-inner">
       <header className="fn-mast">
         <small lang="en">FIELD NOTES　/　{trail ? "MACLEHOSE TRAIL · 02" : "PHOTO LOCATIONS"}</small>
-        <h1>{fieldAreas[area]}</h1>
+        <h1>{trail ? trailTitle : areas.find(item => item.id === area)?.label ?? fieldAreas[area]}</h1>
       </header>
       <p className="fn-lead">{trail
-        ? `浪茄湾至北潭凹　·　${entries.length} 站　·　累计爬升 ${ascentM} 米。海拔取自 GPX，站点配图与拍摄位置可能不同。`
+        ? `${trailIntro}　·　${entries.length} 站　·　累计爬升 ${ascentM} 米。海拔取自 GPX，站点配图与拍摄位置可能不同。`
         : `按拍摄时间排列的 ${entries.length} 张照片。点位来自作品公开坐标，连续点按同一标记可切换照片。`}</p>
       {entries.length ? <div className="fn-spread">
         <ReaderNavigator key={area} entries={entries} trail={trail} start={start}
           overview={!params.has("photo") && !params.has("stop")}>{toolbar}</ReaderNavigator>
         <div className="fn-pages">
-          {entries.map(({ title, label, photo, note, story, crossLink }, i) => {
+          {entries.map(({ title, label, photo, note, story, crossLink, relatedStop }, i) => {
             return <article className="fn-page" key={trail ? stops[i].id : photo!.id}>
               <small>{numberLabel(i)}　/　{label || "拍摄时间未记录"}</small>
               <h2>{title}</h2>
@@ -173,7 +177,7 @@ export function FieldReader({ photos, onOpen, storyCoverIds, viewedPhotoId, rest
                 {story && <a href={`/stories/${encodeURIComponent(story)}`}>读手记 ↗</a>}
                 {crossLink && <a href={crossLink} onClick={event => {
                   if (!plainClick(event)) return;
-                  const next = replaceReadingPosition(trail ? { photo } : { stop: illustrations.indexOf(photoKey(photo)) });
+                  const next = replaceReadingPosition(relatedStop === undefined ? { photo } : { stop: relatedStop });
                   if (!next) return;
                   event.preventDefault();
                   setParams(next);
@@ -184,7 +188,7 @@ export function FieldReader({ photos, onOpen, storyCoverIds, viewedPhotoId, rest
         </div>
       </div> : <>
         {toolbar}
-        <p role="status">这里尚无公开拍摄点。<a href="/field-notes">查看麦理浩径 ↗</a></p>
+        <p role="status">这里尚无公开拍摄点。{trailAvailable && <a href="/field-notes">查看{trailTitle} ↗</a>}</p>
       </>}
     </div>
   </section>;
