@@ -44,6 +44,7 @@ type LandscapeSectionProps = {
   prioritizeFirst?: boolean;
   showSelectedThumbnail?: boolean;
   deferAutoplayUntilLoad?: boolean;
+  autoplayThreshold?: number;
   galleryJpegWidths?: readonly number[];
 };
 
@@ -59,6 +60,7 @@ export function LandscapeSection({
   prioritizeFirst = false,
   showSelectedThumbnail = false,
   deferAutoplayUntilLoad = false,
+  autoplayThreshold = 0.25,
   galleryJpegWidths,
 }: LandscapeSectionProps) {
   const [activeIndex, setActiveIndex] = useState(0);
@@ -104,13 +106,13 @@ export function LandscapeSection({
     if (!photo) return undefined;
 
     const observer = new IntersectionObserver(
-      ([entry]) => setIsInView(entry.intersectionRatio >= 0.25),
-      { threshold: 0.25 },
+      ([entry]) => setIsInView(entry.intersectionRatio >= autoplayThreshold),
+      { threshold: autoplayThreshold },
     );
 
     observer.observe(photo);
     return () => observer.disconnect();
-  }, []);
+  }, [autoplayThreshold]);
 
   useEffect(() => {
     if (!isInView || isPaused || hasFocus || galleryPaused || !hasMultiplePhotos || !activeImageSettled) return;

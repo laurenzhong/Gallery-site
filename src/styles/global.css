@@ -944,21 +944,35 @@ html[data-entry-route="balcony"] #root:empty::before {
   }
 }
 
+.gallery-rail-stage {
+  --gallery-scroll-span: 62.5svh;
+  --gallery-inset: 30svh;
+}
+
 .gallery-rail-stage--active {
-  --gallery-scroll-span: 50svh;
   --gallery-pin-height: var(--gallery-rail-height);
+  --gallery-pin-top: clamp(0px, var(--gallery-inset), calc(100svh - var(--gallery-pin-height)));
   overflow-anchor: none;
   min-height: calc(var(--gallery-frame-height) + min(var(--gallery-scroll-span), var(--gallery-horizontal-distance)) * var(--gallery-scroll-range));
 }
 
 .gallery-rail-stage--active > .gallery-rail-stage-frame {
   position: sticky;
-  top: clamp(0px, 30svh, calc(100svh - var(--gallery-pin-height)));
+  top: var(--gallery-pin-top);
 }
 
-@media (max-width: 960px) and (pointer: coarse) {
+/* Match fragment navigation in the initial document and after measurement. */
+.gallery-rail-stage .collection-section {
+  scroll-margin-top: var(--gallery-pin-top, var(--gallery-inset));
+}
+
+@media (max-width: 640px), (max-width: 960px) and (pointer: coarse) {
+  .gallery-rail-stage {
+    --gallery-scroll-span: 108svh;
+    --gallery-inset: 23svh;
+  }
+
   .gallery-rail-stage--active {
-    --gallery-scroll-span: 92svh;
     --gallery-pin-height: var(--gallery-frame-height);
   }
 }
@@ -980,6 +994,11 @@ html[data-entry-route="balcony"] #root:empty::before {
 
 .gallery-rail--square .rail-photo {
   width: clamp(310px, 24.6vw, 322px);
+}
+
+.gallery-rail--vertical-input .rail-photo {
+  background-position: center;
+  background-size: cover;
 }
 
 .gallery-rail--mixed .rail-photo {

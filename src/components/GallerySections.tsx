@@ -9,7 +9,7 @@ import { DocumentPrintFormats } from "../lib/printFormats";
 import { enablePinnedGalleryScroll } from "../lib/pinnedGalleryScroll";
 import { revealOnScroll } from "../lib/revealOnScroll";
 import { LandscapeSection } from "./LandscapeSection";
-import { GalleryThumbnail, HomepagePhotoLoading } from "./GalleryThumbnail";
+import { GalleryThumbnail, GalleryThumbnailsPaused, HomepagePhotoLoading } from "./GalleryThumbnail";
 import { PanoramaGallery } from "./PanoramaGallery";
 import { FeaturedExhibition } from "./FeaturedExhibition";
 
@@ -81,6 +81,50 @@ function GalleryRail({
   const railRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<HTMLDivElement>(null);
+  const paused = useContext(GalleryThumbnailsPaused);
+
+  useEffect(() => {
+    const rail = railRef.current;
+    if (!scrollWithVerticalInput || !rail || paused || !window.IntersectionObserver) return;
+
+    // The viewport observer cannot see through the rail's clipped edges.
+    // Warm small prints on either side, leaving full images to the normal queue.
+    const frames = Array.from(rail.querySelectorAll<HTMLButtonElement>(".rail-photo"));
+    const prepare = (frame: HTMLButtonElement, index: number) => {
+      if (frame.style.backgroundImage || frame.querySelector("img")?.naturalWidth) return;
+      const photo = group.photos[index];
+      if (!photo) return;
+      const preview = photo.previewSrc || sizedImageUrl(photo.src, 160, 72);
+      if (preview !== photo.src) frame.style.backgroundImage = `url(${JSON.stringify(preview)})`;
+    };
+    const across = new IntersectionObserver(entries => {
+      for (const { target, isIntersecting } of entries) {
+        if (!isIntersecting) continue;
+        across.unobserve(target);
+        const frame = target as HTMLButtonElement;
+        prepare(frame, frames.indexOf(frame));
+      }
+    }, { root: rail, rootMargin: "0px 540px" });
+
+    let warm: number | undefined;
+    const approach = new IntersectionObserver(([entry]) => {
+      window.clearTimeout(warm);
+      if (!entry.isIntersecting) {
+        across.disconnect();
+        return;
+      }
+      frames.forEach(frame => across.observe(frame));
+      // A quick swipe can cross a short sequence in less than one round trip.
+      if (frames.length <= 8) warm = window.setTimeout(() => frames.forEach(prepare), 850);
+    }, { rootMargin: "280px 0px" });
+    approach.observe(rail);
+    return () => {
+      window.clearTimeout(warm);
+      approach.disconnect();
+      across.disconnect();
+      frames.forEach(frame => frame.style.removeProperty("background-image"));
+    };
+  }, [scrollWithVerticalInput, group.photos, paused]);
 
   useEffect(() => {
     const rail = railRef.current;
@@ -98,12 +142,15 @@ function GalleryRail({
     };
 
     attachScroll();
+    if (!window.scrollY && location.hash.slice(1) === group.id) {
+      document.getElementById(group.id)?.scrollIntoView({ behavior: "instant" });
+    }
     motion.addEventListener("change", attachScroll);
     return () => {
       motion.removeEventListener("change", attachScroll);
       disableScroll?.();
     };
-  }, [scrollWithVerticalInput, group.photos.length]);
+  }, [scrollWithVerticalInput, group.id, group.photos.length]);
 
   const gallery = (
     <section
@@ -486,6 +533,7 @@ export function PageSections({
               photos={section.photos}
               description={section.description}
               prioritizeFirst={section === firstCarousel}
+              autoplayThreshold={home && isQuietRail(sections[index + 1]) ? 0.5 : undefined}
               showSelectedThumbnail={home && section.slotKey === "city"}
               galleryJpegWidths={home && section.slotKey === "city" ? homeGalleryJpegWidths.city : undefined}
               deferAutoplayUntilLoad={home}
@@ -703,6 +751,7 @@ export function GallerySections({ photos, homepageLayout, onOpen }: GallerySecti
         title={groups[0].title}
         photos={groups[0].photos}
         prioritizeFirst
+        autoplayThreshold={0.5}
         deferAutoplayUntilLoad
         onOpen={onOpen}
       />
