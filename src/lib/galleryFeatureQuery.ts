@@ -27,10 +27,15 @@ export function galleryFeatureQuery(keys: GalleryFeatureKey[] = galleryFeatureKe
   const fields = keys.map(key => {
     const document = `*[_id == "${key}" && _type == "${key}"][0]${projections[key]}`;
     if (key === "atlasSettings") {
-      // Route visibility and stop names always come from the existing GPX editor.
+      // Only the six story anchors are chapters. Manual attachments are not
+      // displayed when the route is configured to select photos by GPS.
+      const stationIds = galleryDefaults.atlasSettings.stations.map(station => station.id);
       return `"atlasSettings": {...coalesce(${document}, {}), "trail": *[
         _type == "mapRoute" && sourceRouteId == "maclehose-section-2" && isVisible != false
-      ][0]{ "stops": stops[]{"id": _key, title, localTitle} }}`;
+      ][0]{ "stops": stops[_key in ${JSON.stringify(stationIds)}]{
+        "id": _key, title, localTitle, time, note,
+        "extraPhotos": select(^.photoSelection != "gps" => photos[]${hash})
+      } }}`;
     }
     return `"${key}": ${document}`;
   });

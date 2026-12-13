@@ -15,7 +15,10 @@ export type AtlasSettings = {
   showStats: boolean; showTrailCard: boolean; trailAvailable: boolean;
   trailTitle: string; trailIntro: string; trailCover?: string;
   areas: { id: Region; label: string }[];
-  stations: { id: string; title: string; localTitle: string; photo?: string; note: string }[];
+  stations: {
+    id: string; title: string; localTitle: string; photo?: string; note: string;
+    time?: string; routeNote?: string; extraPhotos?: string[];
+  }[];
 };
 
 export const atlasDefaults: AtlasSettings = {

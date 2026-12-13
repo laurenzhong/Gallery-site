@@ -26,7 +26,7 @@ export function TrailRouteExperiment({ photos, onOpen, publicStory = false }: Tr
       <header className="trail-route-summary trail-route-summary--status">
         <div className="trail-route-status">
           <h1>Route story</h1>
-          <p role="status">{status === "loading" ? "Loading route story…" : status === "error" ? "This route story could not be loaded." : "That route story is unavailable."}</p>
+          {status !== "loading" && <p role="status">{status === "error" ? "This route story could not be loaded." : "That route story is unavailable."}</p>}
           {status === "error" && <button type="button" onClick={retry}>Retry</button>}
         </div>
         <nav className="trail-route-toolbar" aria-label="Route story navigation">

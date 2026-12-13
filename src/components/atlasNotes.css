@@ -80,6 +80,13 @@
 }
 .atlas-notes__area select { appearance: none; padding-inline: 22px; }
 .atlas-v2 .map-hub-demo__map-label .atlas-route-picker { flex: 1 1 auto; max-width: 18rem; }
+.atlas-route-distance {
+  font: 13px/1.5 system-ui, sans-serif;
+  color: #566459;
+  text-transform: none;
+  letter-spacing: normal;
+  white-space: nowrap;
+}
 .atlas-v2 .atlas-toolbar .atlas-visible-count {
   position: static;
   background: none;

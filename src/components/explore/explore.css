@@ -22,6 +22,11 @@
 .explore-room :where(button, select) { border: 0; background: none; padding: 0; text-align: inherit; }
 .explore-room :where(select) { background: var(--paper); }
 .explore-room :where(a, button):focus-visible { outline: 2px solid #287569; outline-offset: 3px; }
+.explore-room[data-room="light-clock"] {
+  --paper: #101214;
+  --ink: #f6f4ef;
+  --line: #ffffff3b;
+}
 .explore-room[data-room="light-clock"] :focus-visible { outline-color: #8de5de; }
 .explore-room :where(h1, h2, h3, p, figure) { margin: 0; font-weight: 400; }
 .explore-room :where(h1, h2, h3) {

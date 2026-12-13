@@ -7,7 +7,19 @@ export function isSanityConfigured() {
   return Boolean(projectId && dataset);
 }
 
-export async function fetchCms<T>(query: string): Promise<T> {
+// Share concurrent reads only. Once settled, a new visit checks publication
+// and visibility again, even if the last response failed.
+const inFlight = new Map<string, Promise<unknown>>();
+
+export function fetchCms<T>(query: string): Promise<T> {
+  const active = inFlight.get(query);
+  if (active) return active as Promise<T>;
+  const request = readCms<T>(query).finally(() => inFlight.delete(query));
+  inFlight.set(query, request);
+  return request;
+}
+
+async function readCms<T>(query: string): Promise<T> {
   if (!isSanityConfigured()) throw new Error("Sanity is not configured");
 
   const url = import.meta.env.DEV

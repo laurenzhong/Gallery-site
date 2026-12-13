@@ -3,6 +3,17 @@ import App from "./App";
 import "./styles/global.css";
 import "./styles/motion.css";
 import { referringStoryUrl } from "./lib/routes";
+import { migratedStoryUrl } from "./lib/routeStoryLinks";
+
+const storyUrl = migratedStoryUrl(new URL(location.href));
+if (storyUrl) history.replaceState(history.state, "", storyUrl);
+
+// Start code that would otherwise wait behind the first catalogue query.
+if (/^\/field-notes\/?$/.test(location.pathname)) {
+  void import("./components/fieldReader/FieldReader").catch(() => {});
+} else if (/^\/stories\/[^/]+\/?$/.test(location.pathname) && !window.__storyDocument) {
+  void import("./components/StoryDetail").catch(() => {});
+}
 
 // Preserve bookmarks and saved filters when entering the merged archive.
 if (/^\/(colors|contact-sheet)\/?$/.test(location.pathname)) {

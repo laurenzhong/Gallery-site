@@ -1,8 +1,9 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { LocateFixed, Maximize, Minus, Plus } from "lucide-react";
 import type { RouteCoordinate } from "../../data/storyRoutes";
 import { atlasTileSources } from "../../lib/mapTileSources";
 import type { ReaderEntry } from "./FieldReader";
-import { clamp, numberLabel, track, type TrackSample } from "./track";
+import { clamp, numberLabel, routeDistances, track, type TrackSample } from "./track";
 
 type MapProps = {
   entries: ReaderEntry[];
@@ -74,10 +75,11 @@ export function ReaderMap({ entries, current, sample, overview, onMode, onJump }
 
   const points = useMemo(() => entries.map(entry => project(entry.coordinate)), [entries]);
   const trail = !!sample;
+  const distances = sample && routeDistances(sample.metres);
   const bounds = useMemo(() => extent(trail ? path : points), [points, trail]);
   const fit = clamp(Math.floor(Math.log2(Math.min(
     Math.max(60, width - 70) / Math.max(bounds.width, 1e-6),
-    Math.max(56, height - 124) / Math.max(bounds.height, 1e-6),
+    Math.max(56, height - (trail && height < 255 ? 96 : 124)) / Math.max(bounds.height, 1e-6),
   ) / 256)), 8, 17);
   const z = clamp(fit + (overview ? 0 : offset), 8, 18);
   const scale = 256 * 2 ** z;
@@ -86,7 +88,8 @@ export function ReaderMap({ entries, current, sample, overview, onMode, onJump }
   const cursor = project(coordinate);
   const center = overview ? bounds : cursor;
   const viewLeft = center.x * scale - width / 2;
-  const viewTop = center.y * scale - (height / 2 + (overview ? 15 : 0));
+  // Centre the small map between the legend and the attribution strip.
+  const viewTop = center.y * scale - (height / 2 + (overview || (trail && height < 255) ? 18 : 0));
   const line = useMemo(() => trail ? path.map(point =>
     `${(point.x * scale - x).toFixed(2)},${(point.y * scale - y).toFixed(2)}`).join(" ") : "", [trail, scale, x, y]);
   const groups = useMemo(() => cluster(points, current, scale), [points, current, scale]);
@@ -124,11 +127,18 @@ export function ReaderMap({ entries, current, sample, overview, onMode, onJump }
         })}
       </div>
     </div>}
-    {trail && <div className="fn-key"><span>已走</span><span>余程</span></div>}
-    <div className="fn-controls">
-      <button type="button" className="fn-overview" onClick={() => { setOffset(1); onMode(!overview); }}>{overview ? "跟随" : "总览"}</button>
-      <button type="button" aria-label="放大" disabled={z >= 18} onClick={() => zoom(1)}>+</button>
-      <button type="button" aria-label="缩小" disabled={z <= 8} onClick={() => zoom(-1)}>−</button>
+    {distances && <div className="fn-key">
+      <span>已走 <b>{distances.travelled} km</b></span>
+      <span>余程 <b>{distances.remaining} km</b></span>
+    </div>}
+    <div className="fn-controls" role="group" aria-label="地图视图">
+      <button type="button" className="fn-overview" title={overview ? "跟随当前阅读位置" : "查看全部站点"}
+        onClick={() => { setOffset(1); onMode(!overview); }}>
+        {overview ? <LocateFixed size={16} aria-hidden="true" /> : <Maximize size={15} aria-hidden="true" />}
+        {overview ? "跟随" : "总览"}
+      </button>
+      <button type="button" aria-label="放大" disabled={z >= 18} onClick={() => zoom(1)}><Plus size={18} aria-hidden="true" /></button>
+      <button type="button" aria-label="缩小" disabled={z <= 8} onClick={() => zoom(-1)}><Minus size={18} aria-hidden="true" /></button>
     </div>
     <a className="fn-credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">
       © OpenStreetMap contributors

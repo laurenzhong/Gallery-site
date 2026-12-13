@@ -113,6 +113,10 @@ function atlasSettings(doc: Fields): AtlasSettings {
       return {
         id: station.id, title: text(stop?.title, station.title), localTitle: text(stop?.localTitle, station.localTitle),
         note: text(item?.note, station.note), photo: item ? photoHash(item.photo) : station.photo,
+        ...(stop && {
+          time: text(stop.time) || undefined, routeNote: text(stop.note) || undefined,
+          extraPhotos: hashes(stop.extraPhotos),
+        }),
       };
     }),
   };

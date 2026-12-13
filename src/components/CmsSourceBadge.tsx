@@ -5,13 +5,13 @@ type CmsSourceBadgeProps = {
 };
 
 export function CmsSourceBadge({ content }: CmsSourceBadgeProps) {
-  if (!import.meta.env.DEV) {
+  if (!import.meta.env.DEV || content.isLoading) {
     return null;
   }
 
-  const { source, photos, isLoading, error } = content;
+  const { source, photos, error } = content;
   const count = photos.length;
-  const stateClass = error ? "is-error" : isLoading ? "is-loading" : `is-${source}`;
+  const stateClass = error ? "is-error" : `is-${source}`;
 
   return (
     <div className="cms-source-badge" data-state={stateClass} role="status" aria-live="polite">
@@ -20,7 +20,6 @@ export function CmsSourceBadge({ content }: CmsSourceBadgeProps) {
         CMS: <strong>{source}</strong>
       </span>
       <span className="cms-source-badge__count">{count} photos</span>
-      {isLoading && <span className="cms-source-badge__hint">loading…</span>}
       {error && <span className="cms-source-badge__hint">error: {error}</span>}
     </div>
   );

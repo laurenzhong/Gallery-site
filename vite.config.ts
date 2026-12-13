@@ -74,7 +74,7 @@ function fontPreloadPlugin(): Plugin {
 }
 
 // Start route-specific JS and CSS alongside the shell on direct navigation.
-function routeAssetPreloadPlugin(mapCatalogUrl: string | undefined): Plugin {
+function routeAssetPreloadPlugin(mapDataUrls: string[]): Plugin {
   return {
     name: 'route-asset-preload',
     apply: 'build',
@@ -122,8 +122,8 @@ function routeAssetPreloadPlugin(mapCatalogUrl: string | undefined): Plugin {
         : '<link rel="modulepreload" crossorigin href="/' + file + '">')
       const geography = Object.values(bundle).find(file => file.type === 'asset' && file.names.includes('east-asia.svg'))
       if (geography) atlasLinks.push('<link id="atlas-geography-preload" rel="preload" as="image" fetchpriority="high" href="/' + geography.fileName + '">')
-      if (mapCatalogUrl) {
-        atlasLinks.push('<link rel="preload" as="fetch" crossorigin href="' + mapCatalogUrl.replaceAll('&', '&amp;') + '">')
+      for (const url of mapDataUrls) {
+        atlasLinks.push('<link rel="preload" as="fetch" crossorigin href="' + url.replaceAll('&', '&amp;') + '">')
       }
       const atlasHtml = String(html.source)
         .replace(/<script id="gallery-cms-preload"[^>]*>[\s\S]*?<\/script>/, '')
@@ -201,6 +201,7 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
           candidates: spec.widths.map(width => suffix(width) + ' ' + width + 'w') })
       }
       const mapUrl = JSON.stringify(galleryReadQueryUrl(projectId, dataset, cmsCatalogQuery("map", usePageContent)))
+      const atlasUrl = JSON.stringify(galleryReadQueryUrl(projectId, dataset, galleryFeatureQuery(["atlasSettings"])))
       const archiveUrl = JSON.stringify(galleryReadQueryUrl(projectId, dataset, cmsCatalogQuery("archive", usePageContent)))
       const journalUrl = JSON.stringify(galleryReadQueryUrl(projectId, dataset, cmsJournalQuery(usePageContent)))
       return [
@@ -239,7 +240,8 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
             }
           } catch { /* Private browsing can disable storage. */ }
         } else if (path === '/map' || path === '/map/route' || path === '/field-notes') {
-          if (path === '/map') {
+          if (path !== '/map/route' || params.get('route') === 'maclehose-section-2') {
+            preload(${atlasUrl});
             const tiles = document.createElement('link');
             tiles.rel = 'preconnect';
             tiles.href = 'https://tile.openstreetmap.de';
@@ -439,8 +441,9 @@ export default defineConfig(async ({ mode, command, isSsrBuild }): Promise<UserC
       },
       dropWoffFallback(),
       fontPreloadPlugin(),
-      routeAssetPreloadPlugin(env.VITE_SANITY_PROJECT_ID && galleryReadQueryUrl(env.VITE_SANITY_PROJECT_ID,
-        env.VITE_SANITY_DATASET ?? 'production', cmsCatalogQuery('map', env.VITE_PAGE_CONTENT_MODE !== 'stable'))),
+      routeAssetPreloadPlugin(env.VITE_SANITY_PROJECT_ID ? [
+        cmsCatalogQuery('map', env.VITE_PAGE_CONTENT_MODE !== 'stable'), galleryFeatureQuery(['atlasSettings']),
+      ].map(query => galleryReadQueryUrl(env.VITE_SANITY_PROJECT_ID, env.VITE_SANITY_DATASET ?? 'production', query)) : []),
       cmsPreloadPlugin(env.VITE_SANITY_PROJECT_ID, env.VITE_SANITY_DATASET ?? 'production', env.VITE_PAGE_CONTENT_MODE, useImageCdn, images ?? undefined),
     ],
     server: {

@@ -2,6 +2,7 @@ import { useContext } from "react";
 import type { Photo } from "../data/photos";
 import { ArrowUpRight, ChevronDown, MapPin } from "lucide-react";
 import { sizedImageUrl } from "../lib/imageUrl";
+import { revealDetailOnScroll } from "../lib/revealOnScroll";
 import { AtlasContext } from "../lib/useGalleryFeatures";
 import { photoKey, type FieldArea } from "./fieldReader/locations";
 
@@ -23,7 +24,24 @@ export function AtlasPlacePicker({ collections, value, onChange }: {
   </label>;
 }
 
-export function AtlasNotes({ photos }: { photos: Photo[] }) {
+// Both the document and interactive map can show the introduction and archive link
+// before the current catalogue authorizes individual images and their counts.
+export function AtlasOverview({ photos, locatedCount }: { photos?: Photo[]; locatedCount?: number }) {
+  const { intro, showStats } = useContext(AtlasContext);
+  const originals = photos && new Set(photos.map(photoKey)).size;
+  return <aside className="map-hub-demo__sidebar" aria-label="Photo archive overview">
+    {photos && <AtlasNotes photos={photos} />}
+    <p className="map-hub-demo__copy" role={photos ? undefined : "status"}>{intro}</p>
+    {photos && showStats && <div className="map-hub-demo__stats" ref={revealDetailOnScroll}>
+      <div><strong>{photos.length}</strong><span>records</span></div>
+      <div><strong>{locatedCount}</strong><span>on map</span></div>
+      <div><strong>{new Set(photos.map(photo => photo.category)).size}</strong><span>categories</span></div>
+    </div>}
+    <a className="map-hub-demo__text-link" href="/archive">全部作品{photos && ` · ${originals} 张`} <span aria-hidden="true">↗</span></a>
+  </aside>;
+}
+
+function AtlasNotes({ photos }: { photos: Photo[] }) {
   const { trailAvailable, showTrailCard, trailCover, trailTitle, stations } = useContext(AtlasContext);
   if (!trailAvailable || !showTrailCard) return null;
   // Resolve both the cover and fallback against the current public catalogue.
@@ -32,7 +50,7 @@ export function AtlasNotes({ photos }: { photos: Photo[] }) {
   return <div className="atlas-notes">
     <a className="atlas-notes__walk" href="/field-notes">
       {cover && <img src={sizedImageUrl(cover.src, 640)} alt="" />}
-      <span><small>路线跟读 · {stations.length} 站</small><strong>{trailTitle}</strong></span>
+      <span><small>路线故事 · {stations.length} 站</small><strong>{trailTitle}</strong></span>
       <ArrowUpRight size={20} aria-hidden="true" />
     </a>
   </div>;

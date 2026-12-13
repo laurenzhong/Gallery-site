@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { Header } from "./components/Header";
 import { AtlasHeading } from "./components/AtlasHeading";
-import { AtlasPlacePicker } from "./components/AtlasNotes";
+import { AtlasOverview, AtlasPlacePicker } from "./components/AtlasNotes";
 import { atlasStart, regionalChart } from "./lib/atlasCharts";
 import { adaptCatalog, type CatalogDocuments } from "./lib/galleryContent";
 import { buildPhotoStops, getPhotoMapBounds } from "./lib/photoMapData";
@@ -63,7 +63,6 @@ export function atlasDocumentMarkup(chartUrl: string, overview?: Overview) {
               {/* Reserve the same toolbar row before Leaflet measures the chart. */}
               <div className="atlas-toolbar">
                 <AtlasPlacePicker collections={new Map()} value="" onChange={() => {}} />
-                <output className="atlas-visible-count">正在加载照片…</output>
               </div>
               <div className="map-hub-demo__map-frame"><div className="photo-map-experiment__stage">
                 <div className="photo-map-experiment__map-wrap atlas-document-chart">
@@ -89,7 +88,7 @@ export function atlasDocumentMarkup(chartUrl: string, overview?: Overview) {
                 </div>
               </div></div>
             </div>
-            <aside className="map-hub-demo__sidebar"><p role="status">Loading the photo archive…</p></aside>
+            <AtlasOverview />
           </section>
         </article>
       </article>

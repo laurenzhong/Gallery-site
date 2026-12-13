@@ -305,8 +305,13 @@ main.atlas-main {
 
 .atlas-main > .map-hub-demo { margin-top: 0; }
 .journal-main:has(.journal-loading) + .site-footer,
-main:has(> .site-route-loading, > .balcony-hero[role="status"]) + .site-footer {
+main:has(> .site-route-pending, > .site-route-loading, > .balcony-hero[role="status"]) + .site-footer {
   display: none;
+}
+
+.atlas-main:has(> .site-route-pending) {
+  background: #f6f5ef;
+  min-height: calc(100svh - var(--header-h));
 }
 
 .site-route-loading {
@@ -3281,13 +3286,6 @@ html[data-entry-route="balcony"] #root:empty::before {
 
 .story-detail-page .detail-hero h1 { text-wrap: balance; }
 
-.journal-loading {
-  width: min(1120px, calc(100% - 40px));
-  min-height: clamp(320px, 50vw, 480px);
-  margin: 0 auto 64px;
-  background: #151515;
-}
-
 .story-detail-inline-image { margin: 0; min-width: 0; }
 .story-detail-inline-image img { display: block; max-width: 100%; height: auto; }
 
@@ -4008,4 +4006,3 @@ html[data-entry-route="balcony"] #root:empty::before {
   line-height: 1.4;
   text-transform: uppercase;
 }
-.photo-map-experiment-loading { min-height: calc(100vh - var(--header-h)); margin-top: var(--header-h); padding: 20vh 8vw; background: #e8e2d5; color: #6f756c; font: 12px "JetBrains Mono", monospace; letter-spacing: .1em; text-transform: uppercase; }

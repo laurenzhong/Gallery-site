@@ -1,15 +1,13 @@
 import { maclehoseSection2 } from "../../data/routes/maclehoseSection2";
 import type { RouteCoordinate } from "../../data/storyRoutes";
-import profile from "./profile.json";
+import { distanceM, elevationM, total } from "./routeProfile";
+export { distanceM, elevationM, ascentM, total, km, routeDistances } from "./routeProfile";
 
 // The GPX elevation samples follow the same 741 points as the existing map.
 // Interpolate in metres so switches between short and long segments stay smooth.
 export const { track, stops } = maclehoseSection2;
-export const { distanceM, elevationM, ascentM } = profile;
 export const stopDistances = stops.map(stop => distanceM[stop.trackIndex]);
-export const total = distanceM.at(-1)!;
 export const numberLabel = (i: number) => String(i + 1).padStart(2, "0");
-export const km = (metres: number) => (metres / 1000).toFixed(2);
 export const clamp = (n: number, min = 0, max = 1) => Math.max(min, Math.min(max, n));
 export const mix = (a: number, b: number, fraction: number) => a + (b - a) * fraction;
 

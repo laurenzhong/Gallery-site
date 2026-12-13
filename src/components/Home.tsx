@@ -23,14 +23,7 @@ type HomeProject = {
 };
 
 export function HomeLoading() {
-  return (
-    <article className="home-loading" aria-busy="true" aria-label="Loading photography archive">
-      <div className="home-loading__content">
-        <p className="home-kicker">Queenstown.top / Photography archive</p>
-        <span>Loading the latest field notes…</span>
-      </div>
-    </article>
-  );
+  return <span className="sr-only" role="status">Loading the latest field notes…</span>;
 }
 
 function firstMatchingPhoto(photos: Photo[], categories: string[], fallback?: Photo) {

@@ -26,21 +26,18 @@ type ReaderProps = ExploreProps & {
 
 export function Reader({ room, content, viewerOpen, onOpen, snapshotCovers, children }: ReaderProps) {
   const dated = useMemo(() => {
-    // The yearbook starts with its published snapshot. The clock needs the live
-    // catalogue before resolving shared links and the first frame.
-    if (room === "light-clock" && content.isLoading) return null;
+    // Both readers can start with the published archive snapshot.
     const index = content.archive?.index ?? (content.source === "cms"
       ? collectArchive(false, content.photos) : collectArchive(false, undefined, snapshot));
     const frames = archiveFrames(index.frames, content.storyCoverIds ?? snapshotCovers);
     return frames.filter(frame => frame.at && (room !== "light-clock" || !frame.at.endsWith("T00:00:00")));
-  }, [content.archive, content.isLoading, content.photos, content.source, content.storyCoverIds, room, snapshotCovers]);
+  }, [content.archive, content.photos, content.source, content.storyCoverIds, room, snapshotCovers]);
   const openFrame: OpenFrame = (frame, selection) => {
     onOpen(frame.photo, selection.map(item => item.photo));
   };
   return (
     <div className="explore-room" data-room={room} lang="zh-CN">
-      {!dated ? <p className="reader-status" role="status">正在载入照片…</p>
-        : !dated.length ? <p className="reader-status">暂无记录拍摄时间的照片。</p>
+      {!dated.length ? <p className="reader-status">暂无记录拍摄时间的照片。</p>
         : <>
           {content.error && <p role="status">照片库暂时无法连接，当前显示最近一次发布的归档。</p>}
           {children({ dated, onOpen: openFrame, viewerOpen })}

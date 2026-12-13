@@ -30,7 +30,10 @@ const documents = Object.fromEntries(galleryFeatureKeys.map(key => [
 ]));
 const route = {
   _id: "route-entry", _type: "mapRoute", sourceRouteId: "maclehose-section-2",
-  stops: [{ _key: "sai-wan", localTitle: "Changed stop" }],
+  stops: [
+    { _key: "other-marker", note: "Outside the story" },
+    { _key: "sai-wan", localTitle: "Changed stop", time: "09:15", note: " Route note " },
+  ],
 };
 const dataset = [...assets, ...Object.values(documents), route];
 const read = async (keys, data = dataset) => {
@@ -51,6 +54,10 @@ assert.equal(initial.lightClockSettings.opening, lightClockSettings.opening);
 
 const map = documents.atlasSettings;
 assert.equal(initial.atlasSettings.stations[1].localTitle, "Changed stop");
+assert.equal(initial.atlasSettings.stations[1].time, "09:15");
+assert.equal(initial.atlasSettings.stations[1].routeNote, "Route note");
+assert.equal(initial.atlasSettings.stations[1].note, map.stations[1].note);
+assert.equal(initial.atlasSettings.stations[0].routeNote, undefined);
 assert.equal(initial.atlasSettings.trailAvailable, true);
 map.stations.reverse();
 map.stations[0].note = "Last chapter";
@@ -60,6 +67,8 @@ map.showStats = false;
 route.isVisible = false;
 const atlas = (await read(["atlasSettings"])).atlasSettings;
 assert.equal(atlas.trailAvailable, false);
+assert.equal(atlas.stations[1].routeNote, undefined);
+assert.equal(atlas.stations[1].time, undefined);
 assert.equal(atlas.stations[5].note, "Last chapter");
 assert.equal(atlas.areas[0].label, "Summits");
 assert.equal(atlas.areas.length, 7);
@@ -76,6 +85,15 @@ photo(one).isHidden = true;
 photo(two).category = ref("hidden-category");
 dataset.push({ _type: "category", _id: "hidden-category", isVisible: false });
 next.chapters[1].frames = [one, two, ref("missing"), three, three];
+route.isVisible = true;
+route.stops[1].photos = next.chapters[1].frames;
+const story = (await read(["atlasSettings"])).atlasSettings;
+assert.deepEqual(story.stations[1].extraPhotos, [photo(three).image.asset._ref]);
+route.photoSelection = "gps";
+assert.deepEqual((await read(["atlasSettings"])).atlasSettings.stations[1].extraPhotos, []);
+route.photoSelection = "manual";
+route.stops[1].photos = [];
+assert.deepEqual((await read(["atlasSettings"])).atlasSettings.stations[1].extraPhotos, []);
 documents.yearbookSettings.months = [{ month: "2026-01", main: three, other: one }];
 Object.assign(documents.archiveSettings, { density: 5, palette: ["#1199aa", "#1199AA", "#bb7700"] });
 Object.assign(documents.lightClockSettings, { opening: one, reel: [three, two], showNear: false });

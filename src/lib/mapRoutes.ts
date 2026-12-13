@@ -192,8 +192,4 @@ export function mapRouteHref(routeId?: string, stopId?: string) {
   return `/map?${query}#map-views`;
 }
 
-export function routeStoryHref(routeId: string, stopId?: string) {
-  const query = new URLSearchParams({ route: routeId });
-  if (stopId) query.set("stop", stopId);
-  return `/map/route?${query}`;
-}
+export { routeStoryHref } from "./routeStoryLinks";

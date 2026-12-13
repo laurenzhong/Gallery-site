@@ -1,4 +1,5 @@
 import type { Photo } from "../../data/photos";
+import type { AtlasSettings } from "../../lib/atlasSettings.ts";
 import { fieldArea, photoKey, type FieldArea } from "./fieldLinks.ts";
 
 export { fieldArea, fieldAreas, fieldHref, photoKey, type FieldArea } from "./fieldLinks.ts";
@@ -8,6 +9,13 @@ export { fieldArea, fieldAreas, fieldHref, photoKey, type FieldArea } from "./fi
 declare const __ATLAS_FALLBACK_DATES__: Readonly<Record<string, string | undefined>>;
 
 export { illustrations } from "../../lib/atlasSettings.ts";
+
+// Both editors can reference the same image. Always resolve hashes against
+// the current public catalogue, keeping the story cover first.
+export function stationPhotos(station: AtlasSettings["stations"][number], byKey: Map<string, Photo>) {
+  const keys = new Set([station.photo, ...station.extraPhotos ?? []]);
+  return Array.from(keys).flatMap(key => key ? byKey.get(key) ?? [] : []);
+}
 
 export function captureTime(photo: Photo) {
   const key = photoKey(photo);

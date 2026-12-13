@@ -9,10 +9,9 @@ import { AtlasContext } from "../lib/useGalleryFeatures";
 import { createScrollReveal, revealDetailOnScroll } from "../lib/revealOnScroll";
 import type { PhotoStop } from "../lib/photoMapData";
 import { LightboxFilmstrip } from "./LightboxFilmstrip";
-import { AtlasNotes } from "./AtlasNotes";
 import { AtlasPeek } from "./AtlasPeek";
-import { captureTime, fieldArea, fieldAreas, fieldHref, photoKey } from "./fieldReader/locations";
-import { distanceM, elevationM, km, numberLabel } from "./fieldReader/track";
+import { captureTime, fieldArea, fieldAreas, fieldHref } from "./fieldReader/locations";
+import { distanceM, elevationM, km, numberLabel, total } from "./fieldReader/track";
 import "./atlasPrint.css";
 import "./atlasMotion.css";
 
@@ -50,21 +49,6 @@ export function AtlasPrint({ photo, onOpen }: { photo: Photo; onOpen: () => void
       alt={photo.altText ?? photo.title} />
     <span aria-hidden="true">↗</span>
   </button>;
-}
-
-export function AtlasOverview({ photos, locatedCount }: { photos: Photo[]; locatedCount: number }) {
-  const { intro, showStats } = useContext(AtlasContext);
-  const originals = new Set(photos.map(photoKey)).size;
-  return <aside className="map-hub-demo__sidebar" aria-label="Photo archive overview">
-    <AtlasNotes photos={photos} />
-    <p className="map-hub-demo__copy">{intro}</p>
-    {showStats && <div className="map-hub-demo__stats" ref={revealDetailOnScroll}>
-      <div><strong>{photos.length}</strong><span>records</span></div>
-      <div><strong>{locatedCount}</strong><span>on map</span></div>
-      <div><strong>{new Set(photos.map(photo => photo.category)).size}</strong><span>categories</span></div>
-    </div>}
-    <a className="map-hub-demo__text-link" href="/archive">{`全部作品 · ${originals} 张`} <span aria-hidden="true">↗</span></a>
-  </aside>;
 }
 
 export function AtlasPhotoCard({ stop, index, photos, onSelect, onOpen, onClose }: {
@@ -135,8 +119,8 @@ export function AtlasRouteCard({ routes, route, stopIndex, stopPhotos, onRoute, 
           <button type="button" aria-label="下一站" disabled={stopIndex === route.stops.length - 1} onClick={() => onStop(stopIndex + 1)}><ArrowRight size={17} /></button>
         </div>
       </div>
-      <a className="atlas-place-link atlas-walk__read" href={`/field-notes?stop=${readerStop}`}>
-        <BookOpen size={17} aria-hidden="true" />从{name}跟读 <ArrowRight size={17} aria-hidden="true" />
+      <a className="atlas-place-link atlas-walk__read" href={routeStoryHref(route.id, stop.id)}>
+        <BookOpen size={17} aria-hidden="true" />路线故事 · 从{name}读起 <ArrowRight size={17} aria-hidden="true" />
       </a>
     </aside>;
   }
@@ -150,7 +134,9 @@ export function AtlasRouteCard({ routes, route, stopIndex, stopPhotos, onRoute, 
         <a className="map-hub-demo__route-card" href={routeStoryHref(walk.id)}>
           <span className="map-hub-demo__route-number">{String(i + 1).padStart(2, "0")}</span>
           <span className="map-hub-demo__route-copy"><strong>{walk.id === maclehoseSection2.id ? trailTitle : <>{walk.title} {walk.titleEmphasis}</>}</strong>
-            <small>{walk.stats.distance} km · {walk.stops.length} stops</small></span>
+            <small>{walk.id === maclehoseSection2.id
+              ? `路线故事 · ${km(total)} km · ${maclehoseSection2.stops.length} 站`
+              : `${walk.stats.distance} km · ${walk.stops.length} stops`}</small></span>
           <span aria-hidden="true">↗</span>
         </a>
         <button type="button" className="map-hub-demo__route-focus" aria-label={`Show ${walk.title} on map`} onClick={() => onRoute(walk.id)}>On map</button>
@@ -163,7 +149,7 @@ export function AtlasRouteCard({ routes, route, stopIndex, stopPhotos, onRoute, 
         <h2>{route.title} {route.titleEmphasis}</h2>
         {trailAvailable && route.id === maclehoseSection2.id && (
           <a className="atlas-place-link" href="/field-notes">
-            路线跟读 <span aria-hidden="true">↗</span>
+            路线故事 <span aria-hidden="true">↗</span>
           </a>
         )}
       </div>

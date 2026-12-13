@@ -2,10 +2,36 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { JSDOM } from "jsdom";
 import { MACLEHOSE_TRAIL_SECTION_2_TRACK as track } from "../../data/maclehoseTrailSection2.ts";
-import { areaPhotos, captureTime, fieldArea, fieldHref, illustrations, photoKey } from "./locations.ts";
+import { areaPhotos, captureTime, fieldArea, fieldHref, illustrations, photoKey, stationPhotos } from "./locations.ts";
+import { migratedStoryUrl, routeStoryHref, trailId } from "../../lib/routeStoryLinks.ts";
+import { atlasDefaults } from "../../lib/atlasSettings.ts";
 import { canReturnToMap, replaceReadingPosition } from "./readerHistory.ts";
+import { km, routeDistances, total } from "./routeProfile.ts";
 import profile from "./profile.json" with { type: "json" };
 import frames from "../explore/frames.json" with { type: "json" };
+
+test("old route links and the map open the same chapter, preserving other routes and regional links", () => {
+  const origin = "https://gallery.test";
+  for (const [index, station] of atlasDefaults.stations.entries()) {
+    const old = new URL(`/map/route/?route=maclehose-section-2&stop=${station.id}&lang=zh#read`, origin);
+    assert.equal(routeStoryHref(trailId, station.id), `/field-notes?stop=${index}`);
+    assert.equal(migratedStoryUrl(old).href, `${origin}/field-notes?stop=${index}&lang=zh#read`);
+  }
+  assert.equal(routeStoryHref(trailId), "/field-notes");
+  assert.equal(routeStoryHref(trailId, "missing"), "/field-notes");
+  assert.equal(routeStoryHref("another", "north"), "/map/route?route=another&stop=north");
+  for (const path of ["/map/route?route=another", "/map/route", "/field-notes?area=saiKung", "/map?mode=routes"]) {
+    assert.equal(migratedStoryUrl(new URL(path, origin)), undefined);
+  }
+});
+
+test("chapter photos use the public cover first and deduplicate references from both editors", () => {
+  const a = { id: "one" }, b = { id: "two" };
+  const photos = new Map([["a", a], ["b", b]]);
+  assert.deepEqual(stationPhotos({ photo: "b", extraPhotos: ["a", "gone", "b", "a"] }, photos), [b, a]);
+  assert.deepEqual(stationPhotos({ photo: "gone", extraPhotos: ["a"] }, photos), [a]);
+  assert.deepEqual(stationPhotos({}, photos), []);
+});
 
 test("the elevation profile stays aligned with the 741 public GPX points and six stations", () => {
   assert.equal(track.length, 741);
@@ -16,6 +42,18 @@ test("the elevation profile stays aligned with the 741 public GPX points and six
   assert.deepEqual([0, 262, 408, 453, 613, 740].map(i => [
     (profile.distanceM[i] / 1000).toFixed(2), Math.round(profile.elevationM[i]),
   ]), [["0.00", 107], ["5.65", 6], ["7.71", 10], ["8.78", 13], ["11.66", 9], ["14.01", 155]]);
+});
+
+test("travelled and remaining kilometres always add up to the displayed route length", () => {
+  for (const m of [-1, 0, NaN]) assert.deepEqual(routeDistances(m), { travelled: "0.00", remaining: "14.01" });
+  for (const m of [total, total + 1]) assert.deepEqual(routeDistances(m), { travelled: "14.01", remaining: "0.00" });
+  const hundredths = km => Number(km.replace(".", ""));
+  for (const m of [...profile.distanceM, 4.9, 5, 5.1, total / 2]) {
+    const { travelled, remaining } = routeDistances(m);
+    assert.equal(travelled, km(m));
+    assert.match(remaining, /^\d+\.\d{2}$/);
+    assert.equal(hundredths(travelled) + hundredths(remaining), hundredths(km(total)));
+  }
 });
 
 test("a private, approximate or missing location never creates an exact-photo link", () => {

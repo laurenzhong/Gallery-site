@@ -161,6 +161,9 @@ function App({ initialArchive, initialBalcony, initialMap, initialExplore, readi
   });
   const { photos, photoMeta, photoStories, aboutData, homepageLayout, photobalconyLayout } = content;
   const mapPhotos = content.source === "static" && (content.isLoading || content.error) ? noMapPhotos : photos;
+  // A verified trail can already show its chapters, GPX and navigation.
+  // Regional and photo deep links need the current catalogue to resolve their location.
+  const readerNeedsPhotos = searchParams.has("photo") || searchParams.has("area");
   const isLongGalleryPage = isPhotographyPage || isBalconyPage;
   const isStoryPage = pathname === "/photostory";
   const isFooterPreviewPage = pathname === "/footer-preview";
@@ -388,7 +391,7 @@ function App({ initialArchive, initialBalcony, initialMap, initialExplore, readi
         : isMapPage
           ? "Map | Queenstown.top"
         : isFieldReader
-          ? "Field notes | Queenstown.top"
+          ? "路线故事与拍摄地点 | Queenstown.top"
         : isMapRoutePage
           ? "Route story | Queenstown.top"
         : isNotFoundPage
@@ -481,6 +484,10 @@ function App({ initialArchive, initialBalcony, initialMap, initialExplore, readi
     </div>
   );
   const archiveEntry = <div className="chronicle-loading" role="status" aria-label="Loading photo archive" />;
+  // Keep navigation available and announce progress without replacing the
+  // page with a visible message or briefly bringing the footer into view.
+  const routePending = <span className="site-route-pending sr-only" role="status">正在载入页面内容</span>;
+  const entry = isBalconyPage ? balconyEntry : isArchivePage ? archiveEntry : routePending;
 
   return (
     <AtlasContext.Provider value={atlasSettings}>
@@ -498,7 +505,7 @@ function App({ initialArchive, initialBalcony, initialMap, initialExplore, readi
         scrollWithPage={isGalleryFeature || isJournalPage || isArchivePage || isMapPage ? "always" : isLongGalleryPage ? "mobile" : undefined}
       />
 
-      {!isGalleryFeature && !isMapPage && !isAboutPage && !isStudioPreview && <CmsSourceBadge content={content} />}
+      {showPreview && !isGalleryFeature && !isMapPage && !isAboutPage && !isStudioPreview && <CmsSourceBadge content={content} />}
 
       <main className={explore ? "explore-main" : exhibition || exhibitionIndex ? "exhibition-main" : isJournalPage ? "journal-main" : isMapPage || isFieldReader ? "atlas-main" : isPhotographyPage && isPhotographyGalleryLoading ? "photography-loading" : undefined}>
         {draftPageKey && draftPage === undefined && <p className="page-draft-status" role="status">正在连接 Studio 草稿预览…</p>}
@@ -507,7 +514,7 @@ function App({ initialArchive, initialBalcony, initialMap, initialExplore, readi
           <ul className="page-draft-status" aria-label="草稿内容提示">{adaptedDraft.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul>
         )}
         {activePageContent?.modulesPosition === "before" && supplementalModules}
-        <Suspense fallback={explore?.id === "yearbook" ? null : isBalconyPage ? balconyEntry : isArchivePage ? archiveEntry : isJournalPage ? <article className="story-page journal-page"><div className="journal-loading" role="status"><span className="sr-only">Loading stories…</span></div></article> : <p className="site-route-loading" role="status">Loading…</p>}>
+        <Suspense fallback={entry}>
           {studioPreview && !studioPreview.documents ? (
             <p className="site-route-loading" role={studioPreview.error ? "alert" : "status"}>
               {studioPreview.error ?? "正在读取 CMS 预览…"}
@@ -519,10 +526,9 @@ function App({ initialArchive, initialBalcony, initialMap, initialExplore, readi
               <h1 id="page-title">{activePhoto.title}</h1>
             </section>
           ) : (photoRouteSlug || storyRouteSlug) && content.isLoading ? (
-            <section className="detail-page detail-empty" aria-labelledby="detail-loading-title">
-              <p className="detail-kicker">Loading</p>
-              <h1 id="detail-loading-title">Loading this entry.</h1>
-            </section>
+            routePending
+          ) : (photoRouteSlug || storyRouteSlug) && content.error ? (
+            <p className="site-route-loading" role="alert">暂时无法获取内容。<a href={window.location.href}>重新加载</a></p>
           ) : photoRouteSlug || storyRouteSlug ? (
             <section className="detail-page detail-empty" aria-labelledby="detail-empty-title">
               <p className="detail-kicker">Not Found</p>
@@ -564,12 +570,13 @@ function App({ initialArchive, initialBalcony, initialMap, initialExplore, readi
               failed={Boolean(content.error) && content.source !== "cms"}
               onContentReady={setJournalContentReady} />
           ) : isFieldReader ? (
-            atlasPending || (content.source === "static" && (content.isLoading || content.error))
-              ? <p className="site-route-loading" role="status">{atlasPending || content.isLoading ? "正在加载路线与照片…" : <>照片加载失败。<a href={window.location.href}>重新加载</a></>}</p>
+            content.source === "static" && content.error
+              ? <p className="site-route-loading" role="alert">照片加载失败。<a href={window.location.href}>重新加载</a></p>
+              : atlasPending || (readerNeedsPhotos && content.source === "static" && content.isLoading) ? routePending
               : <FieldReader photos={mapPhotos} onOpen={openPhoto} storyCoverIds={storyCoverIds}
                 viewedPhotoId={viewedPhotoId} restoredPhotoId={restoredPhotoId} />
           ) : isMapPage ? (
-            <MapPage photos={mapPhotos} onOpen={openPhoto} viewedPhotoId={viewedPhotoId} restoredPhotoId={restoredPhotoId}
+            <MapPage photos={mapPhotos} onOpen={openPhoto} atlasPending={atlasPending} viewedPhotoId={viewedPhotoId} restoredPhotoId={restoredPhotoId}
               publishedDataStatus={content.source === "static" && (content.isLoading || content.error)
                 ? (content.isLoading ? "loading" : "error") : undefined}
             />
@@ -620,9 +627,7 @@ function App({ initialArchive, initialBalcony, initialMap, initialExplore, readi
           ) : isPhotoMapExperimentPage ? (
             <PhotoMapExperiment photos={photos} onOpen={openPhoto} />
           ) : isPhotoMapMapLibrePage ? (
-            <Suspense fallback={<section className="photo-map-experiment-loading" aria-label="Loading MapLibre experiment">Loading MapLibre…</section>}>
-              <PhotoMapMapLibreExperiment photos={photos} onOpen={openPhoto} />
-            </Suspense>
+            <PhotoMapMapLibreExperiment photos={photos} onOpen={openPhoto} />
           ) : isMapRoutePage || isTrailRoutePage ? (
             <TrailRouteExperiment photos={isMapRoutePage ? mapPhotos : photos} onOpen={openPhoto} publicStory={isMapRoutePage} />
           ) : isGpxTrailDemoPage ? (

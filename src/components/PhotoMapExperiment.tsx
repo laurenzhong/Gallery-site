@@ -19,9 +19,10 @@ import { readAtlasEntry, saveAtlasEntry, type AtlasEntry } from "../lib/atlasHis
 import { maclehoseSection2 } from "../data/routes/maclehoseSection2";
 import { AtlasContext } from "../lib/useGalleryFeatures";
 
-import { AtlasPhotoCard, AtlasRouteCard, AtlasOverview } from "./AtlasCards";
-import { AtlasPlacePicker } from "./AtlasNotes";
+import { AtlasPhotoCard, AtlasRouteCard } from "./AtlasCards";
+import { AtlasOverview, AtlasPlacePicker } from "./AtlasNotes";
 import { areaPhotos, fieldArea, fieldAreas, photoKey, type FieldArea } from "./fieldReader/locations";
+import { km, total } from "./fieldReader/track";
 import { resolveRouteStopPhotos } from "../lib/routePhotos";
 
 // Capture the public document's markers before React replaces its root.
@@ -557,7 +558,7 @@ export function PhotoMapCanvas({ photos, onOpen, compact = false, atlas = false,
     if (publishedDataStatus !== "loading" || (showRoutesOnly && routes.length)) enableDetailTiles.current?.();
   }, [atlas, publishedDataStatus, showRoutesOnly, routes.length]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const map = mapRef.current;
     if (!atlas || showRoutesOnly || !map) return;
     const updateVisibleCount = () => {
@@ -746,7 +747,7 @@ export function PhotoMapCanvas({ photos, onOpen, compact = false, atlas = false,
     setLocationStatus("locating");
     mapRef.current.locate({ enableHighAccuracy: true, timeout: 10000, maximumAge: 120000 });
   };
-  const locationLabel = locationStatus === "locating" ? "正在请求位置…" : locationStatus === "found" ? "已显示当前位置" : locationStatus === "error" ? "无法获取位置，请检查浏览器权限" : "地图已就绪";
+  const locationLabel = locationStatus === "found" ? "已显示当前位置" : locationStatus === "error" ? "无法获取位置，请检查浏览器权限" : null;
 
   const mapCanvas = (
     <div className="photo-map-experiment__map-wrap">
@@ -766,7 +767,7 @@ export function PhotoMapCanvas({ photos, onOpen, compact = false, atlas = false,
         }} title={showRoutesOnly ? "查看全部路线" : "返回全图"} aria-label={showRoutesOnly ? "Show all routes" : atlas ? "Show all photos" : "Show all photos and routes"}><Maximize size={17} /></button>
         <button type="button" onClick={locateUser} title="定位到我的位置" aria-label="定位到我的位置" aria-busy={locationStatus === "locating"}><LocateFixed size={19} /></button>
       </div>
-      {(!atlas || locationStatus !== "idle") && <p className="photo-map-experiment__status" role="status" aria-live="polite">{locationLabel}</p>}
+      {locationLabel && <p className="photo-map-experiment__status" role="status" aria-live="polite">{locationLabel}</p>}
     </div>
   );
 
@@ -791,34 +792,33 @@ export function PhotoMapCanvas({ photos, onOpen, compact = false, atlas = false,
         {atlas ? <div className={`map-hub-demo__map-column${showRoutesOnly ? "" : " map-hub-demo__map-column--photos"}`}>
           {!showRoutesOnly && <div className="atlas-toolbar">
             <AtlasPlacePicker collections={collections} value={regionalPhotos ? region : ""} onChange={chooseRegion} />
-            <output className="atlas-visible-count">{publishedDataStatus === "loading" ? "正在加载照片…" :
-              publishedDataStatus === "error" ? "照片加载失败" : `视野内 ${visiblePhotoCount} 张`}</output>
+            {publishedDataStatus !== "loading" && <output className="atlas-visible-count">
+              {publishedDataStatus === "error" ? "照片加载失败" : `视野内 ${visiblePhotoCount} 张`}
+            </output>}
           </div>}
           {showRoutesOnly && <div className="map-hub-demo__map-label">
-            {routes.length > 0 ? (
-              <>
-                <select className="atlas-route-picker" aria-label="Walking route" value={selectedRouteId ?? ""}
-                  onChange={(event) => selectRoute(event.currentTarget.value || null)}>
-                  <option value="">全部路线</option>
-                  {routes.map((route) => <option key={route.id} value={route.id}>
-                    {route.id === maclehoseSection2.id ? trailTitle : route.name ?? routeLabel(route)}
-                  </option>)}
-                </select>
-                {selectedRoute && (
-                  <a className="atlas-route-story-link" href={routeStoryHref(selectedRoute.id, selectedRoute.stops[routeStopIndex]?.id)}>
-                    <BookOpen size={16} aria-hidden="true" />
-                    路线故事 ↗
-                  </a>
-                )}
-              </>
-            ) : <span>Routes / field records</span>}
+            <select className="atlas-route-picker" aria-label="Walking route" value={selectedRouteId ?? ""}
+              disabled={!routes.length} onChange={(event) => selectRoute(event.currentTarget.value || null)}>
+              <option value="">全部路线</option>
+              {routes.map((route) => <option key={route.id} value={route.id}>
+                {route.id === maclehoseSection2.id ? trailTitle : route.name ?? routeLabel(route)}
+              </option>)}
+            </select>
+            {selectedRoute?.id === maclehoseSection2.id ? (
+              <span className="atlas-route-distance">全程 {km(total)} km</span>
+            ) : selectedRoute && (
+              <a className="atlas-route-story-link" href={routeStoryHref(selectedRoute.id, selectedRoute.stops[routeStopIndex]?.id)}>
+                <BookOpen size={16} aria-hidden="true" />
+                路线故事 ↗
+              </a>
+            )}
             {!selectedRoute && <small>OpenStreetMap</small>}
           </div>}
           <div className="map-hub-demo__map-frame"><div className="photo-map-experiment__stage">{mapCanvas}</div></div>
         </div> : mapCanvas}
 
-        {atlas && (showRoutesOnly && !routes.length && routeStatus !== undefined ? <aside className="map-hub-demo__sidebar" aria-live="polite">
-          <p>{routeStatus === "loading" ? "Loading walking routes…" : routeStatus === "error" ? "Walking routes could not be loaded." : "No published walking routes."}</p>
+        {atlas && (showRoutesOnly && !routes.length && (routeStatus === "ready" || routeStatus === "error") ? <aside className="map-hub-demo__sidebar" aria-live="polite">
+          <p>{routeStatus === "error" ? "Walking routes could not be loaded." : "No published walking routes."}</p>
           {routeStatus === "error" && <button type="button" onClick={onRetryRoutes}>Retry routes</button>}
         </aside> : showRoutesOnly ? <AtlasRouteCard routes={routes} route={selectedRoute} stopIndex={routeStopIndex}
           stopPhotos={stopPhotos} onRoute={selectRoute}
@@ -832,10 +832,10 @@ export function PhotoMapCanvas({ photos, onOpen, compact = false, atlas = false,
         /> : atlasStop ? <AtlasPhotoCard onClose={closePrint} stop={atlasStop} index={printIndex} photos={groupPhotos}
           onSelect={selectPrint}
           onOpen={() => onOpen(photos.findIndex(p => p.id === atlasStop.photo.id), groupPhotos)}
-        /> : publishedDataStatus ? <aside className="map-hub-demo__sidebar" aria-live="polite">
-          <p>{publishedDataStatus === "loading" ? "Loading the photo archive…" : "The photo archive could not be loaded."}</p>
-          {publishedDataStatus === "error" && <a href={window.location.href}>Reload photographs</a>}
-        </aside> : <AtlasOverview photos={photos} locatedCount={stops.length - unlocatedCount} />)}
+        /> : publishedDataStatus === "error" ? <aside className="map-hub-demo__sidebar" aria-live="polite">
+          <p>The photo archive could not be loaded.</p>
+          <a href={window.location.href}>Reload photographs</a>
+        </aside> : <AtlasOverview photos={publishedDataStatus ? undefined : photos} locatedCount={stops.length - unlocatedCount} />)}
         {!compact ? <aside className="photo-map-experiment__panel" aria-label="Photo map index">
           <div className="photo-map-experiment__panel-head">
             <div>

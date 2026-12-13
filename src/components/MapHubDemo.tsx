@@ -8,10 +8,11 @@ import { PhotoMapCanvas } from "./PhotoMapExperiment";
 import "./fieldAtlas.css";
 import "./atlasNotes.css";
 
-export function MapHubDemo({ photos, onOpen, publishedDataStatus, viewedPhotoId, restoredPhotoId }: {
+export function MapHubDemo({ photos, onOpen, publishedDataStatus, viewedPhotoId, restoredPhotoId, atlasPending }: {
   photos: Photo[];
   onOpen: (index: number, photos?: Photo[]) => void;
   publishedDataStatus?: "loading" | "error";
+  atlasPending?: boolean;
   viewedPhotoId?: string;
   restoredPhotoId?: string;
 }) {
@@ -38,7 +39,8 @@ export function MapHubDemo({ photos, onOpen, publishedDataStatus, viewedPhotoId,
     <article className="map-hub-demo atlas-v2">
       <AtlasHeading mode={mode} onChange={changeMode} />
 
-      <PhotoMapCanvas routes={routes} routeStatus={routeData.status} onRetryRoutes={routeData.retry}
+      <PhotoMapCanvas routes={routes} routeStatus={atlasPending && routeData.status === "ready" ? "loading" : routeData.status}
+        onRetryRoutes={routeData.retry}
         photoLocations={photoLocations} viewedPhotoId={viewedPhotoId} restoredPhotoId={restoredPhotoId}
         onRouteFocus={focusRoutes} photos={photos} onOpen={onOpen}
         publishedDataStatus={publishedDataStatus} compact atlas showRoutesOnly={mode === "routes"} />
