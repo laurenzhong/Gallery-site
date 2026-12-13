@@ -1,5 +1,5 @@
 import { lazy, Suspense, useContext, useEffect, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import type { Photo } from "../data/photos";
 import type { HomepageContentSection, HomepageLayout } from "../lib/homepageLayout";
 import { homeGalleryJpegWidths } from "../lib/publishedPrints";
@@ -63,6 +63,11 @@ function uniquePhotos(...groups: Photo[][]) {
   });
 }
 
+function railPreview(photo: Photo) {
+  const preview = photo.previewSrc || sizedImageUrl(photo.src, 160, 72);
+  return preview !== photo.src ? `url(${JSON.stringify(preview)})` : undefined;
+}
+
 function GalleryRail({
   group,
   onOpen,
@@ -91,11 +96,10 @@ function GalleryRail({
     // Warm small prints on either side, leaving full images to the normal queue.
     const frames = Array.from(rail.querySelectorAll<HTMLButtonElement>(".rail-photo"));
     const prepare = (frame: HTMLButtonElement, index: number) => {
-      if (frame.style.backgroundImage || frame.querySelector("img")?.naturalWidth) return;
+      const image = frame.querySelector("img");
+      if (frame.style.backgroundImage || (image?.complete && image.naturalWidth)) return;
       const photo = group.photos[index];
-      if (!photo) return;
-      const preview = photo.previewSrc || sizedImageUrl(photo.src, 160, 72);
-      if (preview !== photo.src) frame.style.backgroundImage = `url(${JSON.stringify(preview)})`;
+      if (photo) frame.style.backgroundImage = railPreview(photo) ?? "";
     };
     const across = new IntersectionObserver(entries => {
       for (const { target, isIntersecting } of entries) {
@@ -175,6 +179,9 @@ function GalleryRail({
             type="button"
             className="rail-photo"
             key={`${group.id}-${photo.id}`}
+            style={scrollWithVerticalInput && index < 2
+              ? { "--rail-entry-preview": railPreview(photo) } as CSSProperties
+              : undefined}
             onClick={() => onOpen(photo, group.photos)}
             aria-label={`Open ${group.title} ${photo.title}`}
           >

@@ -1001,6 +1001,11 @@ html[data-entry-route="balcony"] #root:empty::before {
   background-size: cover;
 }
 
+/* A fragment visit can reach the first pair before the application starts. */
+.collection-section:target .gallery-rail--vertical-input .rail-photo {
+  background-image: var(--rail-entry-preview, none);
+}
+
 .gallery-rail--mixed .rail-photo {
   width: min(64vw, 760px);
 }
