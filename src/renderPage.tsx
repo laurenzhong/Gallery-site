@@ -15,7 +15,11 @@ import "@fontsource/playfair-display/latin-700.css";
 import "@fontsource/playfair-display/latin-400-italic.css";
 import "@fontsource/playfair-display/latin-500-italic.css";
 import "@fontsource/playfair-display/latin-600-italic.css";
+import { installSiteNavigation } from "./lib/siteNavigation";
 import "./styles/base.css";
+
+// Listen while route-specific code is still loading behind the document menu.
+installSiteNavigation();
 
 // When a history entry isn't cached, the browser can restore scroll before the
 // async photo list has any height. Keep the fallback local to that entry.
@@ -26,15 +30,18 @@ function scrollKey() {
 
 function restoreReadingPosition(root: HTMLElement) {
   window.addEventListener("pagehide", event => {
-    if (event.persisted || !window.scrollY) return;
     const key = scrollKey();
     if (key) {
       try {
-        sessionStorage.setItem(key, String(window.scrollY));
+        // A frozen page can still be discarded under memory pressure.
+        if (window.scrollY) sessionStorage.setItem(key, String(window.scrollY));
+        else sessionStorage.removeItem(key);
         return;
       } catch { /* Storage can be blocked in private browsing. */ }
     }
-    history.replaceState({ ...history.state, galleryScrollY: window.scrollY }, "");
+    if (!event.persisted && (window.scrollY || history.state?.galleryScrollY)) {
+      history.replaceState({ ...history.state, galleryScrollY: window.scrollY }, "");
+    }
   });
   if (document.documentElement.dataset.arrival !== "restore" || location.hash) return;
   const key = scrollKey();

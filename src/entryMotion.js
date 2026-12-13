@@ -9,7 +9,11 @@
   function skipTraversal(event) {
     const activation = event.activation ?? window.navigation?.activation;
     const restoring = activation?.navigationType === "traverse" || (event.type === "pagereveal" && returning);
-    if (restoring) event.viewTransition?.skipTransition();
+    if (restoring && event.viewTransition) {
+      // Skipping a pending transition rejects its ready promise.
+      event.viewTransition.ready.catch(() => {});
+      event.viewTransition.skipTransition();
+    }
   }
   window.addEventListener("pageswap", skipTraversal);
   window.addEventListener("pagereveal", skipTraversal);

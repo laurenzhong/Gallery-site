@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { aboutData as defaultAboutData, type AboutData } from "../data/stories";
 
-import { returnToPreviousHomepage, siteNavLinks } from "../lib/siteNavigation";
+import { siteNavLinks } from "../lib/siteNavigation";
 import { revealOnScroll } from "../lib/revealOnScroll";
 import { BackToTop } from "./BackToTop";
 
@@ -126,7 +126,7 @@ export function Footer({
     <footer ref={footerRef} className={`site-footer${variant === "photo" ? " site-footer--photo" : ""}${photoDeferred ? " site-footer--photo-deferred" : ""}`}>
       <div className="site-footer__inner">
         <div className="footer-brand-row" ref={revealOnScroll}>
-          <a className="footer-brand" href="/" aria-label="Queenstown home" onClick={returnToPreviousHomepage}>Queenstown.top</a>
+          <a className="footer-brand" href="/" aria-label="Queenstown home">Queenstown.top</a>
           {backToTop === "footer" && <BackToTop className={footerTopClass} />}
         </div>
 
@@ -145,7 +145,7 @@ export function Footer({
           <nav className="footer-column" aria-label="Site navigation">
             <h2 className="footer-label">Explore</h2>
             {navLinks.map((link) => (
-              <a key={link.label} href={link.href} onClick={returnToPreviousHomepage}>
+              <a key={link.label} href={link.href}>
                 {link.label}
               </a>
             ))}

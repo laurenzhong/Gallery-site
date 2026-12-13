@@ -511,7 +511,8 @@ function App({ initialArchive, initialBalcony, initialMap, initialExplore, readi
 
       {showPreview && !isGalleryFeature && !isMapPage && !isAboutPage && !isStudioPreview && <CmsSourceBadge content={content} />}
 
-      <main className={explore ? "explore-main" : exhibition || exhibitionIndex ? "exhibition-main" : isJournalPage ? "journal-main" : isMapPage || isFieldReader ? "atlas-main" : isPhotographyPage && isPhotographyGalleryLoading ? "photography-loading" : undefined}>
+      <main data-content-error={content.error || pageContentPreview.error ? "" : undefined}
+        className={explore ? "explore-main" : exhibition || exhibitionIndex ? "exhibition-main" : isJournalPage ? "journal-main" : isMapPage || isFieldReader ? "atlas-main" : isPhotographyPage && isPhotographyGalleryLoading ? "photography-loading" : undefined}>
         {draftPageKey && draftPage === undefined && <p className="page-draft-status" role="status">正在连接 Studio 草稿预览…</p>}
         {draftPageKey && draftPage === null && <p className="page-draft-status" role="status">尚未保存页面草稿。下方显示当前页面。</p>}
         {draftPageKey && !!adaptedDraft?.warnings.length && (

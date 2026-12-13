@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { contentPageKey, type ContentPageKey } from "../lib/pageContentPages";
-import { returnToPreviousHomepage, siteNavLinks } from "../lib/siteNavigation";
+import { siteNavLinks } from "../lib/siteNavigation";
 
 export function Header({
   currentSection,
@@ -63,10 +63,7 @@ export function Header({
 
   const links = siteNavLinks.map((item) => {
     const section = item.section ?? contentPageKey(item.href);
-    return <a key={item.label} href={item.href} aria-current={section === currentSection ? "page" : undefined} onClick={event => {
-      setMenuOpen(false);
-      returnToPreviousHomepage(event);
-    }}>
+    return <a key={item.label} href={item.href} aria-current={section === currentSection ? "page" : undefined} onClick={() => setMenuOpen(false)}>
       {item.label}
     </a>;
   });
@@ -79,7 +76,7 @@ export function Header({
         aria-label="Site header"
       >
         {pageTitle ? <h1 className={pageTitleClassName}>{pageTitle}</h1> : (
-        <a className="brand-lockup" href="/" aria-label="Queenstown home" onClick={returnToPreviousHomepage}>
+        <a className="brand-lockup" href="/" aria-label="Queenstown home">
           <span className="brand-mark" aria-hidden="true">
             <svg className="brand-mark-svg" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
               <path
