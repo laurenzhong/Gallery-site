@@ -155,6 +155,7 @@ const routes = [
   route("/exhibition", undefined, "0.7"),
   route("/light-clock", undefined, "0.7"),
   route("/map", undefined, "0.7"),
+  route("/field-notes", undefined, "0.7"),
   route("/journal", undefined, "0.7"),
   route("/about", undefined, "0.6"),
   route("/photobalcony", undefined, "0.6"),

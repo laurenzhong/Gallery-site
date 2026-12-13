@@ -65,6 +65,8 @@
 .photo-tools-colours { display: flex; margin: 10px 0; }
 .photo-tools-colours a { flex: 1; min-width: 36px; height: 38px; }
 .photo-tools-colours a:hover { box-shadow: inset 0 0 0 2px white; }
+.photo-tools-menu .photo-tools-place { display: flex; align-items: center; min-height: 44px; }
+.photo-tools-menu .photo-tools-place:hover { color: var(--aqua); }
 .advanced-lightbox .photo-tools .photo-tools-menu button {
   justify-content: flex-start;
   width: 100%;

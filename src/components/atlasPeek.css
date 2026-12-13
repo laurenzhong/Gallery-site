@@ -1,0 +1,72 @@
+.atlas-peek { display: none; }
+@media (max-width: 980px) {
+  .atlas-peek:not([hidden]) {
+    position: fixed;
+    z-index: 12;
+    inset-inline: 0;
+    bottom: max(24px, env(safe-area-inset-bottom));
+    margin-inline: auto;
+    width: min(440px, calc(100% - 32px));
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 8px 4px 8px 8px;
+    border: 1px solid var(--atlas-line);
+    border-radius: 12px;
+    background: #fcf9f0;
+    color: var(--map-demo-ink);
+    box-shadow: 0 6px 26px #23302836;
+  }
+  .atlas-peek button { border: 0; background: none; padding: 0; cursor: pointer; color: inherit; }
+  .atlas-peek button:focus-visible { outline: 2px solid var(--atlas-accent); outline-offset: 2px; }
+  .atlas-peek button:active { opacity: .75; }
+  .atlas-peek__open {
+    display: grid;
+    grid-template-columns: min(14vw, 60px) minmax(0, 1fr);
+    gap: 8px;
+    min-width: 0;
+    flex: 1;
+    align-items: center;
+    text-align: left;
+    touch-action: pan-y pinch-zoom;
+  }
+  .atlas-peek__open img { width: 100%; height: clamp(48px, 8svh, 66px); object-fit: contain; }
+  .atlas-peek__open strong {
+    display: block;
+    font: 400 clamp(17px, 4.8vw, 20px)/1.35 "Playfair Display", Georgia, serif;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .atlas-peek__open small {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    margin-top: 4px;
+    color: #44574c;
+    font: 12px/1.35 system-ui, sans-serif;
+    white-space: nowrap;
+  }
+  .atlas-peek__open small span { margin-right: 6px; font-family: ui-monospace, monospace; }
+  .atlas-peek .atlas-peek__expand {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 44px;
+    padding: 0 10px;
+    color: #fff;
+    background: #31453a;
+    border-radius: 8px;
+    font: 500 13px/1.4 system-ui, sans-serif;
+    white-space: nowrap;
+  }
+  .atlas-peek__close { width: 44px; height: 44px; display: grid; place-items: center; }
+}
+@media (max-width: 360px) {
+  .atlas-peek:not([hidden]) { width: calc(100% - 20px); }
+  .atlas-peek__open small span { display: none; }
+  .atlas-peek .atlas-peek__expand { padding-inline: 7px; }
+}
+@media (max-width: 980px) and (prefers-reduced-motion: no-preference) {
+  .atlas-peek:not([hidden]) { --enter-y: 8px; animation: gallery-enter 200ms var(--motion-ease); }
+}

@@ -97,7 +97,7 @@ function routeAssetPreloadPlugin(mapCatalogUrl: string | undefined): Plugin {
         return files
       }
       const shell = assetsFor(chunks.find(chunk => chunk.isEntry && chunk.facadeModuleId?.endsWith('/index.html')))
-      const routes = Object.fromEntries([['/journal', 'Journal'], ['/map', 'MapHubDemo'], ['/map/route', 'TrailRouteExperiment'], ['/archive', 'YearArchiveExperiment'], ['/yearbook', 'Explore'], ['/light-clock', 'Explore'], ['/exhibitions', 'Exhibitions'], ['/exhibition', 'Exhibition'], ['/photobalcony', 'BalconyView']].map(([path, name]) => {
+      const routes = Object.fromEntries([['/journal', 'Journal'], ['/map', 'MapHubDemo'], ['/field-notes', 'FieldReader'], ['/map/route', 'TrailRouteExperiment'], ['/archive', 'YearArchiveExperiment'], ['/yearbook', 'Explore'], ['/light-clock', 'Explore'], ['/exhibitions', 'Exhibitions'], ['/exhibition', 'Exhibition'], ['/photobalcony', 'BalconyView']].map(([path, name]) => {
         const assets = assetsFor(chunks.find(chunk => chunk.facadeModuleId?.endsWith(`/${name}.tsx`)), path === '/map')
         return [path, [...assets].filter(file => !shell.has(file))]
       }))
@@ -216,7 +216,7 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
               document.head.append(photo);
             }
           } catch { /* Private browsing can disable storage. */ }
-        } else if (path === '/map' || path === '/map/route') {
+        } else if (path === '/map' || path === '/map/route' || path === '/field-notes') {
           if (path === '/map') {
             const tiles = document.createElement('link');
             tiles.rel = 'preconnect';

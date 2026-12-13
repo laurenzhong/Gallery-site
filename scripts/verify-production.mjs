@@ -27,6 +27,8 @@ const requiredUrls = [
   "/studio/",
   "/photobalcony",
   "/journal",
+  "/map",
+  "/field-notes",
   "/about",
   "/sitemap.xml",
   "/robots.txt",

@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { Header } from "./components/Header";
 import { AtlasHeading } from "./components/AtlasHeading";
+import { AtlasPlacePicker } from "./components/AtlasNotes";
 import { atlasStart, regionalChart } from "./lib/atlasCharts";
 import { adaptCatalog, type CatalogDocuments } from "./lib/galleryContent";
 import { buildPhotoStops, getPhotoMapBounds } from "./lib/photoMapData";
@@ -52,13 +53,18 @@ export function atlasDocumentMarkup(chartUrl: string, overview?: Overview) {
   const scaled = (pixels: number) => `calc(${pixels}px * var(--atlas-scale,1))`;
   const offset = (pixels: number) => `calc(50% + ${pixels}px * var(--atlas-scale,1))`;
   return renderToStaticMarkup(<>
-    <Header currentSection="map" nativeMenu />
+    <Header currentSection="map" scrollWithPage="always" nativeMenu />
     <main className="atlas-main">
-      <article className="map-hub-demo">
+      <article className="map-hub-demo atlas-v2">
         <AtlasHeading mode="photos" />
         <article className="photo-map-experiment photo-map-experiment--compact">
           <section className="map-hub-demo__workspace" aria-label="Photo map">
             <div className="map-hub-demo__map-column map-hub-demo__map-column--photos">
+              {/* Reserve the same toolbar row before Leaflet measures the chart. */}
+              <div className="atlas-toolbar">
+                <AtlasPlacePicker collections={new Map()} value="" onChange={() => {}} />
+                <output className="atlas-visible-count">正在加载照片…</output>
+              </div>
               <div className="map-hub-demo__map-frame"><div className="photo-map-experiment__stage">
                 <div className="photo-map-experiment__map-wrap atlas-document-chart">
                   {zoomRules && <style>{zoomRules}</style>}

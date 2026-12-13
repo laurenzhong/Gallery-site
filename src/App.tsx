@@ -45,6 +45,7 @@ const PhotoMapMapLibreExperiment = lazy(() =>
 const ArchiveSnapshot = lazy(() => import("./components/ArchiveSnapshot"));
 const Exhibition = lazy(() => import("./components/Exhibition"));
 const Exhibitions = lazy(() => import("./components/Exhibitions"));
+const FieldReader = lazy(() => import("./components/fieldReader/FieldReader").then(({ FieldReader }) => ({ default: FieldReader })));
 const LazyExplore = lazy(() => import("./components/explore/Explore"));
 const YearArchiveExperiment = lazy(() => import("./components/YearArchiveExperiment"));
 
@@ -123,7 +124,8 @@ function App({ initialArchive, initialBalcony, initialMap, initialExplore, readi
     : undefined;
   const explore = explorePage(pathname);
   const exhibitionIndex = pathname === "/exhibitions";
-  const isGalleryFeature = Boolean(exhibition || exhibitionIndex || explore);
+  const isFieldReader = pathname === "/field-notes";
+  const isGalleryFeature = Boolean(exhibition || exhibitionIndex || explore || isFieldReader);
   const archiveReader = explore?.id === "yearbook" || explore?.id === "light-clock";
   const showPreview = !isStudioPreview && searchParams.has("preview");
   const draftPageKey = window.parent !== window && searchParams.get(pageDraftParameter) === "1" ? pageKey : undefined;
@@ -138,7 +140,7 @@ function App({ initialArchive, initialBalcony, initialMap, initialExplore, readi
   const isMapRoutePage = pathname === "/map/route";
   const isArchivePage = pathname === "/archive";
   const catalogPage = draftPageKey || studioPreview ? undefined
-    : isArchivePage || archiveReader ? "archive" : isMapPage || isMapRoutePage ? "map" : undefined;
+    : isArchivePage || archiveReader ? "archive" : isMapPage || isMapRoutePage || isFieldReader ? "map" : undefined;
   const loadAbout = isAboutPage && !draftPageKey && !studioPreview;
   const loadJournal = (isJournalPage || pathname === "/photostory" || /^\/(photos|stories)\/[^/]+$/.test(pathname)) && !draftPageKey && !studioPreview;
   const { content, entryHero, publishedHeroPhoto, isPublishedHeroLoading, journalPages } = useGalleryContent({
@@ -236,9 +238,15 @@ function App({ initialArchive, initialBalcony, initialMap, initialExplore, readi
   const activeStory = useMemo(() => storyRouteSlug ? findPublishedStory(photos, photoStories, storyRouteSlug) : undefined,
     [photoStories, photos, storyRouteSlug]);
 
-  const activeLightbox =
-    lightboxState ??
-    (activePhotoIndex >= 0 ? { photos, index: activePhotoIndex } : null);
+  // A reload inside a grouped viewer should keep its original filmstrip.
+  const routeLightbox = useMemo(() => {
+    if (activePhotoIndex < 0) return null;
+    const entry = window.history.state?.galleryLightbox;
+    return entry ? lightboxFromHistory(photos, photoRouteSlug, entry) : { photos, index: activePhotoIndex };
+  }, [activePhotoIndex, photoRouteSlug, photos]);
+  const activeLightbox = lightboxState ?? routeLightbox;
+  const viewedPhotoId = activeLightbox?.photos[activeLightbox.index]?.id;
+  const [restoredPhotoId, setRestoredPhotoId] = useState<string>();
 
   const catalogContent = catalogPage && content.source === "cms" ? content : undefined;
   const ArchiveView = catalogContent ? initialArchive?.View ?? YearArchiveExperiment : ArchiveSnapshot;
@@ -291,13 +299,15 @@ function App({ initialArchive, initialBalcony, initialMap, initialExplore, readi
   };
 
   const closePhoto = () => {
-    setLightboxState(null);
     const browserPath = window.location.pathname.replace(/\/$/, "") || "/";
+    // Clear the viewer on popstate, when the map can save the last viewed
+    // photograph to its own history entry again.
+    if (browserPath.startsWith("/photos/") && window.history.state?.galleryLightbox) {
+      window.history.back();
+      return;
+    }
+    setLightboxState(null);
     if (browserPath.startsWith("/photos/")) {
-      if (window.history.state?.galleryLightbox) {
-        window.history.back();
-        return;
-      }
       // A related-photo link can be followed before React attaches its click
       // handler. The native document navigation has a referrer but no SPA state.
       const referrer = photoRouteSlug ? referringStoryUrl() : undefined;
@@ -327,6 +337,11 @@ function App({ initialArchive, initialBalcony, initialMap, initialExplore, readi
       const nextPath = window.location.pathname.replace(/\/$/, "") || "/";
       const entry = event.state?.galleryLightbox as GalleryHistory | undefined;
       if (!nextPath.startsWith("/photos/")) {
+        // After a viewer reload its parent page mounts for the first time
+        // on Back, so it did not receive the earlier photo changes.
+        if (photoRouteSlug && (nextPath === "/map" || nextPath === "/field-notes")) {
+          setRestoredPhotoId(viewedPhotoId);
+        }
         setCurrentPath(nextPath);
         setLightboxState(null);
         lightboxReturnPath.current = null;
@@ -340,7 +355,7 @@ function App({ initialArchive, initialBalcony, initialMap, initialExplore, readi
 
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
-  }, [photos]);
+  }, [photos, photoRouteSlug, viewedPhotoId]);
 
   const displayedPhoto = lightboxState?.shareUrl ? activePhoto : activeLightbox?.photos[activeLightbox.index] ?? activePhoto;
   useEffect(() => {
@@ -359,6 +374,8 @@ function App({ initialArchive, initialBalcony, initialMap, initialExplore, readi
         ? "Photography | Queenstown.top"
         : isMapPage
           ? "Map | Queenstown.top"
+        : isFieldReader
+          ? "Field notes | Queenstown.top"
         : isMapRoutePage
           ? "Route story | Queenstown.top"
         : isNotFoundPage
@@ -419,6 +436,7 @@ function App({ initialArchive, initialBalcony, initialMap, initialExplore, readi
     isJournalPage,
     isJourneyExperimentPage,
     isMapPage,
+    isFieldReader,
     isMapRoutePage,
     isNotFoundPage,
     isLookButExperimentPage,
@@ -457,15 +475,15 @@ function App({ initialArchive, initialBalcony, initialMap, initialExplore, readi
       )}
       <Header
         initialMenuOpen={initialMap?.menuOpen}
-        currentSection={pageKey ?? (explore?.id === "yearbook" ? "archive" : exhibition || exhibitionIndex || explore?.id === "light-clock" ? "exhibition" : isMapRoutePage ? "map" : storyRouteSlug ? "journal" : photoRouteSlug ? "home" : undefined)}
+        currentSection={pageKey ?? (explore?.id === "yearbook" ? "archive" : exhibition || exhibitionIndex || explore?.id === "light-clock" ? "exhibition" : isMapRoutePage || isFieldReader ? "map" : storyRouteSlug ? "journal" : photoRouteSlug ? "home" : undefined)}
         pageTitle={isAboutPage ? "About" : isJournalPage ? "Stories" : isYearArchivePage ? <>Photo <em>archive</em></> : undefined}
         pageTitleClassName={isAboutPage || isJournalPage ? "site-header-page-title" : undefined}
-        scrollWithPage={isGalleryFeature || isJournalPage || isArchivePage ? "always" : isLongGalleryPage ? "mobile" : undefined}
+        scrollWithPage={isGalleryFeature || isJournalPage || isArchivePage || isMapPage ? "always" : isLongGalleryPage ? "mobile" : undefined}
       />
 
-      {!isGalleryFeature && !isAboutPage && !isStudioPreview && <CmsSourceBadge content={content} />}
+      {!isGalleryFeature && !isMapPage && !isAboutPage && !isStudioPreview && <CmsSourceBadge content={content} />}
 
-      <main className={explore ? "explore-main" : exhibition || exhibitionIndex ? "exhibition-main" : isJournalPage ? "journal-main" : isMapPage ? "atlas-main" : isPhotographyPage && isPhotographyGalleryLoading ? "photography-loading" : undefined}>
+      <main className={explore ? "explore-main" : exhibition || exhibitionIndex ? "exhibition-main" : isJournalPage ? "journal-main" : isMapPage || isFieldReader ? "atlas-main" : isPhotographyPage && isPhotographyGalleryLoading ? "photography-loading" : undefined}>
         {draftPageKey && draftPage === undefined && <p className="page-draft-status" role="status">正在连接 Studio 草稿预览…</p>}
         {draftPageKey && draftPage === null && <p className="page-draft-status" role="status">尚未保存页面草稿。下方显示当前页面。</p>}
         {draftPageKey && !!adaptedDraft?.warnings.length && (
@@ -527,8 +545,13 @@ function App({ initialArchive, initialBalcony, initialMap, initialExplore, readi
               loading={content.isLoading && content.source !== "cms"}
               failed={Boolean(content.error) && content.source !== "cms"}
               onContentReady={setJournalContentReady} />
+          ) : isFieldReader ? (
+            content.source === "static" && (content.isLoading || content.error)
+              ? <p className="site-route-loading" role="status">{content.isLoading ? "正在加载路线与照片…" : <>照片加载失败。<a href={window.location.href}>重新加载</a></>}</p>
+              : <FieldReader photos={mapPhotos} onOpen={openPhoto} storyCoverIds={storyCoverIds}
+                viewedPhotoId={viewedPhotoId} restoredPhotoId={restoredPhotoId} />
           ) : isMapPage ? (
-            <MapPage photos={mapPhotos} onOpen={openPhoto} viewedPhotoId={activeLightbox?.photos[activeLightbox.index]?.id}
+            <MapPage photos={mapPhotos} onOpen={openPhoto} viewedPhotoId={viewedPhotoId} restoredPhotoId={restoredPhotoId}
               publishedDataStatus={content.source === "static" && (content.isLoading || content.error)
                 ? (content.isLoading ? "loading" : "error") : undefined}
             />

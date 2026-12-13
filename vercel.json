@@ -13,7 +13,18 @@
       "src": "/(.*)",
       "headers": {
         "X-Content-Type-Options": "nosniff",
-        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Referrer-Policy": "strict-origin-when-cross-origin"
+      },
+      "continue": true
+    },
+    {
+      "src": "/map/?$",
+      "headers": { "Permissions-Policy": "camera=(), microphone=(), geolocation=(self)" },
+      "continue": true
+    },
+    {
+      "src": "/((?!map/?$).*)",
+      "headers": {
         "Permissions-Policy": "camera=(), microphone=(), geolocation=()"
       },
       "continue": true
@@ -132,6 +143,7 @@
         { "type": "query", "key": "mode" },
         { "type": "query", "key": "map-route" },
         { "type": "query", "key": "map-stop" },
+        { "type": "query", "key": "map-photo" },
         { "type": "query", "key": "place" },
         { "type": "query", "key": "page-content-preview" },
         { "type": "query", "key": "studio-preview" },
@@ -183,7 +195,7 @@
       "dest": "/index.html"
     },
     {
-      "src": "/(?:photography|photobalcony|archive|yearbook|exhibitions?|light-clock|colors|contact-sheet|journal|about|map/route|map|photostory|experiments/.*|experiments|footer-preview)?/?$",
+      "src": "/(?:photography|photobalcony|archive|yearbook|exhibitions?|light-clock|colors|contact-sheet|journal|about|map/route|map|field-notes|photostory|experiments/.*|experiments|footer-preview)?/?$",
       "dest": "/index.html"
     },
     {

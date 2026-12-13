@@ -1,0 +1,6 @@
+@media (max-width: 980px) and (prefers-reduced-motion: no-preference) {
+  .map-hub-demo :is(.atlas-card, .atlas-route__note > p):not([data-reveal="shown"]) {
+    animation: none;
+  }
+  .map-hub-demo :is(.atlas-card, .map-hub-demo__stats) { --enter-opacity: .55; }
+}

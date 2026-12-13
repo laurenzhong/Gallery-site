@@ -109,6 +109,7 @@ const knownPagePaths = new Set([
   "/journal",
   "/about",
   "/map",
+  "/field-notes",
   "/map/route",
   "/photostory",
   "/experiments",

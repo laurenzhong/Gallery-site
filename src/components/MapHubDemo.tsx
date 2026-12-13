@@ -6,12 +6,14 @@ import { storyRoutes } from "../data/routes";
 import { isSanityConfigured } from "../lib/sanity";
 import { PhotoMapCanvas } from "./PhotoMapExperiment";
 import "./fieldAtlas.css";
+import "./atlasNotes.css";
 
-export function MapHubDemo({ photos, onOpen, publishedDataStatus, viewedPhotoId }: {
+export function MapHubDemo({ photos, onOpen, publishedDataStatus, viewedPhotoId, restoredPhotoId }: {
   photos: Photo[];
   onOpen: (index: number, photos?: Photo[]) => void;
   publishedDataStatus?: "loading" | "error";
   viewedPhotoId?: string;
+  restoredPhotoId?: string;
 }) {
   const [mode, setMode] = useState<MapMode>(() => {
     const query = new URLSearchParams(window.location.search);
@@ -28,16 +30,17 @@ export function MapHubDemo({ photos, onOpen, publishedDataStatus, viewedPhotoId 
     if (next === "routes") setRoutesOpened(true);
     const url = new URL(window.location.href);
     url.searchParams.set("mode", next);
-    window.history.replaceState({}, "", url);
+    window.history.replaceState(window.history.state, "", url);
   }, []);
   const focusRoutes = useCallback(() => changeMode("routes"), [changeMode]);
 
   return (
-    <article className="map-hub-demo">
+    <article className="map-hub-demo atlas-v2">
       <AtlasHeading mode={mode} onChange={changeMode} />
 
       <PhotoMapCanvas routes={routes} routeStatus={routeData.status} onRetryRoutes={routeData.retry}
-        photoLocations={photoLocations} viewedPhotoId={viewedPhotoId} onRouteFocus={focusRoutes} photos={photos} onOpen={onOpen}
+        photoLocations={photoLocations} viewedPhotoId={viewedPhotoId} restoredPhotoId={restoredPhotoId}
+        onRouteFocus={focusRoutes} photos={photos} onOpen={onOpen}
         publishedDataStatus={publishedDataStatus} compact atlas showRoutesOnly={mode === "routes"} />
 
     </article>

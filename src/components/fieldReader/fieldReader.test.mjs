@@ -1,0 +1,99 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { JSDOM } from "jsdom";
+import { MACLEHOSE_TRAIL_SECTION_2_TRACK as track } from "../../data/maclehoseTrailSection2.ts";
+import { areaPhotos, captureTime, fieldArea, fieldHref, illustrations, photoKey } from "./locations.ts";
+import { canReturnToMap, replaceReadingPosition } from "./readerHistory.ts";
+import profile from "./profile.json" with { type: "json" };
+
+test("the elevation profile stays aligned with the 741 public GPX points and six stations", () => {
+  assert.equal(track.length, 741);
+  assert.equal(profile.distanceM.length, track.length);
+  assert.equal(profile.elevationM.length, track.length);
+  assert.equal(illustrations.length, 6);
+  assert.ok(profile.distanceM.every((m, i, all) => i === 0 ? m === 0 : m >= all[i - 1]));
+  assert.deepEqual([0, 262, 408, 453, 613, 740].map(i => [
+    (profile.distanceM[i] / 1000).toFixed(2), Math.round(profile.elevationM[i]),
+  ]), [["0.00", 107], ["5.65", 6], ["7.71", 10], ["8.78", 13], ["11.66", 9], ["14.01", 155]]);
+});
+
+test("a private, approximate or missing location never creates an exact-photo link", () => {
+  const hash = illustrations[0];
+  const photo = { id: "document", src: `/gallery-media/${hash}-6048x4032.jpg`, latitude: 22.37, longitude: 114.37 };
+  assert.equal(photoKey(photo), hash);
+  assert.equal(fieldHref(photo), `/field-notes?photo=${hash}`);
+  for (const overrides of [{ coordinateVisibility: "private" }, { coordinateVisibility: "approximate" },
+    { latitude: null }, { longitude: undefined }, { latitude: "22.37" }, { longitude: NaN }]) {
+    assert.equal(fieldArea({ ...photo, ...overrides }), undefined);
+    assert.equal(fieldHref({ ...photo, ...overrides }), undefined);
+  }
+  assert.equal(fieldArea({ ...photo, latitude: 22.51, longitude: 113.94 }), "shenzhen");
+  assert.equal(fieldArea({ ...photo, latitude: 38.9, longitude: 116.4 }), undefined);
+});
+
+test("a legacy image can use its archive time without acquiring any location", () => {
+  const hash = illustrations[0];
+  const old = { id: "old", src: `/gallery-media/${hash}-6048x4032.jpg` };
+  assert.equal(fieldArea(old), undefined);
+  assert.equal(captureTime(old), "2026-09-29T13:05:14");
+  const located = { ...old, latitude: 22.37, longitude: 114.37 };
+  const first = { ...located, id: "first", hash: "first", capturedAt: "2026-09-29T12:00:00" };
+  const last = { ...located, id: "last", hash: "last", capturedAt: "2026-09-29T14:00:00" };
+  assert.deepEqual(areaPhotos([last, located, first], "saiKung").map(photoKey), ["first", hash, "last"]);
+});
+
+test("regional map and reader share one chronological list of public images", () => {
+  const a = { id: "a", hash: "one", latitude: 22.51, longitude: 113.94, capturedAt: "2026-10-02T17:25" };
+  const b = { ...a, id: "b", hash: "two", capturedAt: "2026-10-02T17:24" };
+  const photos = [a, b, { ...a, id: "other" }, { ...a, hash: "hidden", coordinateVisibility: "private" },
+    { ...a, hash: "unknown", capturedAt: undefined }, { ...a, hash: "elsewhere", latitude: 30.1, longitude: 120.0 }];
+  assert.deepEqual(areaPhotos(photos, "shenzhen").map(photoKey), ["two", "one", "unknown"]);
+});
+
+function readerWindow(t, referrer) {
+  const { window } = new JSDOM("", { url: "https://gallery.test/field-notes", referrer });
+  globalThis.window = window;
+  t.after(() => { window.close(); delete globalThis.window; });
+  return window;
+}
+
+test("only an existing same-tab map entry can offer a return to the original map", t => {
+  for (const [source, expected] of [
+    ["https://gallery.test/map?mode=routes", true],
+    ["https://gallery.test/map/", true],
+    ["https://gallery.test/map/route", false],
+    ["https://other.test/map", false],
+    [undefined, false],
+  ]) {
+    const { history } = readerWindow(t, source);
+    assert.equal(canReturnToMap(), false);
+    history.pushState(null, "", "/field-notes");
+    assert.equal(canReturnToMap(), expected);
+  }
+});
+
+test("reader shares the current selection in place and leaves lightbox history alone", t => {
+  const { history, location, document } = readerWindow(t);
+  history.pushState({ original: true }, "", "/field-notes?lang=zh#reader");
+  const photo = { hash: "frame", latitude: 22.51, longitude: 113.94 };
+  replaceReadingPosition({ stop: 0 });
+  assert.equal(location.search, "?lang=zh&stop=0");
+  replaceReadingPosition({ photo });
+  assert.equal(location.search, "?lang=zh&area=shenzhen&photo=frame");
+  replaceReadingPosition({ area: "shitan" });
+  replaceReadingPosition({ photo: { ...photo, coordinateVisibility: "private" } });
+  assert.equal(location.search, "?lang=zh&area=shitan");
+  assert.equal(location.hash, "#reader");
+  assert.equal(history.length, 2);
+  assert.deepEqual(history.state, { original: true });
+
+  const dialog = document.body.appendChild(document.createElement("dialog"));
+  dialog.setAttribute("open", "");
+  replaceReadingPosition({ stop: 2 });
+  assert.equal(location.search, "?lang=zh&area=shitan");
+  dialog.remove();
+  history.pushState({ galleryLightbox: true }, "", "/photos/frame");
+  replaceReadingPosition({ photo });
+  assert.equal(location.pathname + location.search, "/photos/frame");
+  assert.deepEqual(history.state, { galleryLightbox: true });
+});

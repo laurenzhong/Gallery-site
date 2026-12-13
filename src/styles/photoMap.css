@@ -696,7 +696,9 @@
 }
 
 .map-hub-demo__tabs svg { flex: none; }
-.map-hub-demo__tabs :is(button, a):hover { background: #d7dfd4; }
+@media (hover: hover) and (pointer: fine) {
+  .map-hub-demo__tabs :where(button, a):hover { background: #d7dfd4; }
+}
 .map-hub-demo__tabs :is([aria-pressed="true"], [aria-current="page"]) { background: #31453a; color: white; }
 .map-hub-demo__tabs :is(button, a):focus-visible { outline: 2px solid var(--map-demo-route); outline-offset: 2px; }
 

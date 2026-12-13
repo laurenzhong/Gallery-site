@@ -1,0 +1,49 @@
+@media (max-width: 980px) {
+  .map-hub-demo .atlas-card:not(.atlas-route) {
+    scroll-margin-block: 16px max(20px, env(safe-area-inset-bottom));
+  }
+}
+
+/* The map stacks at 980px. Keep the photograph beside its caption until the
+   compact phone card takes over, and let the filmstrip span both columns. */
+@media (760px < width <= 980px) {
+  .map-hub-demo .atlas-card:not(.atlas-route) {
+    display: grid;
+    grid-template-columns: minmax(0, .9fr) minmax(0, 1fr);
+    grid-template-rows: auto 1fr auto;
+    gap: 12px 26px;
+    padding: 18px 20px 20px;
+  }
+
+  .atlas-card:not(.atlas-route) .atlas-card__bar { grid-column: 1 / -1; }
+  .atlas-card:not(.atlas-route) .atlas-card__bar button { padding-inline: 0; }
+  .atlas-card:not(.atlas-route) .atlas-print {
+    grid-row: span 2;
+    min-height: clamp(215px, 27vw, 250px);
+  }
+  .atlas-card:not(.atlas-route) .atlas-card__caption {
+    align-self: center;
+    overflow-wrap: anywhere;
+  }
+  .atlas-card:not(.atlas-route) .atlas-card__caption h2 {
+    margin: 10px 0 4px;
+    font-size: 32px;
+  }
+
+  /* sizes=auto measures the img box before object-fit. Constrain the box to
+     the print's actual width, including when a portrait is height-limited. */
+  .atlas-card .atlas-print { container-type: size; }
+  .atlas-card .atlas-print img {
+    width: min(100cqw, var(--atlas-print-width, 100cqw));
+    margin-inline: auto;
+  }
+}
+
+@media (760px < width <= 980px) and (max-height: 520px) {
+  .map-hub-demo .atlas-card:not(.atlas-route) {
+    padding-block: 8px 12px;
+    row-gap: 8px;
+  }
+  .atlas-card:not(.atlas-route) .atlas-print { min-height: 180px; }
+  .atlas-card:not(.atlas-route) .atlas-card__caption h2 { font-size: 26px; }
+}

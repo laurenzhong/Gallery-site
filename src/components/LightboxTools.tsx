@@ -3,6 +3,7 @@ import { useEffect, useEffectEvent, useRef, useState, type RefObject } from "rea
 import type { Photo } from "../data/photos";
 import type { PhotoMeta } from "../data/stories";
 import { useMarks } from "./explore/useLocalChoices";
+import { fieldHref } from "./fieldReader/fieldLinks";
 
 type ToolsProps = {
   photo: Photo;
@@ -26,6 +27,7 @@ function caption(photo: Photo, meta?: PhotoMeta) {
 
 function Extras({ photo, meta, year, dialog }: Pick<ToolsProps, "photo" | "meta" | "year" | "dialog">) {
   const [palette, setPalette] = useState<readonly string[]>([]);
+  const placeHref = fieldHref(photo);
   const [status, setStatus] = useState("Save postcard");
   useEffect(() => {
     let active = true;
@@ -58,6 +60,7 @@ function Extras({ photo, meta, year, dialog }: Pick<ToolsProps, "photo" | "meta"
           ))}
         </div>
       </>}
+      {placeHref && <a className="photo-tools-place" href={placeHref}>在地图查看 ↗</a>}
       <button type="button" disabled={status === "Preparing…"} onClick={save}>{status}</button>
     </div>
   );
