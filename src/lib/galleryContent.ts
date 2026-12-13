@@ -174,7 +174,11 @@ export function toPhoto(photo: CmsPhoto): Photo | null {
     ...(photo.legacyId ? { legacyId: photo.legacyId } : {}),
     src,
     liveVideoUrl: photo.liveVideoUrl ?? undefined,
-    ...(photo.archiveHash ? { hash: photo.archiveHash } : {}),
+    hash: photo.archiveHash ?? photo.src?.match(/\/([a-f0-9]{40})-\d+x\d+\./)?.[1],
+    ...(photo.archiveColours ? {
+      archiveColours: photo.archiveColours,
+      focal: photo.focalLength,
+    } : {}),
     ...(photo.liveVideoUrl && photo.date ? { capturedAt: `${photo.date}T00:00:00` } : {}),
     title: photo.title,
     slug: photo.slug,
@@ -533,7 +537,12 @@ async function loadCatalogContent(page: CatalogPage): Promise<GalleryContent> {
     fetchPreloadedCms<CatalogDocuments>(cmsCatalogQuery(page, readsPageContent())),
     page === "archive" ? import("./yearArchive") : undefined,
   ]);
-  return adaptCatalog(page, documents, archiveModule?.prepareArchive);
+  if (archiveModule) {
+    const query = new URLSearchParams(location.search);
+    const timeline = location.pathname === "/archive" && !["view", "month", "saved", "picks", "layout"].some(key => query.has(key));
+    return adaptCatalog(page, documents, photos => archiveModule.prepareArchive(photos, timeline));
+  }
+  return adaptCatalog(page, documents);
 }
 
 export function adaptCatalog(page: CatalogPage, documents: CatalogDocuments, prepare?: typeof prepareArchive): GalleryContent {

@@ -1,0 +1,152 @@
+import { ArrowUpRight, ChevronDown, Grid3x3, Heart, LayoutDashboard } from "lucide-react";
+import { useMemo, useState, type ReactNode } from "react";
+import type { collectArchive } from "../../lib/yearArchive";
+import { archiveFrames } from "./archiveFrames";
+import { byColour, colourScale } from "./printColours";
+import { useMarks } from "./useLocalChoices";
+import Prints, { type OpenPrint } from "./Prints";
+import "./archiveViews.css";
+
+type Archive = ReturnType<typeof collectArchive>;
+export type ArchiveView = Archive & {
+  colour: boolean;
+  sheet: boolean;
+  yearbook: ReactNode;
+  toolbar: ReactNode;
+  empty: ReactNode;
+  chooseYear: (year: string | null) => void;
+  prints?: (open: OpenPrint) => ReactNode;
+};
+
+type Props = {
+  archive: Archive;
+  selection: { year: string | null; frame: string | null };
+  storyCoverIds?: string[];
+  onChange: () => void;
+  children: (view: ArchiveView) => ReactNode;
+};
+
+function selectedYears(years: Archive["years"], month: string, saved?: ReadonlySet<string>, picks?: ReadonlySet<string>) {
+  if (!month && !saved && !picks) return years;
+  return years.flatMap(year => {
+    const months: typeof year.months = new Map();
+    let count = 0;
+    for (const [key, group] of year.months) {
+      if (month && key !== month) continue;
+      const photos = group.photos.filter(photo => (!saved || saved.has(photo.hash)) && (!picks || picks.has(photo.hash)));
+      if (!photos.length) continue;
+      months.set(key, { ...group, photos });
+      count += photos.length;
+    }
+    return count ? [{ ...year, months, count }] : [];
+  });
+}
+
+export default function ArchiveViews({ archive, selection, storyCoverIds, onChange, children }: Props) {
+  const { marks: saved } = useMarks("qt.saved");
+  const { marks: picks } = useMarks("qt.picks");
+  const params = new URLSearchParams(location.search);
+  const colour = params.get("view") === "colour";
+  const sheet = params.get("layout") === "sheet";
+  const onlySaved = params.get("saved") === "1";
+  const onlyPicks = sheet && params.get("picks") === "1";
+  const requestedDensity = Number(params.get("density"));
+  const density = Number.isInteger(requestedDensity) && requestedDensity >= 1 && requestedDensity <= 5 ? requestedDensity : 3;
+  const hex = params.get("tone")?.toLowerCase();
+  const tone = colour && hex && /^#[0-9a-f]{6}$/.test(hex) ? hex : null;
+  const year = archive.years.find(item => item.label === selection.year);
+  const scope = useMemo(() => year ? [year] : archive.years, [archive.years, year]);
+  const months = scope.filter(item => item.label !== "Undated");
+  const requestedMonth = params.get("month") ?? "";
+  const group = months.find(item => item.months.has(requestedMonth))?.months.get(requestedMonth);
+  const month = group?.key ?? "";
+
+  // Keep the viewing sequence fixed until the dialog closes, even when a
+  // photograph is removed from Saved or Picks. A shared frame can also be
+  // opened by someone whose local marks are different.
+  const [frozen, setFrozen] = useState<{ saved: Set<string>; picks: Set<string> }>();
+  if (selection.frame && !frozen) {
+    setFrozen({ saved: new Set(saved).add(selection.frame), picks: new Set(picks).add(selection.frame) });
+  } else if (!selection.frame && frozen) setFrozen(undefined);
+  const savedFilter = onlySaved ? frozen?.saved ?? saved : undefined;
+  const picksFilter = onlyPicks ? frozen?.picks ?? picks : undefined;
+  const years = useMemo(() => selectedYears(scope, month, savedFilter, picksFilter), [scope, month, savedFilter, picksFilter]);
+  const chronological = useMemo(() => years === archive.years ? archive.frames :
+    years.flatMap(item => Array.from(item.months.values()).flatMap(group => group.photos)), [years, archive]);
+  const prints = useMemo(() => colour || sheet ? archiveFrames(chronological, storyCoverIds) : [],
+    [chronological, storyCoverIds, colour, sheet]);
+  const swatches = useMemo(() => colour ? colourScale(archiveFrames(archive.frames, storyCoverIds)) : [],
+    [archive.frames, storyCoverIds, colour]);
+  const ordered = useMemo(() => colour ? byColour(prints, tone) : prints, [colour, prints, tone]);
+  const frames = useMemo(() => colour ? ordered.map(frame => frame.photo) : chronological, [chronological, colour, ordered]);
+
+  function update(changes: Record<string, string | null>, replace = false) {
+    const url = new URL(location.href);
+    url.hash = "";
+    url.searchParams.delete("frame");
+    for (const [key, value] of Object.entries(changes)) {
+      if (value) url.searchParams.set(key, value);
+      else url.searchParams.delete(key);
+    }
+    if (url.href !== location.href) {
+      history[replace ? "replaceState" : "pushState"]({}, "", url);
+      onChange();
+    }
+    const collection = document.getElementById("archive-years");
+    if (collection && collection.getBoundingClientRect().top < 0) {
+      collection.scrollIntoView({ behavior: "instant", block: "start" });
+    }
+  }
+
+  const bookYear = month.slice(0, 4) || (year && year.label !== "Undated" ? year.label : "");
+  const bookHref = bookYear ? "/yearbook?year=" + bookYear + (month ? "&month=" + month : "") : "/yearbook";
+  const yearbook = months.length > 0 && <a className="chronicle-book" href={bookHref}>
+    Yearbook <ArrowUpRight size={16} aria-hidden="true" />
+  </a>;
+  const toolbar = <>
+    {months.length > 0 && (
+      <label className="chronicle-month-filter" data-active={!!month}>
+        <span>{group ? group.label.slice(0, 3) + (year ? "" : " ’" + month.slice(2, 4)) : "Month"}</span>
+        <ChevronDown size={14} aria-hidden="true" />
+        <select value={month} aria-label="Filter by month" onChange={event => update({ month: event.target.value })}>
+          <option value="">All months</option>
+          {months.map(item => <optgroup key={item.label} label={item.label}>
+            {Array.from(item.months.values()).map(group =>
+              <option key={group.key} value={group.key}>{group.label} {item.label}</option>)}
+          </optgroup>)}
+        </select>
+      </label>
+    )}
+    <div className="chronicle-browse">
+      <div className="chronicle-sort" role="group" aria-label="Sort photographs">
+        <button type="button" aria-pressed={!colour} onClick={() => update({ view: null })}>Timeline</button>
+        <button type="button" aria-pressed={colour} onClick={() => update({ view: "colour" })}>Colour</button>
+      </div>
+      <button type="button" className="chronicle-saved" aria-label="Saved only" title="Saved only"
+        aria-pressed={onlySaved} onClick={() => update({ saved: onlySaved ? null : "1" })}>
+        <Heart size={18} aria-hidden="true" fill={onlySaved ? "currentColor" : "none"} />
+      </button>
+      <div className="chronicle-layout" role="group" aria-label="Layout">
+        <button type="button" aria-label="Gallery" title="Gallery" aria-pressed={!sheet} onClick={() => update({ layout: null })}>
+          <LayoutDashboard size={18} aria-hidden="true" />
+        </button>
+        <button type="button" aria-label="Contact sheet" title="Contact sheet" aria-pressed={sheet} onClick={() => update({ layout: "sheet" })}>
+          <Grid3x3 size={18} aria-hidden="true" />
+        </button>
+      </div>
+    </div>
+  </>;
+
+  return children({
+    years, frames, colour, sheet, yearbook, toolbar,
+    chooseYear: next => update({ year: next, month: null }),
+    empty: <p role="status" className="chronicle-empty">
+      {onlySaved && !saved.size ? "Save a photograph with the heart to find it here." :
+        onlyPicks && !picks.size ? "Mark a photograph as a pick to find it here." : "No photographs match these filters."}
+      <button type="button" onClick={() => update({ picks: null, saved: null, month: null, year: null })}>Clear filters</button>
+    </p>,
+    prints: (colour || sheet) ? open => <Prints {...{ colour, sheet, tone, swatches, density, saved, picks, onlyPicks, open }}
+      selection={ordered} onTone={next => update({ tone: next }, true)}
+      onDensity={next => update({ density: String(next) }, true)} onPicks={() => update({ picks: onlyPicks ? null : "1" })} /> : undefined,
+  });
+}

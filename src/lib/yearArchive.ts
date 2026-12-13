@@ -100,8 +100,9 @@ export function collectArchive(includeLocal: boolean, cmsPhotos: Photo[] | undef
 }
 
 // Start verified first-row images before React constructs the rest of the grid.
-export function prepareArchive(photos: Photo[]) {
+export function prepareArchive(photos: Photo[], preload = true) {
   const index = collectArchive(false, photos);
+  if (!preload) return { index, grid: undefined };
   const track = document.getElementById("archive-loading-track") ?? document.querySelector("#archive-years .chronicle-grid");
   const grid = track && { width: track.getBoundingClientRect().width, gap: parseFloat(getComputedStyle(track).columnGap) || 0 };
   const params = new URLSearchParams(location.search);

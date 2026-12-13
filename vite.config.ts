@@ -97,7 +97,7 @@ function routeAssetPreloadPlugin(mapCatalogUrl: string | undefined): Plugin {
         return files
       }
       const shell = assetsFor(chunks.find(chunk => chunk.isEntry && chunk.facadeModuleId?.endsWith('/index.html')))
-      const routes = Object.fromEntries([['/journal', 'Journal'], ['/map', 'MapHubDemo'], ['/map/route', 'TrailRouteExperiment'], ['/archive', 'YearArchiveExperiment'], ['/photobalcony', 'BalconyView']].map(([path, name]) => {
+      const routes = Object.fromEntries([['/journal', 'Journal'], ['/map', 'MapHubDemo'], ['/map/route', 'TrailRouteExperiment'], ['/archive', 'YearArchiveExperiment'], ['/yearbook', 'Explore'], ['/light-clock', 'Explore'], ['/exhibitions', 'Exhibitions'], ['/exhibition', 'Exhibition'], ['/photobalcony', 'BalconyView']].map(([path, name]) => {
         const assets = assetsFor(chunks.find(chunk => chunk.facadeModuleId?.endsWith(`/${name}.tsx`)), path === '/map')
         return [path, [...assets].filter(file => !shell.has(file))]
       }))
@@ -224,7 +224,7 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
             document.head.append(tiles);
           }
           if (readPages === ${usePageContent}) preload(${mapUrl});
-        } else if (path === '/archive') {
+        } else if (['/archive', '/yearbook', '/light-clock'].includes(path)) {
           if (readPages === ${usePageContent}) preload(${archiveUrl}, 'high');
         } else if (path === '/journal' || path === '/photostory' || path.startsWith('/photos/') || path.startsWith('/stories/')) {
           if (readPages === ${usePageContent}) preload(${journalUrl});

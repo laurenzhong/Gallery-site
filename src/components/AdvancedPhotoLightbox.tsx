@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight, Copy, X } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type TouchEvent } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type TouchEvent } from "react";
 import type { Photo } from "../data/photos";
 import {
   photoMeta as staticPhotoMeta,
@@ -11,6 +11,10 @@ import { avifPhotoSrcSet, homeFormatSrcSet, imageSrcSet, loadedLightboxImages, l
 import { pilotLightboxUrl } from "../lib/lightboxPilot";
 import { LightboxFilmstrip } from "./LightboxFilmstrip";
 import { LivePhotoPlayer } from "./LivePhotoPlayer";
+
+import "./lightboxTools.css";
+
+const LightboxTools = lazy(() => import("./LightboxTools"));
 
 type AdvancedPhotoLightboxProps = {
   photos: Photo[];
@@ -25,6 +29,9 @@ type AdvancedPhotoLightboxProps = {
   usePilotImages?: boolean;
   shareUrl?: string;
   openingPreview?: { photoId: string; src: string };
+  immersive?: boolean;
+  allowPicks?: boolean;
+  archiveYear?: string;
 };
 
 function MetaRow({ label, value }: { label: string; value?: string | number }) {
@@ -124,6 +131,38 @@ function LightboxPhoto({ photo, active, preview, frame, onReady, usePilotImages,
   );
 }
 
+// Keep the actual figure still while it is measured for responsive images.
+function expandPreview(dialog: HTMLDialogElement, figure: HTMLElement, trigger: Element | null) {
+  if (!dialog.animate || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const hash = figure.dataset.hash;
+  const source = trigger?.closest("a, button")?.querySelector("img:last-of-type") ??
+    (hash && document.querySelector(`[data-photo="${CSS.escape(hash)}"] img:last-of-type`));
+  if (!(source instanceof HTMLImageElement) || !source.complete || !source.naturalWidth) return;
+  const start = source.getBoundingClientRect();
+  const end = figure.getBoundingClientRect();
+  if (!start.width || !start.height || start.top >= innerHeight || start.bottom <= 0 || !end.width || !end.height) return;
+
+  const preview = new Image();
+  preview.src = source.currentSrc;
+  preview.alt = "";
+  Object.assign(preview.style, {
+    position: "absolute", pointerEvents: "none", objectFit: "contain", zIndex: 5,
+    left: end.left + "px", top: end.top + "px", width: end.width + "px", height: end.height + "px",
+  });
+  dialog.append(preview);
+  const scale = Math.min(start.width / end.width, start.height / end.height);
+  const dx = start.left - end.left + (start.width - end.width) / 2;
+  const dy = start.top - end.top + (start.height - end.height) / 2;
+  const motion = preview.animate([
+    { transform: `translate(${dx}px, ${dy}px) scale(${scale})` },
+    { transform: "none", opacity: 1, offset: .78 },
+    { transform: "none", opacity: 0 },
+  ], { duration: 360, easing: "cubic-bezier(.21,.76,.23,1)" });
+  const remove = () => preview.remove();
+  motion.onfinish = remove;
+  return remove;
+}
+
 export function AdvancedPhotoLightbox({
   photos,
   index,
@@ -137,6 +176,9 @@ export function AdvancedPhotoLightbox({
   prioritizeCurrentPhoto = true,
   usePilotImages = false,
   openingPreview,
+  immersive: startImmersive = false,
+  allowPicks,
+  archiveYear,
 }: AdvancedPhotoLightboxProps) {
   const [copyState, setCopyState] = useState<"idle" | "copied">("idle");
   const [touchStart, setTouchStart] = useState<{ x: number; y: number } | null>(null);
@@ -147,7 +189,13 @@ export function AdvancedPhotoLightbox({
   const [readyPhoto, setReadyPhoto] = useState<Photo>();
   const photo = index >= 0 ? photos[index] : undefined;
   const isOpen = Boolean(photo);
-  const meta = photo ? photoMeta[photo.filename] : undefined;
+  const [mode, setMode] = useState<boolean>();
+  const immersive = mode ?? startImmersive;
+  if (!isOpen && mode !== undefined) setMode(undefined);
+  const details = photo ? photoMeta[photo.filename] : undefined;
+  const meta = photo?.capturedAt
+    ? { ...details, date: photo.capturedAt.replace("T", " ").replace(/ 00:00:00$/, "") }
+    : details;
   const story = photo ? photoStories[photo.filename]?.[0] : undefined;
   // Fix the column choice before this photo appears, even if its story arrives later.
   const hasStory = Boolean(story || (photo && storyCoverIds?.includes(photo.id)));
@@ -191,11 +239,13 @@ export function AdvancedPhotoLightbox({
       }
     };
     measure();
+    const clearPreview = expandPreview(dialog, figure, trigger);
     const observer = new ResizeObserver(measure);
     observer.observe(figure);
     window.addEventListener("resize", measure);
 
     return () => {
+      clearPreview?.();
       observer.disconnect();
       resolution.removeEventListener("change", measure);
       window.removeEventListener("resize", measure);
@@ -274,6 +324,7 @@ export function AdvancedPhotoLightbox({
     <dialog
       ref={dialogRef}
       className="advanced-lightbox"
+      data-immersive={immersive || undefined}
       role="dialog"
       aria-label={`${photo.title} details`}
       onCancel={(event) => {
@@ -281,6 +332,7 @@ export function AdvancedPhotoLightbox({
         onClose();
       }}
       onKeyDown={(event) => {
+        if (event.target instanceof HTMLSelectElement) return;
         if (event.key === "ArrowLeft") navigateByOffset(-1);
         if (event.key === "ArrowRight") navigateByOffset(1);
       }}
@@ -298,6 +350,12 @@ export function AdvancedPhotoLightbox({
         <button type="button" className="advanced-lightbox-close" onClick={onClose} aria-label="Close photo details">
           <X size={30} strokeWidth={1.8} />
         </button>
+
+        <Suspense fallback={null}>
+          <LightboxTools photo={photo} meta={meta} index={index} total={photos.length}
+            dialog={dialogRef} immersive={immersive} setImmersive={setMode}
+            allowPicks={allowPicks} year={archiveYear} onNavigate={onNavigate} />
+        </Suspense>
 
         <button
           type="button"
@@ -321,6 +379,7 @@ export function AdvancedPhotoLightbox({
         <div className={layout.withStory ? "advanced-lightbox-layout advanced-lightbox-layout--story" : "advanced-lightbox-layout"}>
           <div className="advanced-lightbox-main" ref={mainRef}>
             <figure className="advanced-lightbox-photo" ref={figureRef} data-direction={layout.direction}
+              data-hash={photo.hash}
               style={{ aspectRatio: photo.width && photo.height ? `${photo.width} / ${photo.height}` : "3 / 2" }}>
               {frame && nearbyIndexes.map((photoIndex) => {
                 const candidate = photos[photoIndex];
@@ -358,7 +417,7 @@ export function AdvancedPhotoLightbox({
               </button>
             </section>
 
-            <LightboxFilmstrip photos={photos} index={index} onNavigate={onNavigate} thumbnails={frame?.thumbnails} />
+            {!immersive && <LightboxFilmstrip photos={photos} index={index} onNavigate={onNavigate} thumbnails={frame?.thumbnails} />}
 
             {!layout.withStory && storyPanel}
           </div>

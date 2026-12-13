@@ -12,7 +12,7 @@ export function Header({
 }: {
   nativeMenu?: boolean;
   initialMenuOpen?: boolean;
-  currentSection?: ContentPageKey;
+  currentSection?: ContentPageKey | "exhibition";
   pageTitle?: ReactNode;
   pageTitleClassName?: string;
   scrollWithPage?: "always" | "mobile";
@@ -61,14 +61,15 @@ export function Header({
     return () => window.removeEventListener("scroll", updateScrolled);
   }, []);
 
-  const links = siteNavLinks.map((item) => (
-    <a key={item.label} href={item.href} aria-current={contentPageKey(item.href) === currentSection ? "page" : undefined} onClick={event => {
+  const links = siteNavLinks.map((item) => {
+    const section = item.section ?? contentPageKey(item.href);
+    return <a key={item.label} href={item.href} aria-current={section === currentSection ? "page" : undefined} onClick={event => {
       setMenuOpen(false);
       returnToPreviousHomepage(event);
     }}>
       {item.label}
-    </a>
-  ));
+    </a>;
+  });
 
   return (
     <>

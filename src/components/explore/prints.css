@@ -1,0 +1,242 @@
+.chronicle-prints {
+  --mono: "Cascadia Mono", Consolas, monospace;
+  --forest: #2c4233;
+  --line: var(--rule);
+  --ease: var(--motion-ease);
+  scroll-margin-top: calc(var(--chronicle-toolbar-height) + 8px);
+}
+.chronicle-prints :where(button, input) {
+  color: inherit;
+  border: none;
+  background: none;
+  padding: 0;
+  font: inherit;
+  cursor: pointer;
+}
+.chronicle-prints .print-filters {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+  border-bottom: 1px solid var(--rule);
+  padding: 14px 0;
+  font-size: .875rem;
+}
+.chronicle-prints .print-filters output {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  margin-right: auto;
+}
+.chronicle-prints .print-filters label { display: flex; align-items: center; gap: 10px; }
+.chronicle-prints .print-filters input { accent-color: var(--forest); min-height: 36px; }
+.chronicle-prints .print-filters > button {
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  padding: 8px 12px;
+}
+.chronicle-prints #prints h3 {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 1rem;
+  font-weight: 500;
+  margin: 28px 0 12px;
+  scroll-margin-top: calc(var(--chronicle-toolbar-height) + 16px);
+}
+.chronicle-prints #prints h3 span { color: var(--muted); font-size: .8125rem; font-weight: 400; }
+.chronicle-prints #prints .grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--size)), 1fr));
+  gap: 20px 10px;
+}
+.chronicle-prints[data-colour="true"] #prints { padding-top: 18px; }
+.chronicle-prints #prints .tile { cursor: zoom-in; }
+.chronicle-prints #prints .tile img {
+  display: block;
+  object-fit: contain;
+  width: 100%;
+  aspect-ratio: 1.38;
+  padding: 5px;
+}
+.chronicle-prints #prints .tile span {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  margin-top: 7px;
+  font: 11px/15px var(--mono);
+  text-align: left;
+}
+
+.chronicle-prints .print-filters > button[aria-pressed="true"],
+.chronicle-prints .color-nav .flow[aria-pressed="true"] {
+  background: var(--forest);
+  color: white;
+}
+
+.chronicle-prints .color-nav {
+  display: flex;
+  align-items: center;
+  gap: clamp(22px, 3vw, 60px);
+  padding: 30px 0 10px;
+}
+
+.chronicle-prints .color-nav .flow {
+  padding: 12px 16px;
+  border-radius: 3px;
+  color: var(--forest);
+  border: 1px solid var(--line);
+  font-size: 14px;
+}
+
+.chronicle-prints .color-nav .wheel { flex: 1; min-width: 0; }
+.chronicle-prints .color-nav .strip { position: relative; height: 41px; }
+.chronicle-prints .color-nav .strip input {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: crosshair;
+  touch-action: pan-y;
+}
+
+.chronicle-prints .color-nav .strip output {
+  display: none;
+  position: absolute;
+  z-index: 2;
+  top: 50%;
+  translate: -50% -50%;
+  pointer-events: none;
+  color: white;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  text-shadow: 0 1px 4px #000, 0 1px 6px #0009;
+  box-shadow: 0 3px 20px #12181540;
+  width: 68px;
+  aspect-ratio: 1;
+  place-items: center;
+  font: 12px var(--mono);
+}
+
+.chronicle-prints .color-nav .strip:is(:hover, :focus-within, :active) output { display: grid; }
+.chronicle-prints .color-nav .tones { display: flex; gap: 5px; padding-top: 6px; }
+.chronicle-prints .color-nav .tones button { flex: 1; min-width: 0; height: 22px; }
+.chronicle-prints .color-nav .tones button[aria-pressed="true"] { outline: 2px solid currentColor; outline-offset: 2px; }
+.chronicle-prints .color-nav .custom { display: grid; text-align: center; gap: 6px; font: 12px/1.5 var(--mono); cursor: pointer; }
+.chronicle-prints .color-nav .custom input { border: none; background: none; padding: 0; width: 58px; height: 48px; }
+.chronicle-prints .color-nav .custom input::-webkit-color-swatch-wrapper { padding: 0; }
+.chronicle-prints .color-nav .custom input::-webkit-color-swatch { border: none; }
+
+.chronicle-prints #prints .tile {
+  position: relative;
+  display: block;
+  width: 100%;
+}
+
+.chronicle-prints #prints .tile img { background-color: #101214; }
+.chronicle-prints #prints .tile svg {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: calc(100% - 22px);
+  pointer-events: none;
+  overflow: visible;
+}
+
+.chronicle-prints #prints .tile svg path {
+  stroke: #ee382a;
+  stroke-width: 3.5;
+  fill: none;
+  stroke-linecap: round;
+  stroke-dasharray: 1;
+  filter: drop-shadow(0 1px 2px #18050066);
+}
+
+.chronicle-prints #prints .tile em {
+  position: absolute;
+  z-index: 1;
+  top: 6%;
+  right: 6%;
+  background: #a43b30;
+  color: #fff;
+  border: 1px solid #fbf0df88;
+  padding: 3px 7px;
+  font: 12px/1.2 Poppins, "Microsoft YaHei", sans-serif;
+  transform: rotate(4deg);
+}
+
+.chronicle-prints #prints .tile b {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #d93124;
+  box-shadow: 0 0 0 1px #ffeee0b0;
+  color: transparent;
+}
+
+.chronicle-prints #prints .pigment { min-width: 0; }
+.chronicle-prints[data-sheet="false"] #prints .tile img { padding: 0; object-fit: cover; }
+
+.chronicle-prints #prints .chips { display: flex; transform-origin: top; }
+.chronicle-prints #prints .chips button { flex: 1; min-width: 0; height: 26px; }
+.chronicle-prints #prints .chips button:is(:hover, :focus-visible) { opacity: 1; flex: 2.5; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .chronicle-prints #prints .chips { transition: transform .25s var(--ease); }
+  .chronicle-prints #prints .chips button { transition: flex .26s var(--ease); }
+  .chronicle-prints #prints .tile { transition: translate .34s var(--ease); }
+  .chronicle-prints #prints .tile svg path { animation: print-circle .72s var(--ease) backwards; }
+  .photo-chronicle:has(dialog[open]) #prints .tile svg path { animation-play-state: paused; }
+  @keyframes print-circle { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .chronicle-prints #prints .tile:hover { opacity: 1; }
+  .chronicle-prints[data-sheet="true"] #prints .tile:hover { translate: 0 -4px; }
+  .chronicle-prints[data-sheet="true"] #prints .tile img { transition: box-shadow .3s; }
+  .chronicle-prints[data-sheet="true"] #prints .tile:hover img { box-shadow: 0 9px 16px -9px #10121499; }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .chronicle-prints #prints .chips { transform: scaleY(.3); }
+  .chronicle-prints #prints .pigment:is(:hover, :focus-within) .chips { transform: none; }
+  .chronicle-prints[data-colour="true"] #prints .grid { row-gap: 10px; }
+}
+
+@media (max-width: 700px) {
+  .chronicle-prints #prints .grid { gap: 13px 6px; }
+  .chronicle-prints[data-sheet="false"] #prints .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .chronicle-prints .print-filters label { gap: 3px; }
+  .chronicle-prints .print-filters { gap: 10px 15px; font-size: 13px; }
+  .chronicle-prints .print-filters input[type="range"] { max-width: 27vw; }
+  .chronicle-prints .color-nav { flex-wrap: wrap; gap: 12px; padding: 17px 0 12px; justify-content: space-between; }
+  .chronicle-prints .color-nav .wheel { flex: 1 0 100%; order: 2; }
+  .chronicle-prints .color-nav .strip { margin-inline: 10px; }
+  .chronicle-prints .color-nav .strip output { width: 56px; font-size: 10px; }
+  .chronicle-prints .color-nav .flow { font-size: 13px; }
+  .chronicle-prints .color-nav .custom { display: flex; align-items: center; gap: 12px; }
+  .chronicle-prints .color-nav .custom input { width: 40px; height: 40px; }
+  .chronicle-prints .color-nav .tones { gap: 4px; }
+  .chronicle-prints #prints .chips button, .chronicle-prints .color-nav .tones button { height: 30px; }
+}
+
+@media (max-width: 560px) {
+  .chronicle-prints #prints .tile svg path { stroke-width: 4; }
+  .chronicle-prints #prints .tile em { font-size: 10px; padding: 2px 4px; }
+}
+
+@media (max-width: 480px) {
+  .chronicle-prints .print-filters { gap: 7px; }
+  .chronicle-prints[data-sheet="true"] .print-filters output { flex: 1 0 100%; }
+  .chronicle-prints .print-filters label { margin-left: auto; }
+  .chronicle-prints .color-nav .strip { margin-inline: 13px; }
+}
+@media (max-width: 370px) {
+  .chronicle-prints[data-sheet="true"] #prints .grid {
+    grid-template-columns: repeat(auto-fill, minmax(calc(var(--size) * .84), 1fr));
+  }
+}

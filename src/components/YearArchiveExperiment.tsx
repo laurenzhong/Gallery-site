@@ -4,10 +4,12 @@ import { type Photo } from "../data/photos";
 import type { PhotoMeta, PhotoStory } from "../data/stories";
 import { useCatalogPhotoDetail, type GalleryContent } from "../lib/galleryContent";
 import { sizedImageUrl } from "../lib/imageUrl";
+import { revealDetailOnScroll } from "../lib/revealOnScroll";
 import { archiveImageSrcSet, collectArchive, gridSizes, layoutRows, photoRatio, singleSizes, type ArchivePhoto, type GridSize } from "../lib/yearArchive";
 import { AdvancedPhotoLightbox } from "./AdvancedPhotoLightbox";
 import { GalleryThumbnail, GalleryThumbnailsPaused, ScheduleVisiblePhotos } from "./GalleryThumbnail";
 import { BackToTop } from "./BackToTop";
+import ArchiveViews, { type ArchiveView } from "./explore/ArchiveViews";
 
 export type ArchiveProps = {
   snapshot?: ArchivePhoto[];
@@ -74,19 +76,36 @@ function readSelection() {
   return { year: params.get("year"), frame: params.get("frame") };
 }
 
-export default function YearArchiveExperiment({ includeLocal, justifyRows, cmsPhotos, catalog, snapshot, photoMeta, photoStories, showBackToTop, documentSelection }: ArchiveProps) {
+export default function YearArchiveExperiment(props: ArchiveProps) {
+  const { catalog, includeLocal, cmsPhotos, snapshot, documentSelection } = props;
   const archive = useMemo(() => catalog?.archive?.index ?? collectArchive(includeLocal, cmsPhotos, snapshot), [catalog, includeLocal, cmsPhotos, snapshot]);
-  const [openingPreview, setOpeningPreview] = useState<{ photoId: string; src: string }>();
   const [selection, setSelection] = useState(() => documentSelection ?? readSelection());
-  const [gridSize, setGridSize] = useState<GridSize>(catalog?.archive?.grid ?? { width: 0, gap: 0 });
-  const toolbarRef = useRef<HTMLDivElement>(null);
-  const pickerRef = useRef<HTMLDetailsElement>(null);
-  const firstYearPhotosRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const read = () => setSelection(readSelection());
     window.addEventListener("popstate", read);
     return () => window.removeEventListener("popstate", read);
   }, []);
+
+  const render = (view?: ArchiveView) => <ArchiveContent {...props} archive={archive} selection={selection}
+    onChange={setSelection} view={view} />;
+  if (!documentSelection && !includeLocal && location.pathname.replace(/\/$/, "") === "/archive") {
+    return <ArchiveViews archive={archive} selection={selection} onChange={() => setSelection(readSelection())}
+      storyCoverIds={catalog?.storyCoverIds}>{render}</ArchiveViews>;
+  }
+  return render();
+}
+
+type Selection = ReturnType<typeof readSelection>;
+
+function ArchiveContent({ includeLocal, justifyRows, catalog, photoMeta, photoStories, showBackToTop, documentSelection,
+  archive, selection, onChange, view }: ArchiveProps & {
+    archive: ReturnType<typeof collectArchive>; selection: Selection; onChange: (next: Selection) => void; view?: ArchiveView;
+  }) {
+  const [openingPreview, setOpeningPreview] = useState<{ photoId: string; src: string }>();
+  const [gridSize, setGridSize] = useState<GridSize>(catalog?.archive?.grid ?? { width: 0, gap: 0 });
+  const toolbarRef = useRef<HTMLDivElement>(null);
+  const pickerRef = useRef<HTMLDetailsElement>(null);
+  const firstYearPhotosRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const dismissPicker = (event: PointerEvent) => {
@@ -133,12 +152,12 @@ export default function YearArchiveExperiment({ includeLocal, justifyRows, cmsPh
     if (url.href === window.location.href) return;
     const state = frame ? { archiveFrameOpened: replace ? window.history.state?.archiveFrameOpened : true } : {};
     window.history[replace ? "replaceState" : "pushState"](state, "", url);
-    setSelection({ year, frame });
+    onChange({ year, frame });
   }
 
   const activeYear = archive.years.find((year) => year.label === selection.year);
-  const visibleYears = activeYear ? [activeYear] : archive.years;
-  const firstYearLabel = visibleYears[0]?.label;
+  const visibleYears = view?.years ?? (activeYear ? [activeYear] : archive.years);
+  const firstYearLabel = view?.prints ? undefined : visibleYears[0]?.label;
   const previousYear = useRef(firstYearLabel);
 
   // Keep the initial document and an already visible first year still.
@@ -170,7 +189,7 @@ export default function YearArchiveExperiment({ includeLocal, justifyRows, cmsPh
     return () => observer.disconnect();
   }, [justifyRows, firstYearLabel]);
 
-  const frames = activeYear ? [...activeYear.months.values()].flatMap((month) => month.photos) : archive.frames;
+  const frames = view?.frames ?? (activeYear ? [...activeYear.months.values()].flatMap((month) => month.photos) : archive.frames);
   const index = !documentSelection && selection.frame ? frames.findIndex((photo) => photo.hash === selection.frame) : -1;
   const active = frames[index];
   const { detail, retry } = useCatalogPhotoDetail(catalog, active?.id);
@@ -191,6 +210,13 @@ export default function YearArchiveExperiment({ includeLocal, justifyRows, cmsPh
     picker.querySelector("summary")?.focus({ preventScroll: true });
   }
 
+  function open(photo: ArchivePhoto, button: HTMLButtonElement) {
+    const image = button.querySelector("img");
+    setOpeningPreview(image?.complete && image.naturalWidth ? { photoId: photo.id, src: image.currentSrc } : undefined);
+    button.focus({ preventScroll: true });
+    select(activeYear?.label ?? null, photo.hash);
+  }
+
   function renderPhoto(photo: ArchivePhoto, sizes: string, loadImage: boolean) {
     const eager = eagerPhotos.includes(photo);
     if (documentSelection) {
@@ -208,20 +234,18 @@ export default function YearArchiveExperiment({ includeLocal, justifyRows, cmsPh
       <button type="button" key={photo.hash} data-frame={photo.hash}
         style={{ "--photo-ratio": photoRatio(photo) } as CSSProperties}
         aria-label={"Open " + photo.title + (photo.capturedAt ? ", " + photo.capturedAt.slice(0, 10) : "")}
-        onClick={(event) => {
-          const image = event.currentTarget.querySelector("img");
-          setOpeningPreview(image?.complete && image.naturalWidth ? { photoId: photo.id, src: image.currentSrc } : undefined);
-          event.currentTarget.focus({ preventScroll: true });
-          select(activeYear?.label ?? null, photo.hash);
-        }}>
+        onClick={(event) => open(photo, event.currentTarget)}>
         {loadImage && <ArchiveImage photo={photo} eager={eager} first={eagerPhotos[0] === photo} sizes={sizes} justified={justifyRows} />}
       </button>
     );
   }
 
   return (
-    <article className="photo-chronicle">
-      <div className="chronicle-summary"><strong>{archive.frames.length} photographs</strong>{span && <span>{span}</span>}</div>
+    <article className="photo-chronicle" data-views={view ? "" : undefined}>
+      <div className="chronicle-summary">
+        <strong>{archive.frames.length} photographs</strong>{span && <span>{span}</span>}
+        {view?.yearbook}
+      </div>
       <div className="chronicle-toolbar" ref={toolbarRef}>
         <nav className="chronicle-filter" aria-label="Filter by capture year">
           {[null, ...archive.years.map((year) => year.label)].map((year) => documentSelection ? (
@@ -232,6 +256,7 @@ export default function YearArchiveExperiment({ includeLocal, justifyRows, cmsPh
             <button type="button" key={year ?? "all"} aria-pressed={(activeYear?.label ?? null) === year}
               aria-label={year === null ? "All years" : undefined}
               onClick={() => {
+                if (view) return view.chooseYear(year);
                 select(year, null);
                 const collection = document.getElementById("archive-years");
                 if (collection && collection.getBoundingClientRect().top < 0) {
@@ -240,8 +265,9 @@ export default function YearArchiveExperiment({ includeLocal, justifyRows, cmsPh
               }}>{year ?? <>All<span className="chronicle-all-years"> years</span></>}</button>
           ))}
         </nav>
+        {view?.toolbar}
         <div className="chronicle-toolbar-actions">
-          {!!monthYears.length && (
+          {!view && !!monthYears.length && (
             <details className="chronicle-month-picker" ref={pickerRef}
               onKeyDown={(event) => {
                 if (event.key === "Escape" && event.currentTarget.open) {
@@ -278,7 +304,7 @@ export default function YearArchiveExperiment({ includeLocal, justifyRows, cmsPh
       </div>
       <GalleryThumbnailsPaused value={Boolean(active)}>
         <div className="chronicle-collection" id="archive-years">
-          {visibleYears.map((year) => (
+          {view?.prints ? view.prints(open) : visibleYears.map((year) => (
             <section className="chronicle-year" key={year.label} aria-label={year.label}>
               <div className="chronicle-year-label">
                 <h2>{year.label}</h2><span>{year.count} {year.count === 1 ? "photograph" : "photographs"}</span>
@@ -296,7 +322,7 @@ export default function YearArchiveExperiment({ includeLocal, justifyRows, cmsPh
                     <ArchiveMonth key={month.key} id={"month-" + month.key}
                       eager={!justifyRows || eagerPhotos.some(photo => month.photos.includes(photo))}>
                       {loadImages => <>
-                      {month.label && <h3>{month.label}<span>{month.photos.length}</span></h3>}
+                      {month.label && <h3 ref={revealDetailOnScroll}>{month.label}<span>{month.photos.length}</span></h3>}
                       <div className={rows ? "chronicle-grid chronicle-grid--justified" : single ? "chronicle-grid chronicle-grid--single" : "chronicle-grid"}>
                         {justifyRows && !gridSize.width && !documentSelection ? null : rows ? rows.map((row) => (
                           <div className="chronicle-row" key={row.photos[0].hash} style={{ width: row.width, height: row.height }}>
@@ -311,10 +337,11 @@ export default function YearArchiveExperiment({ includeLocal, justifyRows, cmsPh
               </div>
             </section>
           ))}
-          {!archive.frames.length && <p>No photographs in the archive yet.</p>}
+          {!archive.frames.length ? <p>No photographs in the archive yet.</p> : !frames.length && view?.empty}
         </div>
       </GalleryThumbnailsPaused>
       {active && <AdvancedPhotoLightbox prioritizeCurrentPhoto photos={frames} index={index}
+        immersive={view?.colour} allowPicks={view?.sheet} archiveYear={activeYear?.label}
         onNavigate={(next) => select(activeYear?.label ?? null, frames[next].hash, true)}
         onClose={() => {
           if (window.history.state?.archiveFrameOpened) window.history.back();

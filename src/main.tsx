@@ -4,9 +4,23 @@ import "./styles/global.css";
 import "./styles/motion.css";
 import { referringStoryUrl } from "./lib/routes";
 
+// Preserve bookmarks and saved filters when entering the merged archive.
+if (/^\/(colors|contact-sheet)\/?$/.test(location.pathname)) {
+  const url = new URL(location.href);
+  if (url.pathname.startsWith("/colors")) url.searchParams.set("view", "colour");
+  else url.searchParams.set("layout", "sheet");
+  url.pathname = "/archive";
+  history.replaceState(history.state, "", url);
+}
+
 const archiveDocument = window.__archiveDocument;
 const balconyDocument = window.__balconyDocument;
-if (archiveDocument && location.pathname.replace(/\/$/, "") === "/archive") {
+if (/^\/yearbook\/?$/.test(location.pathname)) {
+  // Mount the book with the page shell, without a separate lazy route commit.
+  import("./components/explore/Explore").then(({ default: View }) => {
+    renderPage(<App initialExplore={View} />);
+  }).catch(() => renderPage(<App />));
+} else if (archiveDocument && location.pathname.replace(/\/$/, "") === "/archive") {
   Promise.all([import("./components/YearArchiveExperiment"), import("./lib/yearArchive"), import("./lib/galleryContent")])
     .then(([{ default: View }, { prepareArchive }, { adaptCatalog }]) => {
       const content = adaptCatalog("archive", archiveDocument, prepareArchive);

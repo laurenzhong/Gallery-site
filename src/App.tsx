@@ -7,6 +7,8 @@ import { GallerySections, PageSections } from "./components/GallerySections";
 import { Header } from "./components/Header";
 import "./components/YearArchive.css";
 import "./components/pageModules.css";
+import { exhibitionHref, exhibitions, featuredExhibition } from "./data/exhibitions";
+import { explorePage } from "./lib/exploreRooms";
 import type { Photo } from "./data/photos";
 import { useGalleryContent, useCatalogPhotoDetail } from "./lib/galleryContent";
 import { homeHeroImage, imageSrcSet, sizedImageUrl } from "./lib/imageUrl";
@@ -41,6 +43,9 @@ const PhotoMapMapLibreExperiment = lazy(() =>
   import("./components/PhotoMapMapLibreExperiment").then((module) => ({ default: module.PhotoMapMapLibreExperiment })),
 );
 const ArchiveSnapshot = lazy(() => import("./components/ArchiveSnapshot"));
+const Exhibition = lazy(() => import("./components/Exhibition"));
+const Exhibitions = lazy(() => import("./components/Exhibitions"));
+const LazyExplore = lazy(() => import("./components/explore/Explore"));
 const YearArchiveExperiment = lazy(() => import("./components/YearArchiveExperiment"));
 
 const SITE_TITLE = "Queenstown.top | Photography";
@@ -90,7 +95,8 @@ type InitialArchive = { content: import("./lib/galleryContent").GalleryContent; 
 
 type InitialBalcony = NonNullable<Window["__balconyDocument"]> & { View: typeof import("./components/BalconyView").BalconyView; firstFrame?: { src: string; image: string } };
 
-function App({ initialArchive, initialBalcony, initialMap, readingViews }: {
+function App({ initialArchive, initialBalcony, initialMap, initialExplore, readingViews }: {
+  initialExplore?: typeof import("./components/explore/Explore").default;
   initialArchive?: InitialArchive;
   initialBalcony?: InitialBalcony;
   readingViews?: { Journal?: typeof import("./components/Journal").Journal; StoryDetail?: typeof import("./components/StoryDetail").StoryDetail };
@@ -100,6 +106,7 @@ function App({ initialArchive, initialBalcony, initialMap, readingViews }: {
   const StoryView = readingViews?.StoryDetail ?? StoryDetail;
   const MapPage = initialMap?.View ?? MapHubDemo;
   const BalconyPage = initialBalcony?.View ?? BalconyView;
+  const Explore = initialExplore ?? LazyExplore;
   const [lightboxState, setLightboxState] = useState<{ photos: Photo[]; index: number; shareUrl?: string } | null>(null);
   const [journalContentReady, setJournalContentReady] = useState(false);
   const lightboxReturnPath = useRef<string | null>(null);
@@ -109,6 +116,15 @@ function App({ initialArchive, initialBalcony, initialMap, readingViews }: {
   const isBalconyPage = pageKey === "photobalcony";
   const isPhotographyPage = pageKey === "home";
   const searchParams = new URLSearchParams(window.location.search);
+  // The lightbox temporarily replaces the URL with /photos/:slug.
+  const [editionId] = useState(() => searchParams.get("set"));
+  const exhibition = pathname === "/exhibition"
+    ? exhibitions.find(item => item.id === editionId) ?? featuredExhibition
+    : undefined;
+  const explore = explorePage(pathname);
+  const exhibitionIndex = pathname === "/exhibitions";
+  const isGalleryFeature = Boolean(exhibition || exhibitionIndex || explore);
+  const archiveReader = explore?.id === "yearbook" || explore?.id === "light-clock";
   const showPreview = !isStudioPreview && searchParams.has("preview");
   const draftPageKey = window.parent !== window && searchParams.get(pageDraftParameter) === "1" ? pageKey : undefined;
   const draft = usePageDraftPreview(draftPageKey);
@@ -122,12 +138,12 @@ function App({ initialArchive, initialBalcony, initialMap, readingViews }: {
   const isMapRoutePage = pathname === "/map/route";
   const isArchivePage = pathname === "/archive";
   const catalogPage = draftPageKey || studioPreview ? undefined
-    : isArchivePage ? "archive" : isMapPage || isMapRoutePage ? "map" : undefined;
+    : isArchivePage || archiveReader ? "archive" : isMapPage || isMapRoutePage ? "map" : undefined;
   const loadAbout = isAboutPage && !draftPageKey && !studioPreview;
   const loadJournal = (isJournalPage || pathname === "/photostory" || /^\/(photos|stories)\/[^/]+$/.test(pathname)) && !draftPageKey && !studioPreview;
   const { content, entryHero, publishedHeroPhoto, isPublishedHeroLoading, journalPages } = useGalleryContent({
     initialArchive: initialArchive?.content,
-    useCacheInDevelopment: pathname === "/about",
+    useCacheInDevelopment: pathname === "/about" || isGalleryFeature,
     loadHome: isPhotographyPage && !draftPageKey && !studioPreview,
     loadJournal,
     catalogPage,
@@ -328,13 +344,14 @@ function App({ initialArchive, initialBalcony, initialMap, readingViews }: {
 
   const displayedPhoto = lightboxState?.shareUrl ? activePhoto : activeLightbox?.photos[activeLightbox.index] ?? activePhoto;
   useEffect(() => {
-    const title = displayedPhoto?.title ?? activeStory?.story.title ?? (isAboutPage ? "About" : isJournalPage ? "Stories" : isBalconyPage ? balconyLayout?.title : isPhotographyPage ? previewHome?.title : undefined);
+    const title = displayedPhoto?.title ?? activeStory?.story.title ?? exhibition?.title ?? explore?.title ??
+      (exhibitionIndex ? "Exhibitions" : isAboutPage ? "About" : isJournalPage ? "Stories" : isBalconyPage ? balconyLayout?.title : isPhotographyPage ? previewHome?.title : undefined);
     const description =
       (displayedPhoto ? displayedPhoto.caption || displayedPhoto.altText || displayedPhoto.title : activeStory?.story.excerpt) ??
-      (isPhotographyPage && homeSubtitle ? homeSubtitle
+      exhibition?.introduction ?? explore?.description ?? (isPhotographyPage && homeSubtitle ? homeSubtitle
         : isBalconyPage && balconyLayout?.subtitle ? balconyLayout.subtitle
         : isYearArchivePage ? "Browse the Queenstown.top photo archive by capture year and month." : DEFAULT_DESCRIPTION);
-    const image = displayedPhoto?.src ?? activeStory?.photo.src ?? (isBalconyPage ? balconyLayout?.heroPhoto?.src : undefined) ?? heroPhoto?.src;
+    const image = displayedPhoto?.src ?? activeStory?.photo.src ?? exhibition?.cover ?? (isBalconyPage ? balconyLayout?.heroPhoto?.src : undefined) ?? heroPhoto?.src;
 
     const pageTitle = title
       ? `${title} | ${siteTitle}`
@@ -376,7 +393,7 @@ function App({ initialArchive, initialBalcony, initialMap, readingViews }: {
               ? "Interaction lab | Queenstown.top"
               : SITE_TITLE;
     document.title = pageTitle;
-    const shareUrl = new URL(displayedPhoto ? photoPath(displayedPhoto) : pathname, window.location.origin).href;
+    const shareUrl = new URL(displayedPhoto ? photoPath(displayedPhoto) : exhibition ? exhibitionHref(exhibition) : pathname, window.location.origin).href;
     setMeta("og:url", shareUrl, "property");
     const canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
     if (canonical) canonical.href = shareUrl;
@@ -386,6 +403,9 @@ function App({ initialArchive, initialBalcony, initialMap, readingViews }: {
     if (image) setMeta("og:image", image, "property");
   }, [
     displayedPhoto,
+    exhibitionIndex,
+    exhibition,
+    explore,
     isAboutPage,
     activeStory,
     balconyLayout,
@@ -437,22 +457,22 @@ function App({ initialArchive, initialBalcony, initialMap, readingViews }: {
       )}
       <Header
         initialMenuOpen={initialMap?.menuOpen}
-        currentSection={pageKey ?? (isMapRoutePage ? "map" : storyRouteSlug ? "journal" : photoRouteSlug ? "home" : undefined)}
+        currentSection={pageKey ?? (explore?.id === "yearbook" ? "archive" : exhibition || exhibitionIndex || explore?.id === "light-clock" ? "exhibition" : isMapRoutePage ? "map" : storyRouteSlug ? "journal" : photoRouteSlug ? "home" : undefined)}
         pageTitle={isAboutPage ? "About" : isJournalPage ? "Stories" : isYearArchivePage ? <>Photo <em>archive</em></> : undefined}
         pageTitleClassName={isAboutPage || isJournalPage ? "site-header-page-title" : undefined}
-        scrollWithPage={isJournalPage || isArchivePage ? "always" : isLongGalleryPage ? "mobile" : undefined}
+        scrollWithPage={isGalleryFeature || isJournalPage || isArchivePage ? "always" : isLongGalleryPage ? "mobile" : undefined}
       />
 
-      {!isAboutPage && !isStudioPreview && <CmsSourceBadge content={content} />}
+      {!isGalleryFeature && !isAboutPage && !isStudioPreview && <CmsSourceBadge content={content} />}
 
-      <main className={isJournalPage ? "journal-main" : isMapPage ? "atlas-main" : isPhotographyPage && isPhotographyGalleryLoading ? "photography-loading" : undefined}>
+      <main className={explore ? "explore-main" : exhibition || exhibitionIndex ? "exhibition-main" : isJournalPage ? "journal-main" : isMapPage ? "atlas-main" : isPhotographyPage && isPhotographyGalleryLoading ? "photography-loading" : undefined}>
         {draftPageKey && draftPage === undefined && <p className="page-draft-status" role="status">正在连接 Studio 草稿预览…</p>}
         {draftPageKey && draftPage === null && <p className="page-draft-status" role="status">尚未保存页面草稿。下方显示当前页面。</p>}
         {draftPageKey && !!adaptedDraft?.warnings.length && (
           <ul className="page-draft-status" aria-label="草稿内容提示">{adaptedDraft.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul>
         )}
         {activePageContent?.modulesPosition === "before" && supplementalModules}
-        <Suspense fallback={isBalconyPage ? balconyEntry : isArchivePage ? archiveEntry : isJournalPage ? <article className="story-page journal-page"><div className="journal-loading" role="status"><span className="sr-only">Loading stories…</span></div></article> : <p className="site-route-loading" role="status">Loading…</p>}>
+        <Suspense fallback={explore?.id === "yearbook" ? null : isBalconyPage ? balconyEntry : isArchivePage ? archiveEntry : isJournalPage ? <article className="story-page journal-page"><div className="journal-loading" role="status"><span className="sr-only">Loading stories…</span></div></article> : <p className="site-route-loading" role="status">Loading…</p>}>
           {studioPreview && !studioPreview.documents ? (
             <p className="site-route-loading" role={studioPreview.error ? "alert" : "status"}>
               {studioPreview.error ?? "正在读取 CMS 预览…"}
@@ -477,6 +497,12 @@ function App({ initialArchive, initialBalcony, initialMap, readingViews }: {
                 <small>Return to the photography archive</small>
               </a>
             </section>
+          ) : explore ? (
+            <Explore room={explore.id} content={content} onOpen={openModulePhoto} viewerOpen={Boolean(activeLightbox)} />
+          ) : exhibitionIndex ? (
+            <Exhibitions />
+          ) : exhibition ? (
+            <Exhibition edition={exhibition} photos={photos} onOpen={openModulePhoto} lightboxOpen={Boolean(activeLightbox)} />
           ) : isBalconyPage ? (
             !draftPageKey && !controlledBalcony?.heroPhoto && (content.isLoading || pageContentPreview.isLoading) ? (
               balconyEntry
@@ -649,6 +675,8 @@ function App({ initialArchive, initialBalcony, initialMap, readingViews }: {
 
       {activeLightbox && (
         <AdvancedPhotoLightbox
+          immersive={archiveReader || Boolean(exhibition)}
+          archiveYear={explore?.id === "yearbook" ? activeLightbox.photos[activeLightbox.index]?.capturedAt?.slice(0, 4) : undefined}
           usePilotImages={!galleryImageCdnEnabled && (isPhotographyPage || Boolean(photoRouteSlug)) && !draftPageKey && !studioPreview}
           photos={activeLightbox.photos}
           index={activeLightbox.index}

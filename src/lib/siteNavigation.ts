@@ -1,8 +1,9 @@
 import type { MouseEvent } from "react";
 import { contentPageKey, contentPages } from "./pageContentPages";
 
-export const siteNavLinks = [
+export const siteNavLinks: { label: string; href: string; section?: "exhibition" }[] = [
   { label: "Photography", href: contentPages.home.path },
+  { label: "Exhibitions", href: "/exhibitions", section: "exhibition" },
   { label: "Photo archive", href: contentPages.archive.path },
   { label: "Map", href: contentPages.map.path },
   { label: "Balcony View", href: contentPages.photobalcony.path },

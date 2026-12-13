@@ -11,6 +11,7 @@ import { revealOnScroll } from "../lib/revealOnScroll";
 import { LandscapeSection } from "./LandscapeSection";
 import { GalleryThumbnail } from "./GalleryThumbnail";
 import { PanoramaGallery } from "./PanoramaGallery";
+import { FeaturedExhibition } from "./FeaturedExhibition";
 
 const BalconyPhotoGroup = lazy(() => import("./BalconyView").then((module) => ({ default: module.BalconyPhotoGroup })));
 
@@ -421,9 +422,11 @@ export function PageSections({
   PhotoGroup?: React.ComponentType<React.ComponentProps<typeof BalconyPhotoGroup>>;
 }) {
   if (!sections.length) return null;
+  const featured = home ? sections.find(section => section.kind === "featureCards") : undefined;
   const firstCarousel = home ? sections.find((section) => section.kind === "gallery" && section.presentation === "landscapeCarousel") : undefined;
   return (
     <section className="reference-content" id={home ? "photography" : "page-photo-modules"} aria-label={home ? "Photography archive" : "Photo collections"}>
+      {home && !featured && <FeaturedExhibition />}
       {sections.map((section, index) => {
         if (section.kind === "featureCards") {
           return (
@@ -447,6 +450,7 @@ export function PageSections({
                   </button>
                 );
               })}</div>
+              {section === featured && <FeaturedExhibition />}
             </section>
           );
         }
@@ -687,6 +691,7 @@ export function GallerySections({ photos, homepageLayout, onOpen }: GallerySecti
         })}
       </div>
 
+      <FeaturedExhibition />
       <LandscapeSection
         id={groups[0].id}
         title={groups[0].title}

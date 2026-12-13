@@ -1,0 +1,94 @@
+.explore-room {
+  --pad: var(--exhibit-pad);
+  --explore-top: var(--header-h);
+  --ink: #1d2723;
+  --line: #25373035;
+  --paper: #f6f5ef;
+  --forest: #253c33;
+  --mono: "Cascadia Mono", Consolas, monospace;
+  --ease: cubic-bezier(.21, .76, .23, 1);
+  min-height: calc(100svh - var(--explore-top));
+  padding: 0 var(--pad) 1px;
+  color: var(--ink);
+  background: var(--paper);
+  font: 15px/1.55 Poppins, "Microsoft Yahei", sans-serif;
+}
+.explore-room :where(button, select, input) {
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.explore-room :where(button, select) { border: 0; background: none; padding: 0; text-align: inherit; }
+.explore-room :where(select) { background: var(--paper); }
+.explore-room :where(a, button):focus-visible { outline: 2px solid #287569; outline-offset: 3px; }
+.explore-room[data-room="light-clock"] :focus-visible { outline-color: #8de5de; }
+.explore-room :where(h1, h2, h3, p, figure) { margin: 0; font-weight: 400; }
+.explore-room :where(h1, h2, h3) {
+  font-family: "Playfair Display", "Songti SC", SimSun, serif;
+  line-height: 1.12;
+  letter-spacing: -.035em;
+}
+.explore-room :where(h1) { font-size: clamp(43px, 6.1vw, 110px); }
+.explore-room :where(h2) { font-size: clamp(27px, 2.8vw, 46px); }
+.explore-room :where(h3) { font-size: 24px; line-height: 1.45; }
+.explore-room :where(small, .group, .tile span, #near) { font: 12px/1.5 var(--mono); letter-spacing: .065em; }
+.explore-room :where(img) { display: block; width: 100%; object-fit: cover; background-size: cover; background-position: center; }
+.explore-room :where(.heading, .tools, .compare) { display: flex; align-items: center; gap: 22px; }
+.explore-room .heading { justify-content: space-between; align-items: end; padding: 52px 0 32px; }
+.explore-room :where(.heading, .rooms, .stats) small { display: block; margin: 0 0 12px; opacity: .8; }
+.explore-room :where(.heading p, .rooms p, .empty) { max-width: 29em; line-height: 1.9; font-size: 14px; opacity: .78; }
+.explore-room .tools { font-size: 14px; flex-wrap: wrap; gap: 16px; }
+.explore-room .tools > * { padding: 12px 0; border-bottom: 1px solid var(--line); }
+.explore-room .tools [aria-current] { border-color: currentColor; }
+.explore-room .stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); font: clamp(28px, 4vw, 70px) "Playfair Display", serif; gap: 26px; margin: 44px 0; }
+.explore-room .stats small { margin-top: 10px; }
+.explore-room .rooms { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 42px 18px; }
+.explore-room .rooms img { aspect-ratio: 1.52; margin-bottom: 21px; }
+.explore-room .rooms p { margin-top: 8px; }
+.explore-room .reader-status { padding-block: 4rem; font-size: 14px; }
+.explore-cursor { display: none; }
+@media (hover: hover) and (pointer: fine) and (min-width: 761px) and (prefers-reduced-motion: no-preference) {
+  .explore-cursor {
+    display: grid;
+    place-items: center;
+    position: fixed;
+    inset: 0 auto auto 0;
+    z-index: 10;
+    width: 54px;
+    height: 54px;
+    pointer-events: none;
+    border: 1px solid #fffb;
+    border-radius: 50%;
+    background: #1418178a;
+    color: white;
+    font: italic 12px/1.2 Georgia, serif;
+    opacity: 0;
+    transition: opacity .15s;
+  }
+  .explore-cursor.visible { opacity: 1; }
+}
+@media (hover: hover) {
+  .explore-room :where(a, button:enabled):hover { opacity: .76; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .explore-room :where(a, button) { transition: opacity .2s, background-color .5s; }
+}
+@media (max-width: 850px) {
+  .explore-room .rooms, .explore-room .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .explore-room .heading { align-items: start; flex-direction: column; gap: 14px; padding: 32px 0 24px; }
+  .explore-room section > .heading { flex-direction: row; align-items: center; }
+  .explore-room .heading small { margin: 0; }
+  .explore-room .heading h1 { margin-top: 10px; }
+}
+
+@media (max-width: 560px) {
+  .explore-room section > .heading h2 { white-space: nowrap; font-size: 23px; }
+  .explore-room section > .heading small { font-size: 10px; text-align: right; letter-spacing: 0; }
+  .explore-room .rooms { gap: 28px 12px; }
+  .explore-room .rooms small { font-size: 10px; }
+  .explore-room .rooms h3 { font-size: 18px; }
+  .explore-room .rooms p { font-size: 12px; }
+  .explore-room .rooms img { aspect-ratio: 1.1; margin-bottom: 12px; }
+  .explore-room .tools { font-size: 13px; gap: 13px; }
+}

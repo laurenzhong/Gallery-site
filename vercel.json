@@ -77,6 +77,11 @@
         "HEAD"
       ],
       "missing": [
+        { "type": "query", "key": "view" },
+        { "type": "query", "key": "layout" },
+        { "type": "query", "key": "month" },
+        { "type": "query", "key": "saved" },
+        { "type": "query", "key": "picks" },
         {
           "type": "query",
           "key": "page-content-preview"
@@ -178,7 +183,7 @@
       "dest": "/index.html"
     },
     {
-      "src": "/(?:photography|photobalcony|archive|journal|about|map/route|map|photostory|experiments/.*|experiments|footer-preview)?/?$",
+      "src": "/(?:photography|photobalcony|archive|yearbook|exhibitions?|light-clock|colors|contact-sheet|journal|about|map/route|map|photostory|experiments/.*|experiments|footer-preview)?/?$",
       "dest": "/index.html"
     },
     {

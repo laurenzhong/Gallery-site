@@ -8,6 +8,7 @@ export type CmsPhoto = {
   src: string;
   liveVideoUrl?: string | null;
   archiveHash?: string | null;
+  archiveColours?: (string | null)[];
   legacyPublicPath?: string;
   title: string;
   slug?: string;
@@ -673,7 +674,7 @@ export function cmsAboutPhotosQuery(ids: string[]) {
 export type CatalogPage = "map" | "archive";
 
 export function cmsCatalogQuery(page: CatalogPage, readPages: boolean) {
-  return `{
+  const query = `{
     "photos": ${cmsVisiblePhotos} {
       "id": _id, title, "slug": slug.current, "src": image.asset->url,
       "filename": coalesce(sourceFilename, image.asset->originalFilename),
@@ -683,6 +684,11 @@ export function cmsCatalogQuery(page: CatalogPage, readPages: boolean) {
       defined(legacyId) => {legacyId},
       defined(altText) => {altText}, defined(caption) => {caption}, defined(credit) => {credit},
       ${page === "archive" ? `"archiveHash": image.asset->sha1hash,
+      defined(focalLength) => {focalLength},
+      defined(place) && coalesce(geo.visibility, "exact") != "private" => {"place": place->{title}},
+      geo.visibility == "private" => {"geo": {"visibility": "private"}},
+      "archiveColours": [image.asset->metadata.palette.dominant.background, image.asset->metadata.palette.vibrant.background,
+        image.asset->metadata.palette.muted.background, image.asset->metadata.palette.darkMuted.background, image.asset->metadata.palette.lightMuted.background],
       defined(liveVideo.asset) => {"liveVideoUrl": liveVideo.asset->url, date}` : `defined(liveVideo.asset) => {"liveVideoUrl": liveVideo.asset->url, date, "archiveHash": image.asset->sha1hash},
       defined(place) && coalesce(geo.visibility, "exact") != "private" => {"place": place->{title}},
       defined(spot) && coalesce(geo.visibility, "exact") == "exact" => {spot},
@@ -692,6 +698,8 @@ export function cmsCatalogQuery(page: CatalogPage, readPages: boolean) {
     "storyCoverIds": ${publishedStoryCoverIds},
     ${cmsPlacementReferences(readPages)}
   }`;
+  // Keep the archive GET request below common 8 KiB proxy limits.
+  return page === "archive" ? query.replace(/\s*\n\s*/g, " ") : query;
 }
 
 const cmsBalconyPlacementIds = `*[_type == "photobalconyLayout"][0] {

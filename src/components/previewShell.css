@@ -1,0 +1,47 @@
+/* Leave the main site's menu, logo, footer and lightbox in charge of navigation. */
+#root:has(.exhibition-main, .explore-main) {
+  --header-h: 94px;
+  --exhibit-pad: clamp(18px, 4vw, 76px);
+}
+#root:has(.exhibition-main, .explore-main) .site-header {
+  background: #101a25;
+  padding-inline: var(--exhibit-pad);
+  height: var(--header-h);
+  align-items: center;
+  padding-block: 0;
+}
+#root:has(.exhibition-main, .explore-main) .brand-mark {
+  width: 56px;
+  height: 56px;
+}
+#root:has(.exhibition-main, .explore-main) .brand-word {
+  font-size: 27px;
+  margin-left: 14px;
+}
+#root:has(.exhibition-main, .explore-main) .menu-toggle {
+  position: relative;
+  top: auto;
+  right: auto;
+}
+#root:has(.qt-screening) .site-header {
+  visibility: hidden;
+}
+#root:has(.qt-screening) {
+  background: #090a0b;
+}
+main.exhibition-main, main.explore-main {
+  margin-top: 0;
+}
+@media (max-width: 640px) {
+  #root:has(.exhibition-main, .explore-main) {
+    --header-h: 80px;
+  }
+  #root:has(.exhibition-main, .explore-main) .brand-mark {
+    width: 44px;
+    height: 44px;
+  }
+  #root:has(.exhibition-main, .explore-main) .brand-word {
+    font-size: 20px;
+    margin-left: 10px;
+  }
+}

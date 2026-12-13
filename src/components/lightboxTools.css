@@ -1,0 +1,163 @@
+.advanced-lightbox .photo-tools,
+.advanced-lightbox .photo-caption {
+  position: absolute;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: #fff;
+  font: 500 13px/1.4 Poppins, "Microsoft YaHei", sans-serif;
+}
+
+.advanced-lightbox .photo-tools {
+  top: 0;
+  left: clamp(54px, 6vw, 92px);
+  height: clamp(40px, 5vh, 56px);
+}
+
+.advanced-lightbox :is(.photo-tools, .photo-caption) :is(button, select) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: inherit;
+  height: 40px;
+  min-width: 40px;
+  padding: 0 8px;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.advanced-lightbox :is(.photo-tools, .photo-caption) svg {
+  width: 19px;
+  height: 19px;
+  stroke-width: 1.7;
+}
+
+.advanced-lightbox .photo-tools-mode {
+  gap: 9px;
+  margin-right: 4px;
+}
+
+.advanced-lightbox :is(.photo-tools, .photo-caption) :is(button, select):is(:hover, :focus-visible, [aria-expanded="true"], [aria-pressed="true"]) {
+  color: var(--aqua);
+}
+.advanced-lightbox .photo-tools [data-pick][aria-pressed="true"] { color: #ff8d78; }
+.advanced-lightbox .photo-tools :is(a, button):focus-visible,
+.advanced-lightbox .photo-caption select:focus-visible { outline: 2px solid var(--aqua); outline-offset: -2px; }
+
+.photo-tools-menu, .photo-tools-status {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  width: max-content;
+  max-width: calc(100vw - 40px);
+  padding: 15px 18px 6px;
+  border: 1px solid #ffffff38;
+  background: #151718;
+  box-shadow: 0 12px 38px #0006;
+  color: #fff;
+}
+.photo-tools-status { padding-block: 10px; }
+.photo-tools-menu span { display: block; color: #d1d3d4; font-size: 12px; }
+.photo-tools-colours { display: flex; margin: 10px 0; }
+.photo-tools-colours a { flex: 1; min-width: 36px; height: 38px; }
+.photo-tools-colours a:hover { box-shadow: inset 0 0 0 2px white; }
+.advanced-lightbox .photo-tools .photo-tools-menu button {
+  justify-content: flex-start;
+  width: 100%;
+  padding: 0;
+}
+.advanced-lightbox .photo-tools .photo-tools-menu button:disabled { cursor: progress; color: #ccc; }
+
+.advanced-lightbox[data-immersive] {
+  padding: 0;
+  overflow: hidden;
+  background: #090a0b;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+.advanced-lightbox[data-immersive] :is(.advanced-lightbox-frame, .advanced-lightbox-layout,
+  .advanced-lightbox-main, .advanced-lightbox-photo) {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+}
+.advanced-lightbox[data-immersive] :is(.advanced-lightbox-meta, .advanced-lightbox-story) { display: none; }
+.advanced-lightbox[data-immersive] .advanced-lightbox-frame::before {
+  content: "";
+  position: absolute;
+  z-index: 3;
+  inset: 0 0 auto;
+  height: 120px;
+  pointer-events: none;
+  background: linear-gradient(#000a, transparent);
+}
+.advanced-lightbox[data-immersive] .photo-tools {
+  left: max(clamp(10px, 2.5vw, 40px), env(safe-area-inset-left));
+  top: max(clamp(6px, 1.2vw, 14px), env(safe-area-inset-top));
+  height: 44px;
+}
+.advanced-lightbox[data-immersive] .advanced-lightbox-close { top: max(clamp(6px, 1.2vw, 14px), env(safe-area-inset-top)); }
+.advanced-lightbox[data-immersive] .advanced-lightbox-nav {
+  display: grid;
+  top: 50%;
+  width: 46px;
+  height: 56px;
+  color: #fff;
+  background: #0005;
+  border: none;
+}
+.advanced-lightbox[data-immersive] .advanced-lightbox-nav:is(:hover, :focus-visible) { color: var(--aqua); }
+.advanced-lightbox[data-immersive] .live-photo-player-trigger { top: 74px; left: 18px; }
+.advanced-lightbox .photo-caption {
+  inset: auto 0 0;
+  padding: 48px clamp(16px, 3vw, 55px) max(clamp(16px, 2.5vw, 38px), env(safe-area-inset-bottom));
+  background: linear-gradient(transparent, #000b);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.photo-caption > div { min-width: 0; margin-right: auto; }
+.photo-caption :is(strong, small) { display: block; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.photo-caption small { color: #e7e6e5; font-size: 12px; }
+.photo-caption strong { margin-top: 6px; font: italic 500 clamp(19px, 2vw, 30px)/1.3 "Playfair Display", Georgia, serif; }
+.advanced-lightbox .photo-caption :is(button, select) { flex: none; pointer-events: auto; }
+.advanced-lightbox .photo-caption select { padding: 0 2px; color-scheme: dark; }
+.advanced-lightbox .photo-caption option { background: #131414; color: #fff; }
+.photo-caption .photo-tools-status { top: auto; bottom: 72px; left: auto; right: 20px; }
+
+.advanced-lightbox[data-immersive][data-idle]:not(:has(:focus-visible)) {
+  cursor: none;
+}
+.advanced-lightbox[data-immersive][data-idle]:not(:has(:focus-visible)) :is(.photo-tools, .photo-caption,
+  .photo-caption button, .photo-caption select, .advanced-lightbox-close, .advanced-lightbox-nav, .live-photo-player-trigger),
+.advanced-lightbox[data-immersive][data-idle]:not(:has(:focus-visible)) .advanced-lightbox-frame::before {
+  opacity: 0;
+  pointer-events: none;
+}
+
+@media (max-width: 1000px) {
+  .advanced-lightbox .photo-tools { top: 9px; left: 16px; }
+}
+@media (max-width: 640px) {
+  .advanced-lightbox .photo-tools { top: 7px; left: 10px; }
+  .advanced-lightbox .photo-caption { gap: 2px; }
+  .photo-caption small { font-size: 11px; }
+  .advanced-lightbox[data-immersive] .advanced-lightbox-nav { width: 40px; height: 48px; }
+  .advanced-lightbox[data-immersive] .advanced-lightbox-nav svg { width: 26px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .advanced-lightbox[data-immersive] :is(.photo-tools, .photo-caption, .advanced-lightbox-close,
+    .advanced-lightbox-nav, .live-photo-player-trigger),
+  .advanced-lightbox[data-immersive] .advanced-lightbox-frame::before { transition: opacity .28s; }
+  .photo-tools-menu { --enter-y: -5px; animation: gallery-enter 180ms var(--motion-ease); }
+  .photo-tools button[aria-pressed="true"] svg { animation: photo-mark .25s var(--motion-ease); }
+  @keyframes photo-mark { 45% { scale: 1.27; } }
+}
