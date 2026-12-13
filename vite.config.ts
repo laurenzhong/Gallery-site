@@ -8,6 +8,7 @@ import { galleryImageBase, galleryImageReleaseFile } from './src/lib/galleryImag
 import { sharedHomeFormats } from './src/lib/publishedPrints.ts'
 import { cmsHomePublicationQuery, cmsHomePrintSections, cmsHomeEntryModules } from './src/lib/cmsQueries.ts'
 import archiveSnapshot from "./src/data/yearArchive.json" with { type: "json" }
+import frameMetadata from "./src/components/explore/frames.json" with { type: "json" }
 import { Agent } from 'node:https'
 import { balconyHeroImage, homeHeroImage, galleryAssetBase, galleryMediaBase, sanityRenditionUrl } from './src/lib/imageUrl.ts'
 import { bundledAboutPortrait } from './src/lib/aboutPortrait.ts'
@@ -98,10 +99,12 @@ function routeAssetPreloadPlugin(mapCatalogUrl: string | undefined): Plugin {
         return files
       }
       const shell = assetsFor(chunks.find(chunk => chunk.isEntry && chunk.facadeModuleId?.endsWith('/index.html')))
-      const routes = Object.fromEntries([['/journal', 'Journal'], ['/map', 'MapHubDemo'], ['/field-notes', 'FieldReader'], ['/map/route', 'TrailRouteExperiment'], ['/archive', 'YearArchiveExperiment'], ['/yearbook', 'Explore'], ['/light-clock', 'Explore'], ['/exhibitions', 'Exhibitions'], ['/exhibition', 'Exhibition'], ['/photobalcony', 'BalconyView']].map(([path, name]) => {
+      const routes = Object.fromEntries([['/journal', 'Journal'], ['/map', 'MapHubDemo'], ['/field-notes', 'FieldReader'], ['/map/route', 'TrailRouteExperiment'], ['/archive', 'YearArchiveExperiment'], ['/yearbook', 'Explore'], ['/light-clock', 'ClockReader'], ['/exhibitions', 'Exhibitions'], ['/exhibition', 'Exhibition'], ['/photobalcony', 'BalconyView']].map(([path, name]) => {
         const assets = assetsFor(chunks.find(chunk => chunk.facadeModuleId?.endsWith(`/${name}.tsx`)), path === '/map')
         return [path, [...assets].filter(file => !shell.has(file))]
       }))
+      const printAssets = assetsFor(chunks.find(chunk => chunk.facadeModuleId?.endsWith('/archivePrintView.ts')))
+      const prints = [...printAssets].filter(file => !shell.has(file) && !routes['/archive'].includes(file))
       // The public atlas has a static document. Let the HTML preload scanner
       // discover its files without running the bootstrap for every gallery page.
       const atlasLinks = routes['/map'].map(file => file.endsWith('.css')
@@ -120,8 +123,16 @@ function routeAssetPreloadPlugin(mapCatalogUrl: string | undefined): Plugin {
         .replace('<meta property="og:title" content="Queenstown.top | Photography"', '<meta property="og:title" content="Map | Queenstown.top"')
         .replace('<div id="root"', '<div data-atlas-entry id="root"')
       this.emitFile({ type: 'asset', fileName: 'atlas-entry.html', source: atlasHtml })
-      html.source = html.source.replace('<head>', `<head><script>
-        for (const asset of (${JSON.stringify(routes)}[location.pathname.replace(/\\/$/, '')] || [])) {
+      html.source = html.source.replace('<head>', `<head><script>{
+        const path = location.pathname.replace(/\\/$/, '');
+        const archive = path === '/colors' || path === '/contact-sheet' || path === '/archive';
+        const assets = ${JSON.stringify(routes)}[archive ? '/archive' : path] || [];
+        if (archive) {
+          const params = new URLSearchParams(location.search);
+          if (path !== '/archive' || params.get('view') === 'colour' || params.get('layout') === 'sheet')
+            assets.push(...${JSON.stringify(prints)});
+        }
+        for (const asset of assets) {
           const link = document.createElement('link');
           if (asset.endsWith('.css')) { link.rel = 'preload'; link.as = 'style'; }
           else { link.rel = 'modulepreload'; }
@@ -129,7 +140,7 @@ function routeAssetPreloadPlugin(mapCatalogUrl: string | undefined): Plugin {
           link.href = '/' + asset;
           document.head.append(link);
         }
-      </script>`)
+      }</script>`)
     },
   }
 }
@@ -225,11 +236,11 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
             document.head.append(tiles);
           }
           if (readPages === ${usePageContent}) preload(${mapUrl});
-        } else if (['/archive', '/yearbook', '/light-clock', '/exhibition'].includes(path)) {
+        } else if (['/archive', '/colors', '/contact-sheet', '/yearbook', '/light-clock', '/exhibition'].includes(path)) {
           if (readPages === ${usePageContent}) preload(${archiveUrl}, 'high');
         } else if (path === '/journal' || path === '/photostory' || path.startsWith('/photos/') || path.startsWith('/stories/')) {
           if (readPages === ${usePageContent}) preload(${journalUrl});
-        } else {
+        } else if (path !== '/exhibitions') {
           const isHome = path === '/' || path === '/photography';
           const isBalcony = path === '/photobalcony';
           if (isHome || isBalcony) document.documentElement.dataset.entryRoute = isHome ? 'home' : 'balcony';
@@ -335,6 +346,10 @@ export default defineConfig(async ({ mode, command, isSsrBuild }): Promise<UserC
     throw new Error('Gallery image release does not match the Sanity project, dataset, or page content mode')
   }
 
+  const captureDates = {
+    ...Object.fromEntries(archiveSnapshot.filter(photo => photo.capturedAt).map(photo => [photo.hash, photo.capturedAt])),
+    ...images?.archiveCaptureDates,
+  }
   return {
     define: {
       __GALLERY_FEATURES__: JSON.stringify(command === 'build' && env.VITE_SANITY_PROJECT_ID
@@ -347,10 +362,10 @@ export default defineConfig(async ({ mode, command, isSsrBuild }): Promise<UserC
       __PRINT_AVIFS__: JSON.stringify(images?.printAvifs ?? {}),
       __GALLERY_IMAGE_RELEASE__: JSON.stringify(Boolean(images)),
       __GALLERY_IMAGE_CDN__: JSON.stringify(useImageCdn),
-      __ARCHIVE_CAPTURE_DATES__: JSON.stringify({
-        ...Object.fromEntries(archiveSnapshot.filter(photo => photo.capturedAt).map(photo => [photo.hash, photo.capturedAt])),
-        ...images?.archiveCaptureDates,
-      }),
+      __ARCHIVE_CAPTURE_DATES__: JSON.stringify(captureDates),
+      // Map routes only need missing times, never the print palette and camera metadata.
+      __ATLAS_FALLBACK_DATES__: JSON.stringify(Object.fromEntries(frameMetadata
+        .filter(frame => frame.at && !captureDates[frame.hash]).map(frame => [frame.hash, frame.at]))),
       __LAST_UPDATE__: JSON.stringify(new Date().toISOString()),
     },
     build: {

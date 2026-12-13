@@ -1,10 +1,10 @@
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
 import type { Photo } from "../data/photos";
-import { homeFormatSrcSet, imageSrcSet, publishedAssetName, sizedImageUrl } from "../lib/imageUrl";
+import { coverPrints, homeFormatSrcSet, imageSrcSet, publishedAssetName, sizedImageUrl } from "../lib/imageUrl";
 import { DocumentPrintFormats } from "../lib/printFormats";
 import { revealOnScroll } from "../lib/revealOnScroll";
-import { GalleryThumbnail, GalleryThumbnailsPaused } from "./GalleryThumbnail";
+import { GalleryThumbnail, GalleryThumbnailsPaused, HomepagePhotoLoading } from "./GalleryThumbnail";
 
 const ARROW_PATH_NEXT = "m9 18 6-6-6-6";
 const ARROW_PATH_PREV = "m15 18-6-6 6-6";
@@ -62,12 +62,12 @@ export function LandscapeSection({
   galleryJpegWidths,
 }: LandscapeSectionProps) {
   const [activeIndex, setActiveIndex] = useState(0);
-  const [previousIndex, setPreviousIndex] = useState<number | null>(null);
+  const [previous, setPrevious] = useState<{ index: number; url: string }>();
   const [isPaused, setIsPaused] = useState(false);
   const [hasFocus, setHasFocus] = useState(false);
   const galleryPaused = useContext(GalleryThumbnailsPaused);
   const [isInView, setIsInView] = useState(false);
-  const [imageStatus, setImageStatus] = useState<{ src: string; ready: boolean }>();
+  const [imageStatus, setImageStatus] = useState<{ src: string; url?: string }>();
   const mainRef = useRef<HTMLButtonElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
   const previewRef = useRef<HTMLCanvasElement>(null);
@@ -84,16 +84,16 @@ export function LandscapeSection({
   const selectedIndex = Math.min(activeIndex, total - 1);
   const active = landscapePhotos[selectedIndex];
   const activeImageSettled = Boolean(active && imageStatus?.src === active.src);
-  const activeImageReady = activeImageSettled && imageStatus?.ready === true;
-  const previous =
-    previousIndex !== null && previousIndex !== activeIndex
-      ? landscapePhotos[previousIndex]
-      : undefined;
-  const showPreview = Boolean(showSelectedThumbnail && isInView && (!activeImageReady || previous));
+  const activeUrl = activeImageSettled ? imageStatus?.url : undefined;
+  const activeImageReady = Boolean(activeUrl);
+  // Reuse the actual decoded URL during the fade, including a successful fallback.
+  const previousUrl = previous && previous.index !== activeIndex && landscapePhotos[previous.index] ? previous.url : undefined;
+  const showPreview = Boolean(showSelectedThumbnail && isInView && (!activeImageReady || previousUrl));
+  const homepage = useContext(HomepagePhotoLoading);
   const formats = useContext(DocumentPrintFormats) ??
     (typeof window !== "undefined" ? window.__photographyEntry?.formats : undefined);
   const activeSrcSet = active ? homeFormatSrcSet(active.src, formats) : undefined;
-  const previousSrcSet = previous ? homeFormatSrcSet(previous.src, formats) : undefined;
+  const fallback = homepage && activeSrcSet ? coverPrints(active.src)?.fallback : undefined;
 
   useEffect(() => {
     if (showPreview) paintThumbnail(previewRef.current, trackRef.current?.children[selectedIndex]?.querySelector("img"));
@@ -116,7 +116,7 @@ export function LandscapeSection({
     if (!isInView || isPaused || hasFocus || galleryPaused || !hasMultiplePhotos || !activeImageSettled) return;
     const motion = window.matchMedia("(prefers-reduced-motion: no-preference)");
     const advance = () => {
-      if (activeImageReady) setPreviousIndex(activeIndex);
+      if (activeUrl) setPrevious({ index: activeIndex, url: activeUrl });
       setActiveIndex((activeIndex + 1) % total);
     };
     let timer: number | undefined;
@@ -135,13 +135,13 @@ export function LandscapeSection({
       window.removeEventListener("load", start);
       if (timer !== undefined) window.clearTimeout(timer);
     };
-  }, [activeImageReady, activeImageSettled, activeIndex, deferAutoplayUntilLoad, galleryPaused, hasFocus, hasMultiplePhotos, isInView, isPaused, total]);
+  }, [activeUrl, activeImageSettled, activeIndex, deferAutoplayUntilLoad, galleryPaused, hasFocus, hasMultiplePhotos, isInView, isPaused, total]);
 
   useEffect(() => {
-    if (previousIndex === null || !activeImageReady) return undefined;
-    const timer = window.setTimeout(() => setPreviousIndex(null), CAROUSEL_TRANSITION_MS);
+    if (!previous || !activeImageReady) return undefined;
+    const timer = window.setTimeout(() => setPrevious(undefined), CAROUSEL_TRANSITION_MS);
     return () => window.clearTimeout(timer);
-  }, [activeIndex, activeImageReady, previousIndex]);
+  }, [activeIndex, activeImageReady, previous]);
 
   useEffect(() => {
     const track = trackRef.current;
@@ -162,7 +162,7 @@ export function LandscapeSection({
 
   const changeActiveIndex = (nextIndex: number) => {
     if (nextIndex === activeIndex) return;
-    if (activeImageReady) setPreviousIndex(activeIndex);
+    if (activeUrl) setPrevious({ index: activeIndex, url: activeUrl });
     setActiveIndex(nextIndex);
   };
   const goPrev = () => changeActiveIndex((activeIndex - 1 + total) % total);
@@ -264,13 +264,11 @@ export function LandscapeSection({
           }}
           aria-label={`Open ${caption}`}
         >
-          {previous ? (
+          {previousUrl ? (
             <img
-              key={`${previousIndex}-${previous.id}`}
+              key={previousUrl}
               className="landscape-image landscape-image--previous"
-              src={sizedImageUrl(previous.src, 1800, 84)}
-              srcSet={previousSrcSet ?? imageSrcSet(previous.src, IMAGE_WIDTHS, 84, galleryJpegWidths)}
-              sizes={mainImageSizes(previous)}
+              src={previousUrl}
               alt=""
               decoding="async"
             />
@@ -280,15 +278,16 @@ export function LandscapeSection({
             homepageSlot={`${id}:main`}
             className="landscape-image landscape-image--active"
             src={sizedImageUrl(active.src, 1800, 84)}
-            srcSet={activeSrcSet ?? imageSrcSet(active.src, IMAGE_WIDTHS, 84, galleryJpegWidths)}
+            homepageAvif={fallback ? activeSrcSet : undefined}
+            srcSet={fallback ?? activeSrcSet ?? imageSrcSet(active.src, IMAGE_WIDTHS, 84, galleryJpegWidths)}
             sizes={mainImageSizes(active)}
             alt={caption}
             loading={activeIndex > 0 ? "eager" : "lazy"}
             fetchPriority={prioritizeFirst ? "high" : undefined}
             decoding="async"
             data-ready={activeImageReady}
-            onLoad={() => setImageStatus({ src: active.src, ready: true })}
-            onError={() => setImageStatus({ src: active.src, ready: false })}
+            onLoad={event => setImageStatus({ src: active.src, url: event.currentTarget.currentSrc || event.currentTarget.src })}
+            onError={() => setImageStatus({ src: active.src })}
           />
           {showPreview && (
             <canvas
@@ -299,7 +298,7 @@ export function LandscapeSection({
               aria-hidden="true"
             />
           )}
-          {activeImageSettled && !activeImageReady && !previous && (
+          {activeImageSettled && !activeImageReady && !previousUrl && (
             <span className="landscape-image-unavailable" style={showSelectedThumbnail ? { position: "relative", zIndex: 1 } : undefined}>
               {showSelectedThumbnail ? "Full image unavailable" : "Image unavailable"}
             </span>

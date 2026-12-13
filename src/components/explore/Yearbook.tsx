@@ -71,13 +71,22 @@ function AnnualStats({ summary, year, settings }: { summary: Summary; year: stri
 
 function Plate({ frame, main, show }: { frame: Frame; main?: boolean; show: ShowPhoto }) {
   const preview = thumb(frame);
+  const print = main ? large(frame) : undefined;
   return (
     <button type="button" className="annual-print" data-photo={frame.hash} aria-label={`查看大图 ${frame.title}`} onClick={() => show(frame)}>
-      <img src={main ? large(frame) : preview} alt={frame.title} draggable={false} fetchPriority={main ? "high" : "auto"}
-        style={main ? { backgroundImage: `url("${preview}")` } : undefined}
-        onError={event => {
-          if (event.currentTarget.getAttribute("src") !== preview) event.currentTarget.src = preview;
-        }} />
+      <picture>
+        {print?.avif && <source type="image/avif" srcSet={print.avif} data-print-avif="" />}
+        <img src={print?.fallback ?? preview}
+          alt={frame.title} draggable={false} fetchPriority={main ? "high" : "auto"}
+          style={main ? { backgroundImage: `url("${preview}")` } : undefined}
+          onError={event => {
+            const image = event.currentTarget;
+            if (image.getAttribute("src") === preview) return;
+            image.parentElement?.querySelector("source")?.removeAttribute("srcset");
+            image.removeAttribute("srcset");
+            image.src = preview;
+          }} />
+      </picture>
       <span>{frame.title} <small>{when(frame)}</small></span>
     </button>
   );

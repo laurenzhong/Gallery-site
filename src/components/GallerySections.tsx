@@ -4,12 +4,12 @@ import type { Photo } from "../data/photos";
 import type { HomepageContentSection, HomepageLayout } from "../lib/homepageLayout";
 import { homeGalleryJpegWidths } from "../lib/publishedPrints";
 import { featureCardSizes, squareRailSizes } from "../lib/photoSizes";
-import { homeFormatSrcSet, publishedAssetName, imageSrcSet, sizedImageUrl } from "../lib/imageUrl";
+import { coverPrints, homeFormatSrcSet, publishedAssetName, imageSrcSet, sizedImageUrl } from "../lib/imageUrl";
 import { DocumentPrintFormats } from "../lib/printFormats";
 import { enablePinnedGalleryScroll } from "../lib/pinnedGalleryScroll";
 import { revealOnScroll } from "../lib/revealOnScroll";
 import { LandscapeSection } from "./LandscapeSection";
-import { GalleryThumbnail } from "./GalleryThumbnail";
+import { GalleryThumbnail, HomepagePhotoLoading } from "./GalleryThumbnail";
 import { PanoramaGallery } from "./PanoramaGallery";
 import { FeaturedExhibition } from "./FeaturedExhibition";
 
@@ -359,6 +359,8 @@ function FeatureCardImage({ photo, title, count, homepageSlot }: { photo: Photo;
   const documentFormats = useContext(DocumentPrintFormats);
   const formats = documentFormats ?? (typeof window !== "undefined" ? window.__photographyEntry?.formats : undefined);
   const cardSrcSet = homeFormatSrcSet(photo.src, formats, 1200);
+  const homepage = useContext(HomepagePhotoLoading);
+  const fallback = homepage && homepageSlot && cardSrcSet ? coverPrints(photo.src)?.fallback : undefined;
 
   // Production uses Sanity and does not include the local source photos.
   if (import.meta.env.PROD && photo.src.startsWith("/photos/")) return null;
@@ -367,7 +369,8 @@ function FeatureCardImage({ photo, title, count, homepageSlot }: { photo: Photo;
     <GalleryThumbnail
       homepageSlot={homepageSlot}
       src={sizedImageUrl(photo.src, 900, 82)}
-      srcSet={cardSrcSet ?? imageSrcSet(photo.src, [520, 820, 1100], 82)}
+      homepageAvif={fallback ? cardSrcSet : undefined}
+      srcSet={fallback ?? cardSrcSet ?? imageSrcSet(photo.src, [520, 820, 1100], 82)}
       sizes={featureCardSizes(photo, count)}
       alt={photo.altText || `${title} ${photo.title}`}
       width={photo.width}
@@ -433,6 +436,7 @@ export function PageSections({
             <section id={section.id} aria-label={section.title ?? "Featured photography groups"} key={section.id}>
               <SectionTitle title={section.id === "content-home-featured" && section.title === "Featured photography groups" ? undefined : section.title} description={section.description} />
               <div className="feature-grid" data-card-count={section.cards.length}>{section.cards.map((card, cardIndex) => {
+                const preview = home ? publishedAssetName(card.photo.src) : undefined;
                 const cardContent = (
                   <>
                     <FeatureCardImage key={card.photo.src} photo={card.photo} title={card.title} count={section.cards.length} homepageSlot={`${section.id}:card:${cardIndex}`} />
@@ -441,11 +445,11 @@ export function PageSections({
                 );
 
                 return card.href ? (
-                  <a className="feature-card feature-card--link" href={card.href} key={card.id}>
+                  <a className="feature-card feature-card--link" data-print={preview} href={card.href} key={card.id}>
                     {cardContent}
                   </a>
                 ) : (
-                  <button className="feature-card feature-card--link" type="button" onClick={() => onOpen(card.photo, [card.photo])} key={card.id}>
+                  <button className="feature-card feature-card--link" data-print={preview} type="button" onClick={() => onOpen(card.photo, [card.photo])} key={card.id}>
                     {cardContent}
                   </button>
                 );

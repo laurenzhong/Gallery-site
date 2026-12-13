@@ -12,6 +12,7 @@ import {
   aboutContentCacheKey,
   cmsAboutQuery,
   cmsAboutPhotosQuery,
+  cmsExhibitionsQuery,
   cmsHomeEntryQuery,
   cmsHomeStoriesQuery,
   type HomeEntry,
@@ -533,8 +534,18 @@ function readsPageContent() {
 }
 
 export type CatalogDocuments = Omit<CmsGalleryDocuments, "stories"> & { storyCoverIds: string[] };
+type GalleryCatalogPage = CatalogPage | "exhibitions";
 
-async function loadCatalogContent(page: CatalogPage): Promise<GalleryContent> {
+async function loadCatalogContent(page: GalleryCatalogPage): Promise<GalleryContent> {
+  if (page === "exhibitions") {
+    const { settings, hero } = await fetchCms<{ settings: CmsSiteSettings | null; hero: CmsSiteSettings["heroPhoto"] }>(
+      cmsExhibitionsQuery(readsPageContent()),
+    );
+    return {
+      ...pendingCatalog, catalogPages: [], source: "cms", isLoading: false,
+      siteTitle: settings?.siteTitle?.trim(), aboutData: toAboutData(settings), heroPhoto: toReferencedPhoto(hero),
+    };
+  }
   const [documents, archiveModule] = await Promise.all([
     fetchPreloadedCms<CatalogDocuments>(cmsCatalogQuery(page, readsPageContent())),
     page === "archive" ? import("./yearArchive") : undefined,
@@ -821,7 +832,11 @@ function writeCachedCmsContent(content: GalleryContent, cacheKey: string) {
       }),
     );
   } catch {
-    window.localStorage.removeItem(cacheKey);
+    // A quota error can leave stale data. If storage itself is blocked,
+    // cleanup must not prevent the freshly fetched content from rendering.
+    try {
+      window.localStorage.removeItem(cacheKey);
+    } catch { /* Storage is unavailable. */ }
   }
 }
 
@@ -838,14 +853,14 @@ export function useGalleryContent({
   loadHome?: boolean;
   loadJournal?: boolean;
   loadAbout?: boolean;
-  catalogPage?: CatalogPage;
+  catalogPage?: GalleryCatalogPage;
   initialArchive?: GalleryContent;
   studioPreview?: StudioPreview;
 } = {}) {
   const useStudioDocuments = studioPreview !== undefined;
   const cacheKey = loadAbout ? aboutContentCacheKey : loadJournal ? CMS_JOURNAL_CACHE_KEY
     : loadHome ? CMS_HOME_CACHE_KEY : CMS_CONTENT_CACHE_KEY;
-  const [catalogResult, setCatalogResult] = useState<{ page: CatalogPage; content: GalleryContent }>();
+  const [catalogResult, setCatalogResult] = useState<{ page: GalleryCatalogPage; content: GalleryContent }>();
   const initialReading = loadJournal ? window.__readingDocument : undefined;
   const initialStory = loadJournal ? window.__storyDocument : undefined;
   const [content, setContent] = useState<GalleryContent>(() => initialStory ? adaptStoryDocument(initialStory) : initialReading ? validateGalleryContent(initialReading) : ({

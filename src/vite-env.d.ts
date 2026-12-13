@@ -3,7 +3,7 @@
 declare const __ARCHIVE_CAPTURE_DATES__: Readonly<Record<string, string | undefined>>;
 declare const __LAST_UPDATE__: string;
 
-type HomepagePhotoSource = { src: string; srcSet?: string; sizes?: string };
+type HomepagePhotoSource = { src: string; srcSet?: string; sizes?: string; avifFailed?: boolean };
 
 interface Window {
   __homepageStartedPhotos?: ReadonlyMap<string, HomepagePhotoSource>;

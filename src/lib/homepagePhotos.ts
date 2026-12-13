@@ -49,8 +49,11 @@ function hasSettled() {
 function orderVisiblePhotos(items: Work[], center: number) {
   const waiting = items.filter(item => item.visible && !item.active).map(item => {
     const rect = item.image.getBoundingClientRect();
-    return { item, rect, distance: Math.max(0, rect.top - center, center - rect.bottom) };
-  }).sort((a, b) => a.distance - b.distance);
+    // A visible exhibition cover can be the largest picture on a phone.
+    // Share the first two slots with the cards instead of racing all three.
+    const cover = item.image.hasAttribute("data-exhibition-cover");
+    return { item, rect, cover, distance: Math.max(0, rect.top - center, center - rect.bottom) };
+  }).sort((a, b) => Number(b.cover) - Number(a.cover) || a.distance - b.distance);
   const stripPositions = new Map<Element, number[]>();
 
   waiting.forEach(({ item }, index) => {
@@ -144,7 +147,8 @@ function schedule() {
       if (!next || !hasSettled()) return;
       // Wait for reading intent before fetching a large, still offscreen
       // square crop. Visible photos always go through the queue above.
-      if (!hasScrolled && next.strip?.classList.contains("gallery-rail--square")) return;
+      if (!hasScrolled && (next.strip?.classList.contains("gallery-rail--square") ||
+        next.image.hasAttribute("data-exhibition-cover"))) return;
       // Warm one nearby image after scrolling stops, at low priority.
       warmed = true;
       start(next);

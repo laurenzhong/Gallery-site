@@ -4,7 +4,7 @@ function escapeHtml(text) {
 
 export function renderPhotographyEntry(shell, config, entry, renderer, photoScript, publicationPath, { deferApplication = false } = {}) {
   // Allow the first carousel slide to paint progressive scans as they arrive.
-  const firstSlide = '#photography .landscape-main:not(:has(.landscape-image-unavailable)) > .landscape-image--active[data-ready="false"]:first-child{opacity:1;background:transparent;color:transparent}';
+  const firstSlide = '#photography .landscape-main:not(:has(.landscape-image-unavailable,.landscape-image--previous)) .landscape-image--active[data-ready="false"]{opacity:1;background:transparent;color:transparent}';
   let html = shell.replace("</head>", () => `<style>${config.fonts}${firstSlide}</style></head>`);
   const { printSections, homePage, ...publicEntry } = entry;
   const sections = homePage && renderer.photographySections(homePage);
@@ -19,7 +19,8 @@ export function renderPhotographyEntry(shell, config, entry, renderer, photoScri
   for (const [asset, bytes] of Object.entries(config.printPreviews ?? {})) {
     if (visible.has(config.assetBase + asset)) {
       if (config.homeFormats?.[asset]?.length) formats[asset] = config.homeFormats[asset];
-      frames.push(`.plants-reference-photo[data-print="${asset}"]{background:center/cover no-repeat url(data:image/avif;base64,${bytes})}`);
+      // Reuse the embedded preview while the card waits for its download slot.
+      frames.push(`:is(.plants-reference-photo,.feature-card)[data-print="${asset}"]{background:center/cover no-repeat url(data:image/avif;base64,${bytes})}`);
     }
     if (mainFrames.has(config.assetBase + asset)) {
       frames.push(`#photography [data-home-frame="${asset}"]{background-image:url(data:image/avif;base64,${bytes});background-position:center;background-repeat:no-repeat;background-size:cover}#photography .landscape-main[data-home-frame="${asset}"]{background-size:contain}`);
@@ -81,6 +82,9 @@ export function renderPhotographyEntry(shell, config, entry, renderer, photoScri
           const image = event.target;
           if (!(image instanceof HTMLImageElement) || !image.hasAttribute('data-entry-cover')) return;
           if (event.type === 'error') {
+            // The document has already switched to the origin. Do not start
+            // the broken mirror again when React takes over.
+            window.__photographyEntry.mirror = undefined;
             boot();
             return;
           }

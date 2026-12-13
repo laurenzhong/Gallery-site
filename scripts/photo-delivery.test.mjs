@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { renderPhotographyEntry } from "./render-photography-entry.mjs";
 import { galleryImageBase } from "../src/lib/galleryImagePaths.ts";
 import { retryPublishedPrint } from "../src/lib/printFallback.ts";
 import { homePrintPath, printPath, sharedHomeFormats } from "../src/lib/publishedPrints.ts";
@@ -22,9 +23,57 @@ globalThis.__ARCHIVE_GRID_WEBPS__ = { [asset]: [
   { width: 960, path: webp.replace("768.", "960.") },
 ] };
 globalThis.__PRINT_AVIFS__ = { [asset]: [1200, 1400, 1600, 1920] };
-const { archiveImageSrcSet, galleryAssetBase, galleryDisplayQuery, homeFormatSrcSet, loadedLightboxImages, loadedThumbnailPrints, readingImageSrcSet } = await import("../src/lib/imageUrl.ts");
+const { archiveImageSrcSet, coverPrints, galleryAssetBase, galleryDisplayQuery, homeFormatSrcSet, loadedLightboxImages, loadedThumbnailPrints, readingImageSrcSet } = await import("../src/lib/imageUrl.ts");
 const src = galleryAssetBase + asset;
 const entries = value => value.split(", ").map(entry => entry.split("/").at(-1));
+
+test("the home document shares each embedded preview once and omits unpublished previews", () => {
+  const shell = '<html><head></head><body><div><!--photography-cover--></div></body></html>';
+  const config = { fonts: "", assetBase: galleryAssetBase, printPreviews: { [asset]: "Y2FyZA==", [small]: "aGlkZGVu" } };
+  const renderer = {
+    photographySections: () => [],
+    homeSectionFrames: () => [],
+    photographyGallery: () => '<picture><source type="image/avif" data-home-avif="card.avif 960w"><img data-home-src="card.jpg" data-home-srcset="card.jpg 960w" sizes="100vw"></picture>',
+  };
+  const html = renderPhotographyEntry(shell, config, { homePage: {}, printSections: [{ assets: [src] }] }, renderer, "");
+  assert.equal(html.match(/data:image\/avif;base64,Y2FyZA==/g)?.length, 1);
+  assert.match(html, /\.feature-card/);
+  assert.doesNotMatch(html, /aGlkZGVu/);
+  assert.match(html, /<noscript><img src="card.jpg"><\/noscript>/);
+});
+
+test("exhibition covers only advertise complete AVIF sets with a separate WebP/JPEG fallback", () => {
+  const { avif, fallback } = coverPrints(src);
+  assert.deepEqual(entries(avif), ["480.avif 480w", "640.avif 640w", "960.avif 960w", "1400.avif 1400w", "1920.q75.avif 1920w"]);
+  assert.deepEqual(entries(fallback), ["480.webp 480w", "640.webp 640w", "960.jpg 960w", "1400.jpg 1400w", "1920.jpg 1920w"]);
+  assert.equal(coverPrints(galleryAssetBase + small).avif, undefined);
+  assert.equal(entries(coverPrints(galleryAssetBase + small).fallback).at(-1), "1024.jpg 1024w");
+  assert.equal(coverPrints(src + "?rect=0,0,12,34"), undefined);
+  assert.equal(coverPrints("/local.jpg"), undefined);
+});
+
+test("a corrupt AVIF retries the published picture fallback before the image proxy", async t => {
+  const { JSDOM } = await import("jsdom");
+  const { window } = new JSDOM('<picture><source type="image/avif" data-print-avif><img></picture>');
+  globalThis.HTMLImageElement = window.HTMLImageElement;
+  t.after(() => { delete globalThis.HTMLImageElement; window.close(); });
+  const source = window.document.querySelector("source");
+  const target = window.document.querySelector("img");
+  const { avif, fallback } = coverPrints(src);
+  source.srcset = avif;
+  target.srcset = fallback;
+  const selected = set => set.split(", ").at(-1).split(" ")[0];
+  let current = selected(avif);
+  Object.defineProperty(target, "currentSrc", { get: () => current });
+  const event = { target, stopImmediatePropagation() {} };
+  retryPublishedPrint(event, galleryImageBase);
+  assert.equal(source.hasAttribute("srcset"), false);
+  assert.equal(target.srcset, fallback);
+  current = selected(fallback);
+  retryPublishedPrint(event, galleryImageBase);
+  assert.equal(target.srcset, "");
+  assert.equal(target.getAttribute("src"), `/gallery-media/${asset}?w=1920&q=90&auto=format&fit=max`);
+});
 
 test("Archive supplies each width once and keeps the extra WebPs on the justified grid only", () => {
   const compact = ["320.webp 320w", "480.avif 480w", "640.avif 640w", "960.avif 960w", "1400.avif 1400w"];

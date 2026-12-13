@@ -4,6 +4,7 @@ import { exhibitionHref, type ExhibitionEdition } from "../data/exhibitions";
 import type { Photo } from "../data/photos";
 import archive from "../data/yearArchive.json";
 import { imageSrcSet, sizedImageUrl } from "../lib/imageUrl";
+import { ExhibitionCover } from "./ExhibitionCover";
 import { revealDetailOnScroll } from "../lib/revealOnScroll";
 import { useExhibitionSound } from "./ExhibitionSound";
 import { useExhibitionProjection } from "./useExhibitionProjection";
@@ -70,9 +71,9 @@ export default function Exhibition({ edition, program, photos, lightboxOpen, onO
       </nav>
       <section className="qt-opening" aria-labelledby="qt-film-title">
         <div className="qt-cinema" aria-hidden="true">
-          <img alt="" src={sizedImageUrl(cover, 1400)} srcSet={imageSrcSet(cover, widths)}
+          <ExhibitionCover key={cover} cover={cover}
             sizes={edition.id === "quiet" || edition.id === "harbour" ? "(max-width: 740px) 92vw, 60vw" : "max(100vw, 125svh)"}
-            width="6048" height="4032" fetchPriority="high" />
+            width={6048} height={4032} fetchPriority="high" />
         </div>
         <div className="qt-opening-copy">
           <small>EXHIBITION　 /　 VOL. {number(volume)}　 /　 {number(total)} 帧</small>

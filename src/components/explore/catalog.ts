@@ -1,4 +1,4 @@
-import { sizedImageUrl } from "../../lib/imageUrl";
+import { avifPhotoUrl, sizedImageUrl } from "../../lib/imageUrl";
 import frames from "./frames.json";
 import type { ArchivePhoto } from "../../lib/yearArchive";
 
@@ -13,5 +13,6 @@ export function thumb(frame: Frame) {
 }
 
 export function large(frame: Frame) {
-  return sizedImageUrl(frame.photo.src, 1400);
+  const { src } = frame.photo;
+  return { avif: avifPhotoUrl(src, 1400), fallback: sizedImageUrl(src, 1400) };
 }

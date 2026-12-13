@@ -116,6 +116,7 @@
   .advanced-lightbox[open],
   .advanced-lightbox-photo:not([data-direction=""]) > [data-ready="true"]:not([hidden]),
   .landscape-image--previous + .landscape-image--active[data-ready="true"],
+  .landscape-image--previous + picture .landscape-image--active[data-ready="true"],
   .balcony-carousel-image--active[data-ready="true"] {
     animation: gallery-fade var(--motion-switch) ease-out;
   }

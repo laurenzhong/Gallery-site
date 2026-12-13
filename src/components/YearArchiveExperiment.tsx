@@ -132,6 +132,7 @@ function ArchiveContent({ includeLocal, justifyRows, catalog, photoMeta, photoSt
   }, []);
 
   useLayoutEffect(() => {
+    if (view?.loadingPrints) return;
     const fragment = window.location.hash;
     if (!fragment.startsWith("#month-")) return;
 
@@ -142,7 +143,7 @@ function ArchiveContent({ includeLocal, justifyRows, catalog, photoMeta, photoSt
       if (window.location.hash === fragment) month.scrollIntoView({ block: "start", behavior: "instant" });
     });
     return () => window.cancelAnimationFrame(scrollFrame);
-  }, [includeLocal, selection.year]);
+  }, [includeLocal, selection.year, view?.loadingPrints]);
 
   function select(year: string | null, frame: string | null, replace = false) {
     const url = new URL(window.location.href);

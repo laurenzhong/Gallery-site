@@ -3,6 +3,7 @@ import { evaluate, parse } from "groq-js";
 import { galleryFeatureKeys, galleryFeatureQuery } from "../src/lib/galleryFeatureQuery.ts";
 import { galleryDefaults, resolveGalleryFeatures } from "../src/lib/galleryFeatures.ts";
 import { initialGalleryFeature } from "../src/lib/galleryFeatureDefaults.ts";
+import { cmsExhibitionsQuery } from "../src/lib/cmsQueries.ts";
 
 // Use synthetic public documents to exercise the real Studio templates,
 // GROQ projections and front-end adapter without credentials or CMS writes.
@@ -97,4 +98,26 @@ for (const edition of program.editions) edition.isHidden = true;
 assert.deepEqual((await read()).exhibitionProgram.editions, []);
 assert.equal(resolveGalleryFeatures({ archiveSettings: { density: 9, palette: ["red"] } }).archiveSettings.density, 3);
 assert.equal(resolveGalleryFeatures({ archiveSettings: { palette: ["red"] } }).archiveSettings.palette, undefined);
+
+// The index needs one public sharing image, without the entire photo list.
+const indexData = [
+  { _id: "siteSettings-main", _type: "siteSettings", aboutName: "Gallery", heroPhoto: ref("site") },
+  { _id: "pageContent-home", _type: "pageContent", pageKey: "home", heroPhoto: ref("page") },
+  { _id: "category", _type: "category", isVisible: false },
+  ...["page", "site", "other"].flatMap(id => [
+    { _id: id, _type: "photo", title: id, sourceFilename: id + ".jpg", image: { asset: ref(id + "-image") } },
+    { _id: id + "-image", _type: "sanity.imageAsset", url: "https://cdn.sanity.io/" + id + ".jpg" },
+  ]),
+];
+const index = async (readPages = true) => (await evaluate(parse(cmsExhibitionsQuery(readPages)), { dataset: indexData })).get();
+const published = await index();
+assert.equal(published.settings.aboutName, "Gallery");
+assert.equal(published.hero.id, "page");
+assert.equal((await index(false)).hero.id, "site");
+indexData.find(row => row._id === "page").isHidden = true;
+assert.equal((await index()).hero.id, "site");
+indexData.find(row => row._id === "site").category = ref("category");
+assert.equal((await index()).hero.id, "other");
+indexData.find(row => row._id === "other").isHidden = true;
+assert.equal((await index()).hero, null);
 console.log("Gallery CMS passed: defaults, visible photos, order, hidden shows, missing references, palette and clock.");

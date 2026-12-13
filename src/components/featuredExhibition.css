@@ -34,6 +34,9 @@
   letter-spacing: 0.08em;
   scroll-margin-top: var(--header-h);
 }
+.featured-exhibition picture {
+  display: contents;
+}
 .featured-exhibition img,
 .featured-exhibition::after {
   position: absolute;

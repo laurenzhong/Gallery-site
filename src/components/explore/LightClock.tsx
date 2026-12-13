@@ -1,6 +1,8 @@
 import { memo, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { LightClockSettings } from "../../lib/galleryFeatures";
+import { imageSrcSet, sizedImageUrl } from "../../lib/imageUrl";
 import { revealDetailOnScroll } from "../../lib/revealOnScroll";
+import { GalleryThumbnail, GalleryThumbnailsPaused, ScheduleVisiblePhotos } from "../GalleryThumbnail";
 import { large, thumb, type Frame, type OpenFrame } from "./catalog";
 import sunData from "./sun-data.json";
 import "./lightClock.css";
@@ -84,6 +86,15 @@ function reading(row: Clock["filters"][number]["rows"][number]) {
   return row.day + "　" + source + "　·　" + row.phase + "　·　" + relative;
 }
 
+const ClockThumbnail = memo(function ClockThumbnail({ frame, solar }: { frame: Frame; solar?: boolean }) {
+  const { src } = frame.photo;
+  return (
+    <GalleryThumbnail src={sizedImageUrl(src, 320)} srcSet={imageSrcSet(src, [160, 320, 480])}
+      sizes={solar ? "clamp(75px, 7.7vw, 142px)" : "(max-width: 850px) 25vw, 12.5vw"}
+      alt={frame.title} loading="lazy" decoding="async" fetchPriority="low" />
+  );
+});
+
 const SolarPanel = memo(function SolarPanel({ filters, index, select }: {
   filters: Clock["filters"]; index: number; select: (i: number) => void;
 }) {
@@ -132,8 +143,8 @@ const SolarPanel = memo(function SolarPanel({ filters, index, select }: {
       <div ref={prints} className="sun-prints" role="group" aria-label="有定位的作品">
         {filter.rows.map(({ photo, index: i }) => (
           <button key={photo.hash} type="button" data-id={photo.hash} ref={i === index ? active : null}
-            title={photo.title} aria-pressed={i === index} onClick={() => select(i)}>
-            <img src={thumb(photo)} alt={photo.title} loading="lazy" />
+            title={photo.title} aria-label={photo.title + " " + photo.at.slice(11, 16)} aria-pressed={i === index} onClick={() => select(i)}>
+            <ClockThumbnail frame={photo} solar />
             {photo.at.slice(11, 16)}
           </button>
         ))}
@@ -216,11 +227,31 @@ function ClockFrame({ photo, playing, open }: { photo: Frame; playing: boolean; 
     let active = true;
     let timer: number;
     let fade: Animation | undefined;
+    let high: HTMLImageElement | undefined;
+    const selectedAt = performance.now();
+    const { avif, fallback } = large(photo);
+    async function upgrade() {
+      const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+      if (!active || (isPlaying() && connection?.saveData)) return;
+      // Detached images don't reach the document's normal print retry handler.
+      high = new Image();
+      for (const src of [avif, fallback]) {
+        if (!active) return;
+        if (!src) continue;
+        high.src = src;
+        try {
+          await high.decode();
+          if (active) image.src = high.src;
+          return;
+        } catch { /* Try the base print, then keep the decoded preview. */ }
+      }
+    }
     // Keep the previous decoded image on screen during fast changes. Promote a
     // thumbnail to full size only after the selection settles.
     const image = new Image();
     image.alt = photo.title;
     image.decoding = "async";
+    image.fetchPriority = "high";
     image.src = thumb(photo);
     void image.decode().then(() => {
       if (!active) return;
@@ -232,23 +263,19 @@ function ClockFrame({ photo, playing, open }: { photo: Frame; playing: boolean; 
         });
         fade.onfinish = () => previous.remove();
       } else frame.replaceChildren(image);
-      timer = window.setTimeout(() => {
-        const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
-        if (!active || (isPlaying() && connection?.saveData)) return;
-        const high = new Image();
-        high.src = large(photo);
-        void high.decode().then(() => {
-          if (active) image.src = high.src;
-        }).catch(() => { /* Keep the thumbnail if the full image is unavailable. */ });
-      }, isPlaying() ? 240 : 170);
+      // Count the preview transfer towards the dwell time on a slow network.
+      const remaining = (isPlaying() ? 240 : 170) - (performance.now() - selectedAt);
+      timer = window.setTimeout(upgrade, Math.max(0, remaining));
     }, () => {
       if (!active) return;
-      image.src = large(photo);
+      image.src = fallback;
       frame.replaceChildren(image);
     });
     return () => {
       active = false;
       window.clearTimeout(timer);
+      if (!image.isConnected && !image.complete) image.removeAttribute("src");
+      if (high && !high.complete) high.removeAttribute("src");
       fade?.cancel();
     };
   }, [photo]);
@@ -417,23 +444,27 @@ export default function LightClock({ dated, settings, onOpen, viewerOpen }: {
         <Dial clock={clock} index={current} activeStop={activeStop} dragging={dragging} position={position} select={select}
           drag={value => { stop(); setDragMinute(value); }} />
       </section>
-      {settings.showSolar && <SolarPanel filters={filters} index={index} select={select} />}
-      {settings.showNear && <section className="light-near" aria-label="相邻时刻">
-        <div className="heading">
-          <h2 ref={revealDetailOnScroll}>相邻时刻</h2>
-          <small>按拍摄时间排序　 /　 {frames.length} 帧</small>
-        </div>
-        <div id="near">
-          {frames.slice(start, start + 8).map((item, offset) => (
-              <button key={item.hash} ref={revealDetailOnScroll} type="button" data-i={start + offset} aria-pressed={start + offset === index}
-                style={{ "--enter-delay": `${offset * 22}ms` } as CSSProperties}
-              onClick={() => select(start + offset)}>
-              <img src={thumb(item)} alt={item.title} loading="lazy" />
-              {item.at.slice(11, 16)}
-            </button>
-          ))}
-        </div>
-      </section>}
+      <ScheduleVisiblePhotos value>
+        <GalleryThumbnailsPaused value={viewerOpen}>
+          {settings.showSolar && <SolarPanel filters={filters} index={index} select={select} />}
+          {settings.showNear && <section className="light-near" aria-label="相邻时刻">
+            <div className="heading">
+              <h2 ref={revealDetailOnScroll}>相邻时刻</h2>
+              <small>按拍摄时间排序　 /　 {frames.length} 帧</small>
+            </div>
+            <div id="near">
+              {frames.slice(start, start + 8).map((item, offset) => (
+                <button key={item.hash} ref={revealDetailOnScroll} type="button" data-i={start + offset} aria-pressed={start + offset === index}
+                  style={{ "--enter-delay": `${offset * 22}ms` } as CSSProperties}
+                  aria-label={item.title + " " + item.at.slice(11, 16)} onClick={() => select(start + offset)}>
+                  <ClockThumbnail frame={item} />
+                  {item.at.slice(11, 16)}
+                </button>
+              ))}
+            </div>
+          </section>}
+        </GalleryThumbnailsPaused>
+      </ScheduleVisiblePhotos>
       <a className="light-backlink" href="/exhibitions" lang="en">← Exhibitions</a>
     </div>
   );

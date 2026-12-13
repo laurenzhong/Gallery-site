@@ -38,8 +38,9 @@ function watchThumbnail(image: HTMLImageElement, reveal: () => void, lookAhead: 
   };
 }
 
-export function GalleryThumbnail({ src, srcSet, loading, style, homepageSlot, railThumbnail = false, ...props }: ImgHTMLAttributes<HTMLImageElement> & {
+export function GalleryThumbnail({ src, srcSet, loading, style, homepageSlot, homepageAvif, railThumbnail = false, ...props }: ImgHTMLAttributes<HTMLImageElement> & {
   homepageSlot?: string;
+  homepageAvif?: string;
   railThumbnail?: boolean;
 }) {
   const homepage = useContext(HomepagePhotoLoading);
@@ -47,11 +48,9 @@ export function GalleryThumbnail({ src, srcSet, loading, style, homepageSlot, ra
   const lookAhead = useContext(lookAheadContext);
   const scheduled = useContext(scheduledContext);
   const ref = useRef<HTMLImageElement>(null);
-  const [started, setStarted] = useState(() => {
-    if (!homepage) return !scheduled && !paused && loading === "eager";
-    const active = homepage === "interactive" && homepageSlot ? window.__homepageStartedPhotos?.get(homepageSlot) : undefined;
-    return Boolean(active && active.src === src && active.srcSet === srcSet && active.sizes === props.sizes);
-  });
+  const active = homepage === "interactive" && homepageSlot ? window.__homepageStartedPhotos?.get(homepageSlot) : undefined;
+  const resumed = active && active.src === src && active.srcSet === srcSet && active.sizes === props.sizes;
+  const [started, setStarted] = useState(homepage ? !!resumed : !scheduled && !paused && loading === "eager");
 
   useEffect(() => {
     const image = ref.current;
@@ -75,12 +74,21 @@ export function GalleryThumbnail({ src, srcSet, loading, style, homepageSlot, ra
   }, [homepage, scheduled, paused, src, srcSet, railThumbnail, loading]);
 
   if (homepage) {
-    return <img {...props} ref={ref} style={style} src={started ? src : undefined} srcSet={started ? srcSet : undefined}
+    const image = <img {...props} ref={ref} style={style} src={started ? src : undefined} srcSet={started ? srcSet : undefined}
       loading={started ? "eager" : "lazy"} fetchPriority={railThumbnail ? "low" : undefined}
       data-home-slot={homepage === "document" ? homepageSlot : undefined}
       data-home-src={homepage === "document" ? src : undefined}
       data-home-srcset={homepage === "document" ? srcSet : undefined}
       data-home-rail={homepage === "document" && railThumbnail ? "" : undefined} />;
+    if (!homepageAvif) return image;
+    return (
+      <picture>
+        <source type="image/avif" sizes={props.sizes} data-print-avif=""
+          data-home-avif={homepage === "document" ? homepageAvif : undefined}
+          srcSet={started && !(resumed && active.avifFailed) ? homepageAvif : undefined} />
+        {image}
+      </picture>
+    );
   }
 
   // Once admitted, keep the original img mounted through opening and closing the dialog.

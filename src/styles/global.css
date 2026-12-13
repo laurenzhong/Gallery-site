@@ -446,6 +446,10 @@ html[data-entry-route="balcony"] #root:empty::before {
   cursor: pointer;
 }
 
+.feature-card picture {
+  display: contents;
+}
+
 .feature-card img,
 .rail-photo img,
 .wide-banner img,
@@ -611,6 +615,7 @@ html[data-entry-route="balcony"] #root:empty::before {
 /* Keep the old print opaque underneath so the background never flashes through. */
 @media (prefers-reduced-motion: no-preference) {
   .landscape-image--previous + .landscape-image--active[data-ready="true"],
+  .landscape-image--previous + picture .landscape-image--active[data-ready="true"],
   .balcony-carousel-image--active[data-ready="true"] {
     animation: carousel-image-fade-in 600ms ease both;
   }

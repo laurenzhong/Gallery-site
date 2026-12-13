@@ -49,6 +49,7 @@ const Exhibition = lazy(() => import("./components/Exhibition"));
 const Exhibitions = lazy(() => import("./components/Exhibitions"));
 const FieldReader = lazy(() => import("./components/fieldReader/FieldReader").then(({ FieldReader }) => ({ default: FieldReader })));
 const LazyExplore = lazy(() => import("./components/explore/Explore"));
+const ClockReader = lazy(() => import("./components/explore/ClockReader"));
 const YearArchiveExperiment = lazy(() => import("./components/YearArchiveExperiment"));
 
 const SITE_TITLE = "Queenstown.top | Photography";
@@ -109,12 +110,12 @@ function App({ initialArchive, initialBalcony, initialMap, initialExplore, readi
   const StoryView = readingViews?.StoryDetail ?? StoryDetail;
   const MapPage = initialMap?.View ?? MapHubDemo;
   const BalconyPage = initialBalcony?.View ?? BalconyView;
-  const Explore = initialExplore ?? LazyExplore;
   const [lightboxState, setLightboxState] = useState<{ photos: Photo[]; index: number; shareUrl?: string } | null>(null);
   const [journalContentReady, setJournalContentReady] = useState(false);
   const lightboxReturnPath = useRef<string | null>(null);
   const [currentPath, setCurrentPath] = useState(() => window.location.pathname.replace(/\/$/, "") || "/");
   const pathname = currentPath;
+  const Explore = pathname === "/light-clock" ? ClockReader : (initialExplore ?? LazyExplore);
   const pageKey = contentPageKey(pathname);
   const isBalconyPage = pageKey === "photobalcony";
   const isPhotographyPage = pageKey === "home";
@@ -145,6 +146,7 @@ function App({ initialArchive, initialBalcony, initialMap, initialExplore, readi
   const isMapRoutePage = pathname === "/map/route";
   const isArchivePage = pathname === "/archive";
   const catalogPage = draftPageKey || studioPreview ? undefined
+    : pathname === "/exhibitions" ? "exhibitions"
     : isArchivePage || archiveReader || exhibitionRoute ? "archive" : isMapPage || isMapRoutePage || isFieldReader ? "map" : undefined;
   const loadAbout = isAboutPage && !draftPageKey && !studioPreview;
   const loadJournal = (isJournalPage || pathname === "/photostory" || /^\/(photos|stories)\/[^/]+$/.test(pathname)) && !draftPageKey && !studioPreview;
@@ -232,6 +234,12 @@ function App({ initialArchive, initialBalcony, initialMap, initialExplore, readi
   const [failedCover, setFailedCover] = useState<string>();
   const coverAsset = photographyHero?.src.split("?")[0];
   const useCoverMirror = Boolean(coverAsset && localCover?.src === coverAsset && failedCover !== coverAsset);
+  // WebKit can start fetching the detached img before React inserts it into
+  // picture. Match the document's chosen mirror until it reports an error.
+  const desktopMedia = "(min-width: 960px)";
+  const coverCandidates = useCoverMirror && localCover
+    ? (desktopCover?.src === localCover.src && window.matchMedia(desktopMedia).matches ? desktopCover : localCover).srcset
+    : undefined;
 
   const activePhotoIndex = useMemo(() => {
     if (!photoRouteSlug) return -1;
@@ -645,7 +653,7 @@ function App({ initialArchive, initialBalcony, initialMap, initialExplore, readi
                 {photographyHero ? (
                   <picture>
                     {useCoverMirror && desktopCover && desktopCover.src === coverAsset && (
-                      <source type="image/jpeg" media="(min-width: 960px)" srcSet={desktopCover.srcset} sizes={homeHeroImage.sizes} />
+                      <source type="image/jpeg" media={desktopMedia} srcSet={desktopCover.srcset} sizes={homeHeroImage.sizes} />
                     )}
                     {useCoverMirror && localCover && (
                       <source type="image/webp" srcSet={localCover.srcset} sizes={homeHeroImage.sizes} />
@@ -655,7 +663,7 @@ function App({ initialArchive, initialBalcony, initialMap, initialExplore, readi
                       data-entry-cover={coverAsset && documentEntry?.hero?.src === coverAsset ? "" : undefined}
                       onError={useCoverMirror ? () => setFailedCover(coverAsset) : undefined}
                       src={sizedImageUrl(photographyHero.src, homeHeroImage.fallbackWidth, homeHeroImage.quality)}
-                      srcSet={imageSrcSet(photographyHero.src, homeHeroImage.widths, homeHeroImage.quality)}
+                      srcSet={coverCandidates ?? imageSrcSet(photographyHero.src, homeHeroImage.widths, homeHeroImage.quality)}
                       sizes={homeHeroImage.sizes}
                       width={photographyHero.width}
                       height={photographyHero.height}
@@ -703,6 +711,7 @@ function App({ initialArchive, initialBalcony, initialMap, initialExplore, readi
         deferPhoto
         photoPreloadDistance={isPhotographyPage ? (isPhotographyGalleryLoading ? null : 1500)
           : isJournalPage ? (journalContentReady ? 1000 : null)
+          : isGalleryFeature ? (content.isLoading ? null : 0)
           : (photoRouteSlug && activePhoto) ? null : isYearArchivePage || isMapPage ? 0 : content.isLoading ? null : 450}
         backToTop={isJournalPage ? "floating" : isArchivePage ? "hidden" : "footer"}
       />

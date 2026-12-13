@@ -79,6 +79,27 @@ export function archiveAvifUrl(asset: string, width: number) {
   if (archiveAvifs[asset]?.includes(width)) return photoDeliveryUrl("/" + printPath(asset, width, "avif"));
 }
 
+// Keep the picture fallback free of AVIF, including on browsers that cannot
+// decode an AVIF despite advertising support. Never upscale a partial ladder.
+export function coverPrints(src: string) {
+  const asset = publishedAssetName(src);
+  if (!asset) return;
+  const prints = new Map<number, string>();
+  const avifs = new Map<number, string>();
+  for (const width of [480, 640, 960, 1400, 1920]) {
+    const print = publishedSize(src, width, 82);
+    if (!print) continue;
+    prints.set(print.width, photoDeliveryUrl(print.url));
+    const avif = archiveAvifUrl(asset, print.width) ?? (print.width <= 1920 ? avifPhotoUrl(src, print.width) : undefined);
+    if (avif) avifs.set(print.width, avif);
+  }
+  if (!prints.size) return;
+  return {
+    fallback: serializeCandidates(prints),
+    avif: avifs.size === prints.size ? serializeCandidates(avifs) : undefined,
+  };
+}
+
 // Keep identical URLs across the reading list and detail page. Only offer
 // sizes in the release, with the base print as a fallback for missing AVIFs.
 export function readingImageSrcSet(src: string, usage: "journal" | "story") {

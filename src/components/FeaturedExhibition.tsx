@@ -1,7 +1,7 @@
 import { useContext, useEffect, useRef } from "react";
 import { exhibitionHref } from "../data/exhibitions";
 import { ExhibitionContext } from "../lib/useGalleryFeatures";
-import { imageSrcSet, sizedImageUrl } from "../lib/imageUrl";
+import { ExhibitionCover } from "./ExhibitionCover";
 import { revealDetailOnScroll } from "../lib/revealOnScroll";
 
 import "./featuredExhibition.css";
@@ -23,8 +23,8 @@ export function FeaturedExhibition() {
   return (
     <div className="featured-exhibition-wrap">
       <a ref={entry} className="featured-exhibition" id="exhibitions" href={exhibitionHref(featuredExhibition)}>
-        <img src={sizedImageUrl(cover, 1400)} srcSet={imageSrcSet(cover, [640, 960, 1400, 1920])}
-          sizes="(max-width: 640px) max(100vw, 85svh), 100vw" width="6048" height="4032" loading="lazy" decoding="async" alt="" />
+        <ExhibitionCover key={cover} cover={cover} sizes="(max-width: 640px) max(100vw, 85svh), 100vw"
+          width={6048} height={4032} loading="lazy" decoding="async" />
         <div ref={revealDetailOnScroll}>
           <small>{program.title}　 /　 Vol. 01</small>
           <h2>{title === "Before the Blue" ? <>Before <em>the Blue</em></> : title}</h2>

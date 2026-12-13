@@ -5,6 +5,7 @@ import { MACLEHOSE_TRAIL_SECTION_2_TRACK as track } from "../../data/maclehoseTr
 import { areaPhotos, captureTime, fieldArea, fieldHref, illustrations, photoKey } from "./locations.ts";
 import { canReturnToMap, replaceReadingPosition } from "./readerHistory.ts";
 import profile from "./profile.json" with { type: "json" };
+import frames from "../explore/frames.json" with { type: "json" };
 
 test("the elevation profile stays aligned with the 741 public GPX points and six stations", () => {
   assert.equal(track.length, 741);
@@ -31,11 +32,14 @@ test("a private, approximate or missing location never creates an exact-photo li
   assert.equal(fieldArea({ ...photo, latitude: 38.9, longitude: 116.4 }), undefined);
 });
 
-test("a legacy image can use its archive time without acquiring any location", () => {
+test("a legacy image can use its archive time without acquiring any location", t => {
   const hash = illustrations[0];
+  globalThis.__ATLAS_FALLBACK_DATES__ = { [hash]: frames.find(frame => frame.hash === hash).at };
+  t.after(() => { delete globalThis.__ATLAS_FALLBACK_DATES__; });
   const old = { id: "old", src: `/gallery-media/${hash}-6048x4032.jpg` };
   assert.equal(fieldArea(old), undefined);
   assert.equal(captureTime(old), "2026-09-29T13:05:14");
+  assert.equal(captureTime({ ...old, capturedAt: "2026-10-02T17:25" }), "2026-10-02T17:25");
   const located = { ...old, latitude: 22.37, longitude: 114.37 };
   const first = { ...located, id: "first", hash: "first", capturedAt: "2026-09-29T12:00:00" };
   const last = { ...located, id: "last", hash: "last", capturedAt: "2026-09-29T14:00:00" };

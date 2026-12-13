@@ -1,7 +1,7 @@
 import { ArrowUpRight } from "lucide-react";
 import { exhibitionHref } from "../data/exhibitions";
 import type { ExhibitionProgram, LightClockSettings } from "../lib/galleryFeatures";
-import { imageSrcSet, sizedImageUrl } from "../lib/imageUrl";
+import { ExhibitionCover } from "./ExhibitionCover";
 import { revealOnScroll } from "../lib/revealOnScroll";
 import "./previewShell.css";
 import "./exhibitions.css";
@@ -33,7 +33,7 @@ export default function Exhibitions({ program, clock }: { program: ExhibitionPro
           return (
             <a key={href} href={href} ref={revealOnScroll}>
               <div className="exhibitions-cover">
-                {image && <img alt="" src={sizedImageUrl(image, 960)} srcSet={imageSrcSet(image, [480, 640, 960, 1400, 1920])}
+                {image && <ExhibitionCover key={image} cover={image}
                   sizes="(max-width: 760px) 92vw, 45vw" width={960} height={640} decoding="async"
                   fetchPriority={index === 0 ? "high" : "auto"} />}
               </div>

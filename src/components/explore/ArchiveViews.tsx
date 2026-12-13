@@ -1,23 +1,38 @@
 import { ArrowUpRight, ChevronDown, Grid3x3, Heart, LayoutDashboard } from "lucide-react";
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { ArchiveSettings } from "../../lib/galleryFeatures";
 import type { collectArchive } from "../../lib/yearArchive";
-import { archiveFrames } from "./archiveFrames";
-import { byColour, colourScale } from "./printColours";
 import { useMarks } from "./useLocalChoices";
-import Prints, { type OpenPrint } from "./Prints";
+import type { OpenPrint } from "./archivePrintView";
 import "./archiveViews.css";
 
 type Archive = ReturnType<typeof collectArchive>;
 export type ArchiveView = Archive & {
   colour: boolean;
   sheet: boolean;
+  loadingPrints: boolean;
   yearbook: ReactNode;
   toolbar: ReactNode;
   empty: ReactNode;
   chooseYear: (year: string | null) => void;
   prints?: (open: OpenPrint) => ReactNode;
 };
+
+// Keep the toolbar mounted (and focused) while the optional layout loads.
+// A late response must not change the URL, filters or current selection.
+function usePrintView(enabled: boolean) {
+  const [view, setView] = useState<typeof import("./archivePrintView") | null>();
+  useEffect(() => {
+    if (!enabled || view !== undefined) return;
+    let active = true;
+    void import("./archivePrintView").then(
+      module => { if (active) setView(module); },
+      () => { if (active) setView(null); },
+    );
+    return () => { active = false; };
+  }, [enabled, view]);
+  return view;
+}
 
 type Props = {
   archive: Archive;
@@ -75,11 +90,14 @@ export default function ArchiveViews({ archive, settings, selection, storyCoverI
   const years = useMemo(() => selectedYears(scope, month, savedFilter, picksFilter), [scope, month, savedFilter, picksFilter]);
   const chronological = useMemo(() => years === archive.years ? archive.frames :
     years.flatMap(item => Array.from(item.months.values()).flatMap(group => group.photos)), [years, archive]);
-  const prints = useMemo(() => colour || sheet ? archiveFrames(chronological, storyCoverIds) : [],
-    [chronological, storyCoverIds, colour, sheet]);
-  const swatches = useMemo(() => colour ? settings.palette ?? colourScale(archiveFrames(archive.frames, storyCoverIds)) : [],
-    [archive.frames, storyCoverIds, colour, settings.palette]);
-  const ordered = useMemo(() => colour ? byColour(prints, tone) : prints, [colour, prints, tone]);
+  const showPrints = colour || sheet;
+  const view = usePrintView(showPrints);
+  const Prints = view?.Prints;
+  const prints = useMemo(() => showPrints && view ? view.archiveFrames(chronological, storyCoverIds) : [],
+    [chronological, storyCoverIds, showPrints, view]);
+  const swatches = useMemo(() => colour && view ? settings.palette ?? view.colourScale(view.archiveFrames(archive.frames, storyCoverIds)) : [],
+    [archive.frames, storyCoverIds, colour, settings.palette, view]);
+  const ordered = useMemo(() => colour && view ? view.byColour(prints, tone) : prints, [colour, prints, tone, view]);
   const frames = useMemo(() => colour ? ordered.map(frame => frame.photo) : chronological, [chronological, colour, ordered]);
 
   function update(changes: Record<string, string | null>, replace = false) {
@@ -141,14 +159,21 @@ export default function ArchiveViews({ archive, settings, selection, storyCoverI
 
   return children({
     years, frames, colour, sheet, yearbook, toolbar,
+    loadingPrints: showPrints && view === undefined,
     chooseYear: next => update({ year: next, month: null }),
-    empty: <p role="status" className="chronicle-empty">
+    empty: showPrints && !view ? null : <p role="status" className="chronicle-empty">
       {onlySaved && !saved.size ? "Save a photograph with the heart to find it here." :
         onlyPicks && !picks.size ? "Mark a photograph as a pick to find it here." : "No photographs match these filters."}
       <button type="button" onClick={() => update({ picks: null, saved: null, month: null, year: null })}>Clear filters</button>
     </p>,
-    prints: (colour || sheet) ? open => <Prints {...{ colour, sheet, tone, swatches, density, saved, picks, onlyPicks, open }}
-      selection={ordered} sheetLabel={settings.sheetLabel} onTone={next => update({ tone: next }, true)}
-      onDensity={next => update({ density: String(next) }, true)} onPicks={() => update({ picks: onlyPicks ? null : "1" })} /> : undefined,
+    prints: !showPrints ? undefined : open => {
+      if (view === null) return <p role="alert" className="chronicle-empty">
+        Could not load this view. <a href={location.href}>Reload archive</a>
+      </p>;
+      if (!Prints) return <p role="status" className="chronicle-empty">Loading photographs…</p>;
+      return <Prints {...{ colour, sheet, tone, swatches, density, saved, picks, onlyPicks, open }}
+        selection={ordered} sheetLabel={settings.sheetLabel} onTone={next => update({ tone: next }, true)}
+        onDensity={next => update({ density: String(next) }, true)} onPicks={() => update({ picks: onlyPicks ? null : "1" })} />;
+    },
   });
 }
