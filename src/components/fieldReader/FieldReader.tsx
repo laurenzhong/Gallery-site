@@ -173,8 +173,9 @@ export function FieldReader({ photos, onOpen, storyCoverIds, viewedPhotoId, rest
       </select>
       <ChevronDown size={16} aria-hidden="true" />
     </label>
-    {backTarget ? <button type="button" onClick={() => window.history.back()}>← {backTarget === "map" ? "返回原地图" : "返回照片"}</button>
-      : <a href={mapHref}>地图总览 <ArrowUpRight size={16} aria-hidden="true" /></a>}
+    {backTarget ? <button type="button" className={backTarget === "map" ? "fn-map-back" : undefined}
+      onClick={() => window.history.back()}>← {backTarget === "map" ? "返回原地图" : "返回照片"}</button>
+      : <a className={trail ? "fn-map-back" : undefined} href={mapHref}>地图总览 <ArrowUpRight size={16} aria-hidden="true" /></a>}
   </>;
   return <section className={`fn-reader ${trail ? "fn-trail" : "fn-region"}`} lang="zh-CN">
     <div className="fn-inner">

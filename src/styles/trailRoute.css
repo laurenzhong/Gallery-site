@@ -223,6 +223,17 @@ main:has(> .trail-route-experiment) { margin-top: 0; }
   .trail-route-story, .trail-route-map-panel { grid-area: auto; }
   .trail-route-map-panel:not(.is-expanded) { display: none; }
   .trail-route-map-panel__map-wrap { height: clamp(230px, 42svh, 380px); }
+  /* Keep the pin tip at Leaflet's (22, 42) anchor inside the 44 × 50 target. */
+  .trail-route-marker {
+    position: absolute; top: 17px; left: 11px; width: 22px; height: 22px;
+    border-bottom-left-radius: 3px;
+    box-shadow: 0 1px 3px #21272233;
+  }
+  .trail-route-marker.is-active { transform: rotate(-45deg); box-shadow: 0 0 0 2px #b6424b30, 0 1px 4px #21272240; }
+  .trail-route-point-marker, .trail-route-photo-marker {
+    position: absolute; inset: 0; margin: auto; width: 20px; height: 20px;
+    box-shadow: 0 1px 3px #21272233;
+  }
 
   body:has(.trail-route-experiment--public) { overflow-x: clip; }
   .trail-route-body:has(> .trail-route-minimap) { grid-template-areas: "story"; }

@@ -293,19 +293,20 @@
  .fn-reader .fn-step{padding-block:4px}
  .fn-reader .fn-graph{height:40px}
 }
-.fn-reader .fn-station { display: none; }
 @media (max-width:800px), (max-width:980px) and (max-height:475px) {
   .fn-reader .fn-spread { overflow-anchor: none; }
   .fn-reader .fn-pages { touch-action: pan-y pinch-zoom; }
   .fn-reader .fn-side { top: 0; box-shadow: 0 5px 6px var(--sand); }
   .fn-reader .fn-toolbar { gap: 6px; padding: 0; }
+  .fn-reader .fn-toolbar .fn-map-back { display: none; }
   .fn-reader .fn-toolbar :is(select, button, a) {
     background: none;
     border: none;
     padding-inline: 5px;
-    min-height: 46px;
+    min-height: 40px;
   }
-  .fn-reader .fn-toolbar .fn-picker select { padding: 0 25px 0 0; font-size: 16px; }
+  .fn-reader .fn-toolbar .fn-picker { flex: 0 1 auto; max-width: 140px; margin-right: auto; }
+  .fn-reader .fn-toolbar .fn-picker select { padding: 0 21px 0 0; font-size: 16px; field-sizing: content; width: auto; max-width: 100%; }
   .fn-picker svg:first-child { display: none; }
   .fn-picker svg:last-child { right: 2px; }
   .fn-reader .fn-toolbar button.fn-fold { display: inline-flex; min-width: 44px; }
@@ -313,30 +314,43 @@
   .fn-reader .fn-side.is-compact #fn-route-map,
   .fn-reader .fn-step, .fn-reader .fn-coords, .fn-reader .fn-key,
   .fn-reader .fn-profile small, .fn-reader .fn-ticks, .fn-reader .fn-progress { display: none; }
-  .fn-reader .fn-map { height: clamp(165px, 25svh, 250px); }
-  .fn-trail .fn-map { height: clamp(138px, 21svh, 200px); }
-  .fn-reader .fn-station {
-    position: absolute;
-    top: 6px;
-    left: 6px;
-    max-width: 49%;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-    color: var(--forest);
-    background: #fffef8e8;
-    padding: 11px 9px;
-    border-radius: 7px;
-    font-size: 13px;
-    line-height: 22px;
-    text-decoration: none;
-    display: block;
+  .fn-reader .fn-map { height: clamp(165px, 26svh, 250px); touch-action: pan-y; }
+  .fn-reader .fn-controls { top: 6px; right: 6px; flex-direction: column; }
+  .fn-reader .fn-controls button { padding: 0; width: 44px; min-width: 44px; font-size: 12px; }
+  .fn-reader .fn-controls button + button { border-left: 0; border-top: 1px solid #233b3133; }
+  .fn-controls button:first-child { border-radius: 7px 7px 0 0; }
+  .fn-controls button:last-child { border-radius: 0 0 7px 7px; }
+  .fn-reader .fn-overview svg { display: none; }
+  .fn-reader .fn-labels button {
+    width: 22px;
+    height: 22px;
+    font-size: 11px;
+    background: var(--paper);
   }
-  .fn-station b { color: var(--rust); font: 600 12px var(--mono); margin-right: 7px; }
-  .fn-reader .fn-controls { top: 6px; right: 6px; }
-  .fn-trail .fn-controls button:not(.fn-overview) { display: none; }
-  .fn-trail .fn-controls .fn-overview { border-radius: 8px; }
-  .fn-reader .fn-labels button { width: 32px; height: 32px; font-size: 12px; }
+  .fn-reader .fn-labels button[aria-current=true] {
+    width: 24px;
+    height: 24px;
+    box-shadow: 0 0 0 2px #24493e40;
+  }
+  .fn-reader .fn-labels button::before, .fn-reader .fn-labels button[aria-current=true]::before {
+    content: "";
+    position: absolute;
+    inset: -11px;
+    border-radius: 50%;
+    border: none;
+    pointer-events: auto;
+    animation: none;
+  }
+  .fn-reader .fn-labels button i {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    height: 1px;
+    background: var(--remaining);
+    transform-origin: left;
+    pointer-events: none;
+  }
+  .fn-reader .fn-labels button[data-count]::after { top: -6px; right: -9px; font-size: 9px; padding-inline: 4px; }
   .fn-reader .fn-profile {
     display: grid;
     grid-template-columns: auto 1fr auto;
@@ -352,10 +366,7 @@
   .fn-reader .fn-data span:nth-child(2) { grid-column: 3; min-width: 10ch; text-align: right; }
   .fn-reader .fn-graph { grid-area: 1 / 2; height: 25px; margin: 0; }
   .fn-reader .fn-scrub { top: -10px; height: 44px; }
-  .fn-reader .fn-page { scroll-margin-top: calc(25svh + 90px); }
-}
-@container (max-width: 420px) {
-  .fn-trail .fn-station b span { display: none; }
+  .fn-reader .fn-page { scroll-margin-top: calc(clamp(165px, 26svh, 250px) + 90px); }
 }
 @media (max-width:980px) and (max-height:475px) and (orientation:landscape) {
   .fn-reader { padding-inline: max(4vw, env(safe-area-inset-left), env(safe-area-inset-right)); }

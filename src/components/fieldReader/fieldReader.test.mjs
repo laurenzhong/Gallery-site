@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { JSDOM } from "jsdom";
-import { MACLEHOSE_TRAIL_SECTION_2_TRACK as track } from "../../data/maclehoseTrailSection2.ts";
+import { MACLEHOSE_TRAIL_SECTION_2_BREAKPOINTS as stops, MACLEHOSE_TRAIL_SECTION_2_TRACK as track } from "../../data/maclehoseTrailSection2.ts";
+import { extent, placeStops, project, trailView } from "./readerMapLayout.ts";
 import { areaPhotos, captureTime, fieldArea, fieldHref, illustrations, photoKey, stationPhotos } from "./locations.ts";
 import { migratedStoryUrl, routeStoryHref, trailId } from "../../lib/routeStoryLinks.ts";
 import { atlasDefaults } from "../../lib/atlasSettings.ts";
@@ -54,6 +55,38 @@ test("the elevation profile stays aligned with the 741 public GPX points and six
   assert.deepEqual([0, 262, 408, 453, 613, 740].map(i => [
     (profile.distanceM[i] / 1000).toFixed(2), Math.round(profile.elevationM[i]),
   ]), [["0.00", 107], ["5.65", 6], ["7.71", 10], ["8.78", 13], ["11.66", 9], ["14.01", 155]]);
+});
+
+test("phone follow shows distinct nearby turns and overview fits all six stops clear of the controls", () => {
+  const path = track.map(project);
+  const bounds = extent(path);
+  const stations = stops.map(i => path[i]);
+  const gap = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  for (const [width, height] of [[284, 165], [339, 173], [354, 219], [394, 242], [245, 255], [319, 265]]) {
+    const view = trailView(width, height, bounds);
+    const scale = 256 * 2 ** view.overview;
+    assert.ok(view.first > view.overview && view.follow >= view.first);
+    assert.ok(gap(stations[2], stations[3]) * 256 * 2 ** view.follow > 48);
+    assert.ok(bounds.height * scale >= height * 0.6);
+    const points = stations.map(p => ({
+      x: (p.x - bounds.x) * scale + width / 2 - view.shift,
+      y: (p.y - bounds.y) * scale + (height - 20) / 2,
+    }));
+    const obstacles = [
+      { left: width - 52, top: 6, right: width - 6, bottom: 140 },
+      { left: width - 160, top: height - 19, right: width, bottom: height },
+    ];
+    const offsets = placeStops(points, width, height, obstacles);
+    const labels = points.map((point, i) => {
+      assert.ok(offsets[i], `missing stop ${i + 1} at ${width} × ${height}`);
+      return { x: point.x + offsets[i].x, y: point.y + offsets[i].y };
+    });
+    for (const [i, { x, y }] of labels.entries()) {
+      assert.ok(x >= 21 && x <= width - 21 && y >= 21 && y <= height - 21);
+      assert.ok(obstacles.every(r => x + 21 <= r.left || x - 21 >= r.right || y + 21 <= r.top || y - 21 >= r.bottom));
+      assert.ok(labels.slice(i + 1).every(other => gap({ x, y }, other) >= 42));
+    }
+  }
 });
 
 test("travelled and remaining kilometres always add up to the displayed route length", () => {

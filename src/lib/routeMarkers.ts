@@ -46,8 +46,8 @@ export function spaceRouteMarkers(map: LeafletMap, markers: Marker[], pin = fals
       if (dx || dy) {
         label.style.translate = `${dx}px ${dy}px`;
         const toY = lift - dy;
-        const line = Math.max(0, Math.hypot(dx, toY) - radius + 3);
-        label.style.setProperty("--station-line", `rotate(${Math.atan2(toY, -dx)}rad) translateX(${radius - 3}px) scaleX(${line})`);
+        // Draw from beneath the badge so the leader meets its edge at any size.
+        label.style.setProperty("--station-line", `rotate(${Math.atan2(toY, -dx)}rad) scaleX(${Math.hypot(dx, toY)})`);
       }
     });
   }

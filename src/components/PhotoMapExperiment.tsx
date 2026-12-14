@@ -604,7 +604,11 @@ export function PhotoMapCanvas({ photos, onOpen, compact = false, atlas = false,
         if (atlas && showRoutesOnly && route.id === selectedRouteId) {
           const selected = stopIndex === routeStopIndex;
           const marker = L.marker(stop.coordinate, {
-            icon: L.divIcon({ className: `atlas-station${selected ? " is-selected" : ""}`, html: String(stopIndex + 1), iconSize: [28, 28], iconAnchor: [14, 14] }),
+            icon: L.divIcon({
+              className: `atlas-station${selected ? " is-selected" : ""}`,
+              html: `<span>${stopIndex + 1}</span>`,
+              iconSize: [28, 28], iconAnchor: [14, 14],
+            }),
             title: stop.title,
             zIndexOffset: selected ? 500 : 0,
           });
