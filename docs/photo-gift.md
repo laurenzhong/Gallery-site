@@ -36,6 +36,8 @@ npm run gift:preview -- source.jpg .qa/proof-02 letter.json
 | `PHOTO_GIFT_ENABLED=1` | 允许构建签名图和启用正式接口。先配置并验证两份签名，否则构建会失败。还需 CMS 开关及 Vercel 系统环境变量 `VERCEL_ENV=production`。 |
 | 上述三个 `GMAIL_*` | 用于 OAuth 刷新和当天的发信。 |
 | `PHOTO_GIFT_HMAC_KEY` | 单独生成并持久保管的至少 32 字节强随机密钥。替换前先迁移停发名单，否则旧摘要不再匹配。 |
+| `PHOTO_GIFT_RECORD_KEY` | 单独生成 32 个随机字节，按标准 Base64 编码。启用新收件邮箱的 AES-256-GCM 加密存储。须和 HMAC 密钥分开保管，旧记录到期前不得直接更换。未设置时延续原有仅存校验值的寄送流程。 |
+| `PHOTO_GIFT_OWNER_ID` | 唯一获准管理赠礼的 Sanity 项目成员 `id`，使用项目成员列表中个人管理员的 ID。不要填邮箱、全局 `sanityUserId` 或机器人账号。 |
 | `UPSTASH_REDIS_REST_URL` 和 `UPSTASH_REDIS_REST_TOKEN` | 独立、私有、支持 EVAL 的持久 Redis REST 库。已配置 Vercel KV 的环境也可使用 `KV_REST_API_URL` 和 `KV_REST_API_TOKEN`。禁止驱逐未过期的键。 |
 | `VITE_SANITY_PROJECT_ID`、`VITE_SANITY_DATASET` | 沿用现有公开配置，构建与函数环境必须指向同一内容源。 |
 
@@ -44,6 +46,18 @@ npm run gift:preview -- source.jpg .qa/proof-02 letter.json
 `GET /api/photo-gift` 仅返回可用状态，`POST` 只接受 `{"email":"visitor@example.org"}`。服务器原子占位，随机选取合格作品，尽可能避开最近一张。发信前再次检查公开状态、停发与总量上限。Gmail 接受后开始冷却，停发和已领取走一致的反馈。超时或服务异常导致结果不确定时保留待核对记录，不自动重发。Gmail 接受并不保证到达收件箱。
 
 ## 维护与核对
+
+登录 [Studio → 赠礼记录](https://www.queenstown.top/studio/gifts)。仅站主的个人管理员身份有效。使用 Sanity Cookie 登录时，私有工具可能会要求再登录一次以核对身份。每次列表、查看、停发和恢复操作都通过本站服务端验证 Sanity 会话、当前项目的管理员角色及指定成员 ID。没有提供导出或向收件人发送邮件的操作。
+
+列表每页 20 条、默认隐藏完整邮箱。点击查看后，单条明文只在详情窗口中显示，关闭或切换标签页后清除。停发和恢复按同一邮箱的校验值生效。恢复不会解除 30 天冷却，也不会主动补寄。「已寄出」只代表 Gmail 接受请求。结果不确定的请求单独显示，先核对原信再决定是否用下面的命令确认。时间使用北京时间。
+
+每笔明细独立设置过期时间，最多 90 天。Redis 中保存单独加密的地址、邮箱校验值、请求 ID、状态、时间和作品编号。按作品累计的成功次数不含收件人信息。今日数量按发送请求时间统计，不含失败和待核对。停发名单只保留校验值，独立于明细过期时间。访客信息不进入公开 Sanity 数据集或网页分析。
+
+### 首次升级
+
+先核对隐私告知、部署变量和正式域名。部署并等旧版在途发送结束后，在只提供 Redis 连接配置的受信环境运行 `node scripts/index-photo-gift-history.mjs --check`，再用 `--apply` 建立仍有效的历史索引。操作只读原有寄送记录，不延长保留期，不会发信。同一请求只计一次。旧系统仅保存最近一笔已寄出和未决请求，无法补回更早已覆盖或过期的明细。早期地址未存储，站主可通过「在 Gmail 查看原信」按邮件编号搜索已发送邮件。若 Gmail 重写了编号，可按日期和主题「送你一张照片」核对。网站没有读信权限。
+
+### 命令行管理
 
 使用已授权的私有运行环境或项目忽略的本地 `.env.local`，仅向维护命令提供 Redis 和 HMAC 配置。地址由交互提示输入，不要放在命令参数中。命令不会发送邮件。
 

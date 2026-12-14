@@ -69,10 +69,11 @@ test("reserve, begin and finalization use atomic commands for the same recipient
   }
   for (const call of calls) {
     assert.equal(call[0], "EVAL");
-    assert.deepEqual(call.slice(2, 8), calls[0].slice(2, 8));
-    if (call[8] !== "inspect") assert.equal(call[9], id);
+    assert.deepEqual(call.slice(3, 8), calls[0].slice(3, 8));
+    if (call[3 + call[2]] !== "inspect") assert.equal(call[4 + call[2]], id);
   }
-  assert.deepEqual(calls[1].slice(-3), ["begin", id, "sea"]);
+  assert.deepEqual(calls[1].slice(-5, -2), ["begin", id, "sea"]);
+  assert.equal(calls[1].at(-1), ""); // No encrypted address when the feature is off.
   assert.deepEqual(calls[3].slice(-3), ["finish", id, "accepted"]);
   await assert.rejects(store.begin(email, id, "not@allowed"));
   await assert.rejects(store.reserve(email, "not-a-token"));

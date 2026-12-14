@@ -1,0 +1,149 @@
+.gift-records-shell {
+  container: gift-records / inline-size;
+  height: 100%;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--card-bg-color, Canvas);
+  color: var(--card-fg-color, CanvasText);
+}
+.gift-records {
+  --gr-line: color-mix(in srgb, currentColor 16%, transparent);
+  --gr-soft: color-mix(in srgb, currentColor 5%, transparent);
+  --gr-ink: color-mix(in srgb, currentColor 73%, transparent);
+  --gr-paper: var(--card-bg-color, Canvas);
+  --gr-accent: light-dark(#166753, #8ce6c8);
+  max-width: 1210px;
+  margin: auto;
+  padding: clamp(16px, 3.7cqi, 44px);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.6;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.gift-records, .gift-records * { box-sizing: border-box }
+.gift-records :is(h1,h2,p,ul,li,dl,dd) { margin: 0; padding: 0; list-style: none }
+.gift-records h1 { font-size: 25px; letter-spacing: -.025em; font-weight: 650 }
+.gift-records h2 { font-size: 17px; font-weight: 650; scroll-margin-top: 18px }
+.gift-records button, .gift-records a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid var(--gr-line);
+  border-radius: 7px;
+  background: transparent;
+  padding: 7px 12px;
+  min-height: 39px;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  text-decoration: none;
+}
+.gift-records :is(button,a):focus-visible { outline: 3px solid #588de9; outline-offset: 2px }
+.gift-records button:disabled { opacity: .46; cursor: default }
+.gift-records button.gr-quiet { border-color: transparent; padding-inline: 6px; color: var(--gr-accent) }
+.gift-records :is(button:enabled,a):hover { background: var(--gr-soft); border-color: currentColor }
+.gift-records .gr-dim { color: var(--gr-ink); font-size: 13px }
+.gift-records .gr-head, .gr-actions, .gr-access, .gr-pending, .gr-sent {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.gift-records .gr-head { justify-content: space-between }
+.gift-records .gr-subtitle { margin: 7px 0 22px }
+.gift-records :is(.gr-status:not(:empty), .gr-access, [role=alert]) { margin: 14px 0 }
+.gift-records [role=alert] { color: light-dark(#ab3026,#ffaba2) }
+.gift-records .gr-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0,1fr));
+  gap: clamp(6px, 1.5cqi, 18px);
+  margin-bottom: 32px;
+}
+.gr-metrics > div {
+  background: var(--gr-soft);
+  padding: clamp(10px, 1.9cqi, 22px);
+  border-radius: 10px;
+}
+.gr-metrics dt { font-size: 13px; color: var(--gr-ink) }
+.gr-metrics dd { font-size: clamp(23px, 4cqi, 34px); line-height: 1.15; padding-top: 8px; font-weight: 600 }
+.gr-content {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) minmax(220px,25%);
+  grid-template-areas: "history photos";
+  gap: clamp(24px, 3cqi, 40px);
+  align-items: start;
+}
+.gr-photos { grid-area: photos; padding-left: 24px; border-left: 1px solid var(--gr-line) }
+.gr-history { grid-area: history }
+.gr-content .gr-head { margin-bottom: 16px }
+.gr-photos li .gr-head { font-size: 13px; margin-bottom: 5px; align-items: baseline }
+.gr-photos strong { font-size: 14px }
+.gr-track { height: 5px; background: var(--gr-soft); border-radius: 4px; margin-bottom: 14px }
+.gr-track > div { height: 100%; background: var(--gr-accent); border-radius: inherit }
+.gift-records .gr-row {
+  display: grid;
+  grid-template-columns: minmax(0,1.1fr) minmax(0,1fr) 74px 54px;
+  align-items: center;
+  padding: 13px 0;
+  gap: 16px;
+  border-bottom: 1px solid var(--gr-line);
+}
+.gift-records .gr-column-labels { padding: 8px 0; font-size: 12px; color: var(--gr-ink) }
+.gr-column-labels span:last-child { text-align: center }
+.gr-recipient { display: flex; align-items: center; gap: 4px; min-width: 0 }
+.gr-recipient > span { min-width: 0 }
+.gr-recipient button { flex: none }
+.gr-delivery { font-size: 13px }
+.gr-pending, .gr-sent { gap: 4px }
+.gr-sent { color: var(--gr-accent) }
+.gr-pending { color: light-dark(#93540b,#f6c46a) }
+.gr-work strong { display: block; font-weight: 550 }
+.gift-records .gr-work time { font-size: 12px }
+.gift-records .gr-empty { padding: 24px 0; border-top: 1px solid var(--gr-line) }
+.gift-records .gr-pages { margin: 24px 0 12px }
+.gift-records .gr-dialog {
+  width: min(410px, calc(100% - 32px));
+  padding: 18px 22px 22px;
+  color: inherit;
+  background: var(--gr-paper);
+  border-radius: 12px;
+  border: 1px solid var(--gr-line);
+  box-shadow: 0 14px 54px #0002;
+}
+.gr-dialog::backdrop { background: #09121e73 }
+.gr-dialog .gr-head button { min-width: 40px; color: inherit }
+.gr-dialog .gr-address { padding: 14px 0; font-size: 17px; font-weight: 600; user-select: text }
+.gr-dialog a { margin-top: 8px; color: var(--gr-accent) }
+.gr-actions { margin-top: 22px; justify-content: flex-end }
+.gr-dialog button.gr-allow:enabled { background: #17664e; color: white }
+.gr-dialog button.gr-stop:enabled { background: #b3332b; color: white }
+@container gift-records (max-width: 970px) {
+  .gr-content { grid-template-columns: minmax(0,1fr); grid-template-areas: "photos" "history" }
+  .gr-photos { border-left: none; padding-left: 0 }
+  .gr-photos ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%,210px),1fr)); column-gap: 24px }
+}
+@container gift-records (max-width: 650px) {
+  .gift-records :is(button,a) { min-height: 44px }
+  .gift-records .gr-metrics { margin-bottom: 22px }
+  .gr-metrics dt { font-size: 12px }
+  .gift-records .gr-column-labels { display: none }
+  .gift-records li.gr-row {
+    grid-template-columns: minmax(0,1fr) auto;
+    grid-template-areas: "recipient status" "work change";
+    gap: 2px 8px;
+    padding-block: 10px 14px;
+  }
+  .gr-history ul { border-top: 1px solid var(--gr-line) }
+  .gr-recipient { grid-area: recipient; font-size: 13px }
+  .gr-work { grid-area: work }
+  .gr-delivery { grid-area: status; text-align: right }
+  .gr-change { grid-area: change; justify-self: end }
+  .gift-records .gr-photos li .gr-head { margin: 0 0 2px }
+  .gr-track { margin-bottom: 8px; height: 3px }
+  .gr-dialog .gr-address { font-size: 16px }
+}

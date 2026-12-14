@@ -14,9 +14,11 @@ export async function checkGiftStore({ env, fetchImpl }) {
     env: {
       UPSTASH_REDIS_REST_URL: url, UPSTASH_REDIS_REST_TOKEN: token,
       PHOTO_GIFT_HMAC_KEY: randomBytes(32).toString("hex"),
+      PHOTO_GIFT_RECORD_KEY: randomBytes(32).toString("base64"),
     },
     fetchImpl(endpoint, options) {
       const cmd = JSON.parse(options.body);
+      assert.ok(!options.body.includes("@example.invalid"));
       const script = cmd[0] === "EVAL";
       assert.ok(script || cmd[0] === "SET" || cmd[0] === "DEL");
       const start = script ? 3 : 1;
@@ -27,6 +29,14 @@ export async function checkGiftStore({ env, fetchImpl }) {
         touched.add(cmd[i]);
       }
       if (cmd[0] === "SET") cmd.push("EX", 300);
+      // Aggregate counters and the stop list are intentionally permanent
+      // in normal operation. Set a safety TTL even if this test is interrupted.
+      if (script && cmd.slice(start, start + count).some(k => k.endsWith(":counts") || k.includes(":stop:"))) {
+        const positions = cmd.slice(start, start + count).flatMap((k, i) =>
+          k.endsWith(":counts") || k.includes(":stop:") ? [i + 1] : []);
+        cmd[1] = "local function probe()\n" + cmd[1] + "\nend\nlocal reply = probe()\n" +
+          positions.map(i => 'redis.call("EXPIRE", KEYS[' + i + '], 300)').join("\n") + "\nreturn reply";
+      }
       return fetchImpl(endpoint, { ...options, body: JSON.stringify(cmd) });
     },
   });
@@ -61,6 +71,13 @@ export async function checkGiftStore({ env, fetchImpl }) {
     const winner = holds.findIndex(hold => hold.status === "reserved");
     assert.ok(winner >= 0 && holds[1 - winner].status === "pending");
     assert.equal(await store.begin(email, requests[winner], "sample"), "ready");
+    const pending = await store.listRecords(1);
+    assert.equal(pending.stats.total, 0);
+    assert.equal(pending.stats.pending, 1);
+    assert.equal(pending.rows[0].status, "pending");
+    assert.equal(pending.rows[0].hasEmail, true);
+    assert.ok(!JSON.stringify(pending).includes(email));
+    assert.equal(await store.revealRecord(requests[winner]), email);
     await store.finish(email, requests[1 - winner], "failed");
     assert.equal((await store.inspect(email)).status, "pending");
     await store.finish(email, requests[winner], "accepted");
@@ -68,6 +85,16 @@ export async function checkGiftStore({ env, fetchImpl }) {
     const accepted = await store.inspect(email);
     assert.equal(accepted.requestId, requests[winner]);
     assert.equal(accepted.status, "accepted");
+    await store.finish(email, requests[winner], "accepted");
+    const list = await store.listRecords(1);
+    assert.equal(list.stats.total, 1);
+    assert.equal(list.stats.pending, 0);
+    assert.deepEqual(list.stats.photos, [{ photoId: "sample", count: 1 }]);
+    assert.equal(list.rows[0].status, "accepted");
+    assert.equal(await store.suppressRecord(requests[winner], true), true);
+    assert.equal((await store.inspect(email)).suppressed, true);
+    assert.equal(await store.suppressRecord(requests[winner], false), false);
+    assert.equal((await store.inspect(email)).suppressed, false);
     const history = [...touched].filter(key => key.startsWith(prefix + "last:"));
     const ttls = await Promise.all(history.map(key => probe("TTL", key)));
     assert.equal(ttls.filter(ttl => ttl > 89 * 86400 && ttl <= 90 * 86400).length, 1);

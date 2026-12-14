@@ -7,6 +7,7 @@ const ArrayPicker = lazy(() => import("./PhotoReferenceInput").then(m => ({ defa
 const Focus = lazy(() => import("./PhotoFocusInput").then(m => ({ default: m.PhotoFocusInput })));
 const Story = lazy(() => import("./PhotoStoryDraftInput").then(m => ({ default: m.PhotoStoryDraftInput })));
 const Phones = lazy(() => import("./IPhoneDevices").then(m => ({ default: m.IPhoneDevices })));
+const Gifts = lazy(() => import("./PhotoGiftRecords"));
 const loading = <span role="status">正在加载…</span>;
 export function PhotoReferenceInput(props: ComponentProps<typeof Picker.PhotoReferenceInput>) {
   return (
@@ -40,6 +41,13 @@ export function IPhoneDevices() {
   return (
     <Suspense fallback={loading}>
       <Phones />
+    </Suspense>
+  );
+}
+export function PhotoGiftRecords() {
+  return (
+    <Suspense fallback={loading}>
+      <Gifts />
     </Suspense>
   );
 }

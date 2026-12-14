@@ -1,11 +1,10 @@
 import { createHmac, randomUUID } from "node:crypto";
 import { isGiftEmail } from "./photo-gift-mail.mjs";
+import { giftPrefix as prefix, giftRecords, recordFunctions, recordKeys, requestPattern } from "./photo-gift-records.mjs";
 
 // All keys participating in an EVAL share one Redis cluster slot.
-const prefix = "{photo-gift:v1}:";
 const paused = prefix + "paused";
 const daily = prefix + "daily";
-const requestPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 
 const rateLimit = `
 local now = tonumber(redis.call("TIME")[1])
@@ -28,8 +27,9 @@ return closed(KEYS[1], KEYS[2]) and 0 or 1`;
 // A short reservation never overwrites the previous successful delivery.
 // Only begin can promote it to a durable pending record, before the Gmail POST.
 const delivery = `${availability}
-local pause, stop, active, last, daily = unpack(KEYS)
-local action, id, value = unpack(ARGV)
+${recordFunctions}
+local pause, stop, active, last, daily, index, waiting, counts, entry = unpack(KEYS)
+local action, id, value, digest, box = unpack(ARGV)
 local gate = (action == "reserve" or action == "begin") and closed(pause, daily)
 if action == "reserve" and gate then return {gate} end
 local now = tonumber(redis.call("TIME")[1])
@@ -43,6 +43,7 @@ if action == "inspect" then
 end
 if action == "finish" then
   if owner ~= id then return 0 end
+  if pending then settle(index, waiting, counts, entry, id, value) end
   if value == "failed" then redis.call("DEL", active)
   elseif value == "accepted" and pending then redis.call("RENAME", active, last) end
   return 1
@@ -69,6 +70,7 @@ redis.call("INCR", daily)
 redis.call("EXPIREAT", daily, now + 86400 - ((now + 28800) % 86400))
 redis.call("HSET", active, "time", now, "photo", value)
 redis.call("EXPIRE", active, 90 * 86400)
+if box and box ~= "" then addRecord(index, waiting, entry, now, id, now, value, digest, box) end
 return "ready"`;
 
 function canonical(email) {
@@ -79,20 +81,15 @@ function canonical(email) {
     ? local.split("+")[0].replaceAll(".", "") + "@gmail.com" : address;
 }
 
-export function createStore({ env = process.env, fetchImpl = fetch } = {}) {
-  const secret = env.PHOTO_GIFT_HMAC_KEY;
+export function createGiftCommand({ env = process.env, fetchImpl = fetch } = {}) {
   const upstash = env.UPSTASH_REDIS_REST_URL || env.UPSTASH_REDIS_REST_TOKEN;
   const url = upstash ? env.UPSTASH_REDIS_REST_URL : env.KV_REST_API_URL;
   const token = upstash ? env.UPSTASH_REDIS_REST_TOKEN : env.KV_REST_API_TOKEN;
-  if (!secret || Buffer.byteLength(secret.trim()) < 32 || !token || !/^[!-~]+$/.test(token) ||
+  if (!token || !/^[!-~]+$/.test(token) ||
       !URL.canParse(url) || !url.startsWith("https://") || new URL(url).origin !== url.replace(/\/$/, "")) {
     throw new Error("Photo gift storage is not configured");
   }
-  const digest = (type, value) => createHmac("sha256", secret).update(type + "\0" + value).digest("hex");
-  const recipient = email => digest("email", canonical(email));
-  const stopKey = hash => prefix + "stop:" + hash;
-
-  async function command(...body) {
+  return async function command(...body) {
     try {
       const response = await fetchImpl(url, {
         method: "POST", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(4000),
@@ -105,16 +102,32 @@ export function createStore({ env = process.env, fetchImpl = fetch } = {}) {
       }
     } catch { /* Do not include provider errors, request details or credentials. */ }
     throw new Error("Photo gift storage unavailable");
-  }
+  };
+}
+
+export function createStore({ env = process.env, fetchImpl = fetch } = {}) {
+  const secret = env.PHOTO_GIFT_HMAC_KEY;
+  if (!secret || Buffer.byteLength(secret.trim()) < 32) throw new Error("Photo gift storage is not configured");
+  const command = createGiftCommand({ env, fetchImpl });
+  const digest = (type, value) => createHmac("sha256", secret).update(type + "\0" + value).digest("hex");
+  const recipient = email => digest("email", canonical(email));
+  const stopKey = hash => prefix + "stop:" + hash;
+  const { encrypt, listRecords, revealRecord, suppressRecord } = giftRecords({
+    command, secret: env.PHOTO_GIFT_RECORD_KEY, recipient,
+  });
 
   function run(action, email, requestId = "", value = "") {
     if (action !== "inspect" && !requestPattern.test(requestId)) throw new Error("Invalid photo gift request");
     const hash = recipient(email);
-    return command("EVAL", delivery, 5, paused, stopKey(hash), prefix + "active:" + hash,
-      prefix + "last:" + hash, daily, action, requestId, value);
+    const keys = [paused, stopKey(hash), prefix + "active:" + hash, prefix + "last:" + hash, daily];
+    if (action === "begin" || action === "finish") keys.push(...recordKeys(requestId));
+    const args = [action, requestId, value];
+    if (action === "begin") args.push(hash, encrypt(email.trim(), requestId, hash, value));
+    return command("EVAL", delivery, keys.length, ...keys, ...args);
   }
 
   return {
+    listRecords, revealRecord, suppressRecord,
     async ready() { return await command("EVAL", readiness, 2, paused, daily) === 1; },
     async rate(ip) {
       return await command("EVAL", rateLimit, 1, prefix + "ip:" + digest("ip", ip), randomUUID()) === 1;
