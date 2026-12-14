@@ -1,4 +1,4 @@
-import { ArrowUpRight, ChevronDown, Grid3x3, Heart, LayoutDashboard } from "lucide-react";
+import { ChevronDown, Grid3x3, Heart, LayoutDashboard } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { ArchiveSettings } from "../../lib/galleryFeatures";
 import type { collectArchive } from "../../lib/yearArchive";
@@ -11,7 +11,7 @@ export type ArchiveView = Archive & {
   colour: boolean;
   sheet: boolean;
   loadingPrints: boolean;
-  yearbook: ReactNode;
+  month: string;
   toolbar: ReactNode;
   empty: ReactNode;
   chooseYear: (year: string | null) => void;
@@ -118,11 +118,6 @@ export default function ArchiveViews({ archive, settings, selection, storyCoverI
     }
   }
 
-  const bookYear = month.slice(0, 4) || (year && year.label !== "Undated" ? year.label : "");
-  const bookHref = bookYear ? "/yearbook?year=" + bookYear + (month ? "&month=" + month : "") : "/yearbook";
-  const yearbook = months.length > 0 && <a className="chronicle-book" href={bookHref}>
-    {settings.yearbookLabel} <ArrowUpRight size={16} aria-hidden="true" />
-  </a>;
   const toolbar = <>
     {months.length > 0 && (
       <label className="chronicle-month-filter" data-active={!!month}>
@@ -158,7 +153,7 @@ export default function ArchiveViews({ archive, settings, selection, storyCoverI
   </>;
 
   return children({
-    years, frames, colour, sheet, yearbook, toolbar,
+    years, frames, colour, sheet, month, toolbar,
     loadingPrints: showPrints && view === undefined,
     chooseYear: next => update({ year: next, month: null }),
     empty: showPrints && !view ? null : <p role="status" className="chronicle-empty">

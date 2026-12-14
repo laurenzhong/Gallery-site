@@ -102,7 +102,7 @@ function routeAssetPreloadPlugin(): Plugin {
         return files
       }
       const shell = assetsFor(chunks.find(chunk => chunk.isEntry && chunk.facadeModuleId?.endsWith('/index.html')))
-      const routes = Object.fromEntries([['/journal', 'Journal'], ['/map', 'MapHubDemo'], ['/field-notes', 'FieldReader'], ['/map/route', 'TrailRouteExperiment'], ['/archive', 'YearArchiveExperiment'], ['/yearbook', 'Explore'], ['/light-clock', 'ClockReader'], ['/exhibitions', 'Exhibitions'], ['/exhibition', 'Exhibition'], ['/photobalcony', 'BalconyView']].map(([path, name]) => {
+      const routes = Object.fromEntries([['/journal', 'Journal'], ['/map', 'MapHubDemo'], ['/field-notes', 'FieldReader'], ['/map/route', 'TrailRouteExperiment'], ['/archive', 'YearArchiveExperiment'], ['/yearbook', 'Explore'], ['/light-clock', 'ClockReader'], ['/exhibitions', 'Exhibition'], ['/exhibition', 'Exhibition'], ['/photobalcony', 'BalconyView']].map(([path, name]) => {
         const assets = assetsFor(chunks.find(chunk => chunk.facadeModuleId?.endsWith(`/${name}.tsx`)), path === '/map')
         return [path, [...assets].filter(file => !shell.has(file))]
       }))
@@ -246,11 +246,11 @@ function cmsPreloadPlugin(projectId: string | undefined, dataset: string, pageCo
             document.head.append(tiles);
           }
           if (readPages === ${usePageContent}) preload(${mapUrl});
-        } else if (['/archive', '/colors', '/contact-sheet', '/yearbook', '/light-clock', '/exhibition'].includes(path)) {
+        } else if (['/archive', '/colors', '/contact-sheet', '/yearbook', '/light-clock', '/exhibition', '/exhibitions'].includes(path)) {
           if (readPages === ${usePageContent}) preload(${archiveUrl}, 'high');
         } else if (path === '/journal' || path === '/photostory' || path.startsWith('/photos/') || path.startsWith('/stories/')) {
           if (readPages === ${usePageContent}) preload(${journalUrl});
-        } else if (path !== '/exhibitions') {
+        } else {
           const isHome = path === '/' || path === '/photography';
           const isBalcony = path === '/photobalcony';
           if (isHome || isBalcony) document.documentElement.dataset.entryRoute = isHome ? 'home' : 'balcony';

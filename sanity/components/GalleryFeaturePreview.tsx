@@ -12,7 +12,7 @@ function destinations(key: GalleryFeatureKey, draft: GalleryFeatureDocuments, pa
   switch (key) {
     case "exhibitionProgram":
       return [
-        ["展览馆", "/exhibitions"], ["首页推荐", "/#exhibitions"],
+        ["默认展览", "/exhibitions"], ["首页推荐", "/#exhibitions"],
         ...exhibitionProgram.editions.map(show => [show.name, "/exhibition?set=" + show.id]),
       ];
     case "yearbookSettings":
@@ -32,7 +32,7 @@ function destinations(key: GalleryFeatureKey, draft: GalleryFeatureDocuments, pa
     case "archiveSettings":
       return [["时间线", "/archive"], ["颜色探索", "/archive?view=colour"], ["底片册", "/archive?layout=sheet"]];
     case "lightClockSettings":
-      return [["光影时钟", "/light-clock"], ["展览馆入口", "/exhibitions"]];
+      return [["光影时钟", "/light-clock"], ["归档入口", "/archive"]];
   }
 }
 

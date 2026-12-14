@@ -123,7 +123,7 @@ const edition = defineArrayMember({
       name: "introduction", title: "开场介绍", type: "text", rows: 3,
       validation: rule => rule.required().max(160).custom(value => !!value?.trim() || "请填写开场介绍。"),
     }),
-    defineField({ name: "caption", title: "展览馆卡片短句", type: "string", validation: rule => rule.max(60) }),
+    defineField({ name: "caption", title: "展览短句（未填介绍时显示）", type: "string", validation: rule => rule.max(60) }),
     defineField({ name: "cover", title: "展览封面", ...photo, validation: rule => rule.required() }),
     defineField({
       name: "sound", title: "环境音", type: "string", initialValue: "surf",
@@ -155,7 +155,7 @@ const exhibitionProgram = defineType({
     label("title", "展览馆标题", 36),
     defineField({
       name: "showOnHome", title: "首页推荐展览", type: "boolean", initialValue: true,
-      description: "首页推荐列表中第一场未隐藏的展览。全部隐藏时，首页不显示推荐，展览馆保留光影时钟。",
+      description: "展览页直接打开首场可见展览。首页按编排顺序自动轮播，全部隐藏时不显示推荐。",
     }),
     defineField({
       name: "editions", title: "展览列表", type: "array", of: [edition], description: "拖动展览调整顺序，点击封面编辑章节和照片。",
@@ -254,8 +254,8 @@ const lightClockSettings = defineType({
   fields: [
     label("title", "英文标题", 32),
     label("name", "中文标题", 18),
-    label("caption", "展览馆卡片短句", 60),
-    defineField({ name: "cover", title: "展览馆封面", ...photo, validation: rule => rule.required() }),
+    label("caption", "时钟简介与分享摘要", 60),
+    defineField({ name: "cover", title: "时钟分享封面", ...photo, validation: rule => rule.required() }),
     defineField({
       name: "opening", title: "打开时钟时显示的照片", ...photo,
       description: "请选择有拍摄时刻的归档照片。通过照片分享链接打开时，以链接指定的照片为准。",

@@ -73,6 +73,12 @@ export const exhibitions: ExhibitionEdition[] = [
   },
 ];
 
+// The menu opens the first visible show. A named link must never silently
+// present another exhibition when the original is no longer available.
+export function selectExhibition(editions: ExhibitionEdition[], id: string | null) {
+  return id ? editions.find(item => item.id === id) : editions[0];
+}
+
 export const exhibitionHref = (edition: ExhibitionEdition) => `/exhibition?set=${edition.id}`;
 
 export const defaultReel = [

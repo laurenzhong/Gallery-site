@@ -1,52 +1,29 @@
-import { ArrowUpRight } from "lucide-react";
-import { exhibitionHref } from "../data/exhibitions";
-import type { ExhibitionProgram, LightClockSettings } from "../lib/galleryFeatures";
-import { ExhibitionCover } from "./ExhibitionCover";
-import { revealOnScroll } from "../lib/revealOnScroll";
-import "./previewShell.css";
+import { exhibitionHref, type ExhibitionEdition } from "../data/exhibitions";
+import type { ExhibitionProgram } from "../lib/galleryFeatures";
 import "./exhibitions.css";
 
-export default function Exhibitions({ program, clock }: { program: ExhibitionProgram; clock: LightClockSettings }) {
-  const featured = program.editions[0];
-  const shows = [
-    ...(featured ? [{
-      href: exhibitionHref(featured),
-      cover: featured.cover,
-      title: featured.title === "Before the Blue" ? <>Before <em>the Blue</em></> : featured.title,
-      name: featured.name,
-      caption: featured.caption || featured.introduction,
-    }] : []),
-    {
-      href: "/light-clock",
-      cover: clock.cover,
-      title: clock.title === "Light Clock" ? <>Light <em>Clock</em></> : clock.title,
-      name: clock.name,
-      caption: clock.caption,
-    },
-  ];
+type Props = { program: ExhibitionProgram; edition?: ExhibitionEdition };
+
+export function ExhibitionNavigation({ program, edition }: Props) {
+  if (!program.editions.length) return null;
   return (
-    <section className="exhibitions-index" aria-labelledby="exhibitions-title" lang="en">
-      <h1 id="exhibitions-title">{program.title}</h1>
-      <div className="exhibitions-pair">
-        {shows.map(({ href, cover, title, name, caption }, index) => {
-          const image = cover;
-          return (
-            <a key={href} href={href} ref={revealOnScroll}>
-              <div className="exhibitions-cover">
-                {image && <ExhibitionCover key={image} cover={image}
-                  sizes="(max-width: 760px) 92vw, 45vw" width={960} height={640} decoding="async"
-                  fetchPriority={index === 0 ? "high" : "auto"} />}
-              </div>
-              <h2>
-                <small aria-hidden="true">{String(index + 1).padStart(2, "0")}</small>
-                <span>{title}</span>
-                <ArrowUpRight aria-hidden="true" strokeWidth={1.25} />
-              </h2>
-              <p lang="zh-CN">{name}　·　{caption}</p>
-            </a>
-          );
-        })}
-      </div>
-    </section>
+    <nav className="volumes" aria-label="选择展览">
+      <small lang="en">{program.title}</small>
+      {program.editions.map(item => item === edition
+        ? <span key={item.id} aria-current="page">{item.name}</span>
+        : <a key={item.id} href={exhibitionHref(item)}>{item.name}</a>)}
+    </nav>
+  );
+}
+
+export function UnavailableExhibition({ program, edition }: Props) {
+  return (
+    <div className="qt-exhibit" lang="zh-CN">
+      <ExhibitionNavigation program={program} edition={edition} />
+      <section className="qt-unavailable">
+        <h1 lang="en">{edition?.title ?? program.title}</h1>
+        <p>{edition ? "本场展览暂无可展示的照片。" : program.editions.length ? "这场展览已下线，请从上方选择其他展览。" : "暂无展览。"}</p>
+      </section>
+    </div>
   );
 }

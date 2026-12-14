@@ -42,6 +42,30 @@ main:has(.chronicle-loading) + .site-footer { display: none; }
 .site-header-title em { color: #45604d; font-weight: inherit; }
 .chronicle-summary { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 16px; color: var(--muted); font-size: .875rem; padding-bottom: 20px; }
 .chronicle-summary strong { color: var(--ink); font-size: 1rem; font-weight: 500; }
+.chronicle-readers {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 clamp(20px, 2.4vw, 36px);
+  margin: -10px 0 -10px auto;
+  color: #355640;
+  font-weight: 500;
+}
+.chronicle-readers a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+.chronicle-readers svg { flex: none; }
+.chronicle-readers a:hover { text-decoration: underline; text-underline-offset: 4px; }
+@media (max-width: 580px) {
+  .chronicle-summary { gap: 2px 12px; padding-bottom: 4px; }
+  .chronicle-summary strong { font-size: .875rem; }
+  .chronicle-summary > span { font-size: .75rem; }
+  .chronicle-readers { width: 100%; margin: 0; font-size: .875rem; }
+}
 .chronicle-toolbar {
   position: sticky;
   top: 0;

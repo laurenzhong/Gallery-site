@@ -40,7 +40,9 @@ export function useExhibitionProjection(selection: readonly unknown[], lightboxO
       const height = window.innerHeight;
       const start = opening.getBoundingClientRect();
       const frames = figures.map(figure => figure.getBoundingClientRect());
-      const index = start.bottom <= height * 0.55 && frames.length ? frameAtCenter(frames, height, requested) : 0;
+      // A short opening can expose the first photo before the viewer scrolls.
+      const reading = start.top <= 0 && start.bottom <= height * 0.55;
+      const index = reading && frames.length ? frameAtCenter(frames, height, requested) : 0;
       if (previous !== index) {
         previous = index;
         setCurrent(index);

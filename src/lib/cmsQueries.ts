@@ -436,26 +436,6 @@ const siteSettingsWithHero = (heroFields: string) => `*[_type == "siteSettings"]
 
 export const cmsSiteSettingsQuery = siteSettingsWithHero(cmsReferencedPhotoFields);
 
-// The exhibition index has its own programme. Only the footer and share
-// metadata need site data. Resolve the public cover without reading the grid.
-export function cmsExhibitionsQuery(readPages: boolean) {
-  const file = "coalesce(sourceFilename, image.asset->originalFilename)";
-  const visible = `${visiblePhotoFilter} && length(title) > 0 && length(${file}) > 0`;
-  const cover = `{"id": _id, title, "src": image.asset->url, "filename": ${file}}`;
-  const home = readPages ? `*[_id == "pageContent-home" && _type == "pageContent" && pageKey == "home"][0].heroPhoto._ref` : "null";
-  return `{
-    "settings": *[_type == "siteSettings"] | order((_id == "siteSettings-main") desc, _id asc)[0]{
-      siteTitle, aboutName, socialLinks, "cover": heroPhoto._ref
-    },
-    "home": ${home}
-  }{settings, "hero": coalesce(
-    *[_id == ^.home && ${visible}][0]${cover},
-    *[_id == ^.settings.cover && ${visible}][0]${cover},
-    *[${visible}] | order((isHero == true) desc, (${file} == "DSC_0638.JPG") desc, (${file} == "DSC_0257.JPG") desc,
-      sortOrder asc, date desc, _id asc)[0]${cover}
-  )}`.replace(/\s+/g, " ");
-}
-
 export type HomeEntry = {
   settings: CmsSiteSettings | null;
   pageTitle?: string;

@@ -44,6 +44,13 @@ test("route budgets count individual compressed files once per path without an i
   assert.equal(metrics.archivePrints.files, 2);
 });
 
+test("the exhibitions menu loads the same reader as direct show links", async t => {
+  const { preload, check } = fixture(t);
+  preload.routes["/exhibitions"] = ["assets/main.js"];
+  const { errors } = await check();
+  assert.match(errors.join("\n"), /same reader assets/);
+});
+
 test("a shell regression and route-specific CSS overflow are reported independently", async t => {
   const { preload, files, check } = fixture(t);
   files.set("assets/main.js", randomBytes(200_000));

@@ -8,7 +8,7 @@ import { Header } from "./components/Header";
 import { RoutePending } from "./components/RoutePending";
 import "./components/YearArchive.css";
 import "./components/pageModules.css";
-import { exhibitionHref } from "./data/exhibitions";
+import { exhibitionHref, selectExhibition } from "./data/exhibitions";
 import { AtlasContext, ExhibitionContext, useGalleryFeatures } from "./lib/useGalleryFeatures";
 import { featureDraftParam } from "./lib/galleryFeatureQuery";
 import { explorePage } from "./lib/exploreRooms";
@@ -47,7 +47,6 @@ const PhotoMapMapLibreExperiment = lazy(() =>
 );
 const ArchiveSnapshot = lazy(() => import("./components/ArchiveSnapshot"));
 const Exhibition = lazy(() => import("./components/Exhibition"));
-const Exhibitions = lazy(() => import("./components/Exhibitions"));
 const FieldReader = lazy(() => import("./components/fieldReader/FieldReader").then(({ FieldReader }) => ({ default: FieldReader })));
 const LazyExplore = lazy(() => import("./components/explore/Explore"));
 const ClockReader = lazy(() => import("./components/explore/ClockReader"));
@@ -124,9 +123,9 @@ function App({ initialArchive, initialBalcony, initialMap, initialExplore, readi
   // The lightbox temporarily replaces the URL with /photos/:slug.
   const [editionId] = useState(() => searchParams.get("set"));
   const explore = explorePage(pathname);
-  const exhibitionRoute = pathname === "/exhibition";
+  const exhibitionRoute = pathname === "/exhibitions" || pathname === "/exhibition";
   const isFieldReader = pathname === "/field-notes";
-  const isGalleryFeature = Boolean(exhibitionRoute || pathname === "/exhibitions" || explore || isFieldReader);
+  const isGalleryFeature = Boolean(exhibitionRoute || explore || isFieldReader);
   const archiveReader = explore?.id === "yearbook" || explore?.id === "light-clock";
   const showPreview = !isStudioPreview && searchParams.has("preview");
   const draftPageKey = window.parent !== window && !searchParams.has(featureDraftParam) && searchParams.get(pageDraftParameter) === "1" ? pageKey : undefined;
@@ -137,17 +136,13 @@ function App({ initialArchive, initialBalcony, initialMap, initialExplore, readi
   const studioPreview = useStudioPreview(showPageContentPreview);
   const { atlasSettings, atlasPending, exhibitionProgram: program, yearbookSettings: yearbook, archiveSettings, lightClockSettings: clock } =
     useGalleryFeatures(pathname, studioPreview);
-  const exhibition = exhibitionRoute
-    ? editionId ? program.editions.find(item => item.id === editionId) : program.editions[0]
-    : undefined;
-  const exhibitionIndex = pathname === "/exhibitions" || (exhibitionRoute && !exhibition);
+  const exhibition = exhibitionRoute ? selectExhibition(program.editions, editionId) : undefined;
   const isJournalPage = pathname === "/journal";
   const isAboutPage = pathname === "/about";
   const isMapPage = pathname === "/map";
   const isMapRoutePage = pathname === "/map/route";
   const isArchivePage = pathname === "/archive";
   const catalogPage = draftPageKey || studioPreview ? undefined
-    : pathname === "/exhibitions" ? "exhibitions"
     : isArchivePage || archiveReader || exhibitionRoute ? "archive" : isMapPage || isMapRoutePage || isFieldReader ? "map" : undefined;
   const loadAbout = isAboutPage && !draftPageKey && !studioPreview;
   const loadJournal = (isJournalPage || pathname === "/photostory" || /^\/(photos|stories)\/[^/]+$/.test(pathname)) && !draftPageKey && !studioPreview;
@@ -382,7 +377,7 @@ function App({ initialArchive, initialBalcony, initialMap, initialExplore, readi
   const displayedPhoto = lightboxState?.shareUrl ? activePhoto : activeLightbox?.photos[activeLightbox.index] ?? activePhoto;
   useEffect(() => {
     const title = displayedPhoto?.title ?? activeStory?.story.title ?? exhibition?.title ?? (explore?.id === "yearbook" ? yearbook.title : explore ? clock.title : undefined) ??
-      (exhibitionIndex ? program.title : isAboutPage ? "About" : isJournalPage ? "Stories" : isBalconyPage ? balconyLayout?.title : isPhotographyPage ? previewHome?.title : undefined);
+      (exhibitionRoute ? program.title : isAboutPage ? "About" : isJournalPage ? "Stories" : isBalconyPage ? balconyLayout?.title : isPhotographyPage ? previewHome?.title : undefined);
     const description =
       (displayedPhoto ? displayedPhoto.caption || displayedPhoto.altText || displayedPhoto.title : activeStory?.story.excerpt) ??
       exhibition?.introduction ?? (explore?.id === "light-clock" ? clock.caption : explore?.description) ?? (isPhotographyPage && homeSubtitle ? homeSubtitle
@@ -442,7 +437,7 @@ function App({ initialArchive, initialBalcony, initialMap, initialExplore, readi
     if (image) setMeta("og:image", image, "property");
   }, [
     displayedPhoto,
-    exhibitionIndex,
+    exhibitionRoute,
     program.title,
     yearbook.title,
     clock,
@@ -504,7 +499,7 @@ function App({ initialArchive, initialBalcony, initialMap, initialExplore, readi
       )}
       <Header
         initialMenuOpen={initialMap?.menuOpen}
-        currentSection={pageKey ?? (explore?.id === "yearbook" ? "archive" : exhibition || exhibitionIndex || explore?.id === "light-clock" ? "exhibition" : isMapRoutePage || isFieldReader ? "map" : storyRouteSlug ? "journal" : photoRouteSlug ? "home" : undefined)}
+        currentSection={pageKey ?? (archiveReader ? "archive" : exhibitionRoute ? "exhibition" : isMapRoutePage || isFieldReader ? "map" : storyRouteSlug ? "journal" : photoRouteSlug ? "home" : undefined)}
         pageTitle={isAboutPage ? "About" : isJournalPage ? "Stories" : isYearArchivePage ? <>Photo <em>archive</em></> : undefined}
         pageTitleClassName={isAboutPage || isJournalPage ? "site-header-page-title" : undefined}
         scrollWithPage={isGalleryFeature || isJournalPage || isArchivePage || isMapPage ? "always" : isLongGalleryPage ? "mobile" : undefined}
@@ -513,7 +508,7 @@ function App({ initialArchive, initialBalcony, initialMap, initialExplore, readi
       {showPreview && !isGalleryFeature && !isMapPage && !isAboutPage && !isStudioPreview && <CmsSourceBadge content={content} />}
 
       <main data-content-error={content.error || pageContentPreview.error ? "" : undefined}
-        className={explore ? "explore-main" : exhibition || exhibitionIndex ? "exhibition-main" : isJournalPage ? "journal-main" : isMapPage || isFieldReader ? "atlas-main" : isPhotographyPage && isPhotographyGalleryLoading ? "photography-loading" : undefined}>
+        className={explore ? "explore-main" : exhibitionRoute ? "exhibition-main" : isJournalPage ? "journal-main" : isMapPage || isFieldReader ? "atlas-main" : isPhotographyPage && isPhotographyGalleryLoading ? "photography-loading" : undefined}>
         {draftPageKey && draftPage === undefined && <p className="page-draft-status" role="status">正在连接 Studio 草稿预览…</p>}
         {draftPageKey && draftPage === null && <p className="page-draft-status" role="status">尚未保存页面草稿。下方显示当前页面。</p>}
         {draftPageKey && !!adaptedDraft?.warnings.length && (
@@ -546,10 +541,8 @@ function App({ initialArchive, initialBalcony, initialMap, initialExplore, readi
             </section>
           ) : explore ? (
             <Explore yearbook={yearbook} clock={clock} room={explore.id} content={content} onOpen={openModulePhoto} viewerOpen={Boolean(activeLightbox)} />
-          ) : exhibitionIndex ? (
-            <Exhibitions program={program} clock={clock} />
-          ) : exhibition ? (
-            <Exhibition key={exhibition.id + ":" + exhibition.sound} program={program} edition={exhibition}
+          ) : exhibitionRoute ? (
+            <Exhibition key={exhibition && exhibition.id + ":" + exhibition.sound} program={program} edition={exhibition}
               photos={catalogContent?.archive?.index.frames ?? (content.source === "cms" ? photos : undefined)} onOpen={openModulePhoto} lightboxOpen={Boolean(activeLightbox)} />
           ) : isBalconyPage ? (
             !draftPageKey && !controlledBalcony?.heroPhoto && (content.isLoading || pageContentPreview.isLoading) ? (
@@ -619,6 +612,7 @@ function App({ initialArchive, initialBalcony, initialMap, initialExplore, readi
                 </div>
               ) : <ArchiveView
                 settings={archiveSettings}
+                clock={clock}
                 catalog={catalogContent}
                 includeLocal={isLocalArchivePreview}
                 justifyRows={isArchivePage}

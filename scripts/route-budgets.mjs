@@ -5,6 +5,8 @@ import { gzipSync } from "node:zlib";
 
 // Decimal KB, JavaScript then CSS. Count each HTTP resource separately.
 // Each route adds these assets to the common shell.
+// Both URLs open the same reader, including its chapter photos and sound controls.
+const exhibitionReader = [32, 10];
 const routeLimits = {
   "/journal": [14, 6],
   "/map": [125, 22],
@@ -13,8 +15,8 @@ const routeLimits = {
   "/archive": [28, 8],
   "/yearbook": [65, 10],
   "/light-clock": [65, 10],
-  "/exhibitions": [10, 6],
-  "/exhibition": [32, 10],
+  "/exhibitions": exhibitionReader,
+  "/exhibition": exhibitionReader,
   "/photobalcony": [14, 6],
 };
 
@@ -63,6 +65,10 @@ export async function checkRouteBudgets(distDir) {
     metrics.shell = await measure("shell", shell, [180, 28]);
     for (const route of new Set([...Object.keys(routeLimits), ...Object.keys(routes)])) {
       metrics.routes[route] = await measure(route, routes[route], routeLimits[route]);
+    }
+    // The navigation entry and permanent show links must share the same reader.
+    if (JSON.stringify(routes["/exhibitions"]) !== JSON.stringify(routes["/exhibition"])) {
+      errors.push("Both exhibition URLs must preload the same reader assets");
     }
     metrics.archivePrints = await measure("archive print views", prints, [30, 8]);
 

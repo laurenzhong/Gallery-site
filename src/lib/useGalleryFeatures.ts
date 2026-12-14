@@ -8,6 +8,8 @@ import type { StudioPreview } from "./studioPreview";
 declare const __GALLERY_FEATURES__: GalleryFeatureDocuments;
 const initial = resolveGalleryFeatures(typeof __GALLERY_FEATURES__ === "undefined" ? {} : __GALLERY_FEATURES__);
 
+export { initial as initialGalleryFeatures };
+
 // The static homepage renderer and all three React homepage layouts share this fallback.
 export const AtlasContext = createContext(initial.atlasSettings);
 export const ExhibitionContext = createContext(initial.exhibitionProgram);
@@ -15,11 +17,11 @@ export const ExhibitionContext = createContext(initial.exhibitionProgram);
 const pages: Record<string, GalleryFeatureKey[]> = {
   "/": ["exhibitionProgram"],
   "/photography": ["exhibitionProgram"],
-  "/exhibitions": ["exhibitionProgram", "lightClockSettings"],
-  "/exhibition": ["exhibitionProgram", "lightClockSettings"],
+  "/exhibitions": ["exhibitionProgram"],
+  "/exhibition": ["exhibitionProgram"],
   "/map": ["atlasSettings"],
   "/field-notes": ["atlasSettings"],
-  "/archive": ["archiveSettings"],
+  "/archive": ["archiveSettings", "lightClockSettings"],
   "/yearbook": ["yearbookSettings"],
   "/light-clock": ["lightClockSettings"],
 };

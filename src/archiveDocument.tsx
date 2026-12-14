@@ -1,4 +1,5 @@
 import { renderToStaticMarkup } from "react-dom/server";
+import { initialGalleryFeatures } from "./lib/useGalleryFeatures";
 import { About } from "./components/About";
 import { Header } from "./components/Header";
 import YearArchiveExperiment from "./components/YearArchiveExperiment";
@@ -44,6 +45,7 @@ export function archiveMarkup(documents: CatalogDocuments, year: string | null, 
     <main>
       {page?.modulesPosition === "before" && modules}
       <YearArchiveExperiment includeLocal={false} justifyRows cmsPhotos={catalog.photos}
+        settings={initialGalleryFeatures.archiveSettings} clock={initialGalleryFeatures.lightClockSettings}
         photoMeta={catalog.photoMeta} photoStories={catalog.photoStories} documentSelection={{ year, frame }} showBackToTop />
       {page?.modulesPosition !== "before" && modules}
     </main>

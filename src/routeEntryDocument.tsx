@@ -46,7 +46,7 @@ export function routeHead(page: keyof typeof titles | "atlas") {
   const project = import.meta.env.VITE_SANITY_PROJECT_ID;
   const query = (statement: string) => project && galleryReadQueryUrl(project,
     import.meta.env.VITE_SANITY_DATASET ?? "production", statement);
-  const catalog = page !== "exhibitions" && query(cmsCatalogQuery(map ? "map" : "archive",
+  const catalog = query(cmsCatalogQuery(map ? "map" : "archive",
     import.meta.env.VITE_PAGE_CONTENT_MODE !== "stable"));
   const features = map && query(galleryFeatureQuery(["atlasSettings"]));
   return renderToStaticMarkup(<>
@@ -60,7 +60,7 @@ export function routeHead(page: keyof typeof titles | "atlas") {
 
 export function routeEntry(page: keyof typeof titles) {
   const map = page === "map" || page === "field-notes";
-  const section = map ? "map" : page === "yearbook" ? "archive" : "exhibition";
+  const section = map ? "map" : page === "yearbook" || page === "light-clock" ? "archive" : "exhibition";
   const markup = renderToStaticMarkup(<>
     <Header currentSection={section} scrollWithPage="always" nativeMenu />
     <main style={{ marginTop: 0 }}>

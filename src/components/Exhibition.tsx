@@ -5,6 +5,7 @@ import type { Photo } from "../data/photos";
 import archive from "../data/yearArchive.json";
 import { imageSrcSet, sizedImageUrl } from "../lib/imageUrl";
 import { ExhibitionCover } from "./ExhibitionCover";
+import { ExhibitionNavigation, UnavailableExhibition } from "./Exhibitions";
 import { revealDetailOnScroll } from "../lib/revealOnScroll";
 import { useExhibitionSound } from "./ExhibitionSound";
 import { useExhibitionProjection } from "./useExhibitionProjection";
@@ -40,49 +41,44 @@ function arrange(edition: ExhibitionEdition, photos?: Photo[]) {
 }
 
 type ExhibitionProps = {
-  edition: ExhibitionEdition;
+  edition?: ExhibitionEdition;
   program: ExhibitionProgram;
   photos?: Photo[];
   lightboxOpen: boolean;
   onOpen: (photo: Photo, selection: Photo[]) => void;
 };
 
-export default function Exhibition({ edition, program, photos, lightboxOpen, onOpen }: ExhibitionProps) {
+export default function Exhibition({ edition, ...props }: ExhibitionProps) {
+  return edition ? <ExhibitionReader {...props} edition={edition} /> : <UnavailableExhibition program={props.program} />;
+}
+
+function ExhibitionReader({ edition, program, photos, lightboxOpen, onOpen }: ExhibitionProps & { edition: ExhibitionEdition }) {
   const { chapters, selection } = useMemo(() => arrange(edition, photos), [edition, photos]);
   const total = selection.length;
   const cover = edition.cover;
+  const introduction = edition.introduction || edition.caption;
   const exhibitions = program.editions;
   const volume = exhibitions.indexOf(edition) + 1;
   const next = exhibitions[volume % exhibitions.length];
   const { controls, mini } = useExhibitionSound(edition.sound);
   const { viewRef, current, immersive, jump, toggleImmersive } = useExhibitionProjection(selection, lightboxOpen);
 
-  if (!total) return <div className="qt-exhibit"><p>本场展览暂无可展示的照片。</p><a href="/exhibitions">← {program.title}</a></div>;
+  if (!total) return <UnavailableExhibition program={program} edition={edition} />;
 
   return (
     <div ref={viewRef} className={`qt-exhibit qt-motion${immersive ? " qt-screening" : ""}`} data-edition={edition.id} lang="zh-CN">
-      <nav className="volumes" aria-label="选择展览">
-        <small>
-          <a href="/exhibitions" aria-label="返回全部展览"><span lang="en">← {program.title}</span><span>展览</span></a>
-        </small>
-        {exhibitions.map(item => (
-          <a key={item.id} href={exhibitionHref(item)} aria-current={item === edition ? "page" : undefined}>{item.name}</a>
-        ))}
-      </nav>
+      <ExhibitionNavigation program={program} edition={edition} />
       <section className="qt-opening" aria-labelledby="qt-film-title">
-        <div className="qt-cinema" aria-hidden="true">
+        <div className="qt-cinema" aria-hidden="true" style={{ backgroundImage: `url("${sizedImageUrl(cover, 160, 78)}")` }}>
           <ExhibitionCover key={cover} cover={cover}
-            sizes={edition.id === "quiet" || edition.id === "harbour" ? "(max-width: 740px) 92vw, 60vw" : "max(100vw, 125svh)"}
+            sizes={edition.id === "quiet" || edition.id === "harbour" ? "(max-width: 740px) 92vw, 60vw" : "max(100vw, 75svh)"}
             width={6048} height={4032} fetchPriority="high" />
         </div>
         <div className="qt-opening-copy">
           <small>EXHIBITION　 /　 VOL. {number(volume)}　 /　 {number(total)} 帧</small>
           <h1 id="qt-film-title" lang="en">{edition.title === "Before the Blue" ? <>Before <em>the Blue</em></> : edition.title}</h1>
-          <p>{edition.name}　·　{edition.introduction}</p>
-          <div className="qt-start">
-            <button className="qt-enter" type="button" onClick={() => jump(1)}>进入展览　↓</button>
-            {controls}
-          </div>
+          <p>{edition.name}{introduction && "　·　" + introduction}</p>
+          <div className="qt-start">{controls}</div>
         </div>
       </section>
       <div className="qt-reader">
@@ -118,10 +114,10 @@ export default function Exhibition({ edition, program, photos, lightboxOpen, onO
         </div>
         <nav className="qt-end" aria-label="继续浏览">
           <small>END　 /　 {number(total)} 帧</small>
-          <a href="/exhibitions">← 全部展览</a>
+          <button type="button" onClick={() => jump(0)}>回到展首　↑</button>
           {next !== edition && <a href={exhibitionHref(next)}>下一展　{next.name}　→</a>}
         </nav>
-        <div className="qt-meter" role="group" aria-label="观展控制" hidden={lightboxOpen}>
+        <div className="qt-meter" role="group" aria-label="观展控制" hidden={lightboxOpen || (!current && !immersive)}>
           <progress aria-label="观展进度" max="1" />
           <button type="button" aria-label="上一帧" disabled={!current} onClick={() => jump(current - 1)}>←</button>
           <output>{number(current)} / {number(total)}</output>

@@ -1,5 +1,5 @@
-import { galleryDefaults, type ArchiveSettings } from "../lib/galleryFeatures";
-import { ChevronDown } from "lucide-react";
+import { galleryDefaults, type ArchiveSettings, type LightClockSettings } from "../lib/galleryFeatures";
+import { ArrowUpRight, ChevronDown } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { type Photo } from "../data/photos";
 import type { PhotoMeta, PhotoStory } from "../data/stories";
@@ -14,6 +14,7 @@ import ArchiveViews, { type ArchiveView } from "./explore/ArchiveViews";
 
 export type ArchiveProps = {
   settings?: ArchiveSettings;
+  clock?: Pick<LightClockSettings, "title" | "name" | "caption">;
   snapshot?: ArchivePhoto[];
   includeLocal: boolean;
   justifyRows: boolean;
@@ -100,6 +101,7 @@ export default function YearArchiveExperiment(props: ArchiveProps) {
 type Selection = ReturnType<typeof readSelection>;
 
 function ArchiveContent({ includeLocal, justifyRows, catalog, photoMeta, photoStories, showBackToTop, documentSelection,
+  settings = galleryDefaults.archiveSettings, clock = galleryDefaults.lightClockSettings,
   archive, selection, onChange, view }: ArchiveProps & {
     archive: ReturnType<typeof collectArchive>; selection: Selection; onChange: (next: Selection) => void; view?: ArchiveView;
   }) {
@@ -206,6 +208,10 @@ function ArchiveContent({ includeLocal, justifyRows, catalog, photoMeta, photoSt
   const monthYears = activeYear ? dated.filter((year) => year === activeYear) : dated;
   const span = dated.length > 1 ? dated[dated.length - 1].label + " — " + dated[0].label : dated[0]?.label;
 
+  const month = view?.month ?? "";
+  const bookYear = month.slice(0, 4) || (activeYear && activeYear.label !== "Undated" ? activeYear.label : "");
+  const bookHref = bookYear ? "/yearbook?year=" + bookYear + (month ? "&month=" + month : "") : "/yearbook";
+
   function closeMonthPicker() {
     const picker = pickerRef.current;
     if (!picker) return;
@@ -247,7 +253,16 @@ function ArchiveContent({ includeLocal, justifyRows, catalog, photoMeta, photoSt
     <article className="photo-chronicle" data-views={view ? "" : undefined}>
       <div className="chronicle-summary">
         <strong>{archive.frames.length} photographs</strong>{span && <span>{span}</span>}
-        {view?.yearbook}
+        {(view || documentSelection) && (
+          <nav className="chronicle-readers" aria-label="Explore the archive" lang="en">
+            {monthYears.length > 0 && <a className="chronicle-book" href={bookHref}>
+              {settings.yearbookLabel} <ArrowUpRight size={16} aria-hidden="true" />
+            </a>}
+            <a href="/light-clock" title={clock.name + " · " + clock.caption}>
+              {clock.title} <ArrowUpRight size={16} aria-hidden="true" />
+            </a>
+          </nav>
+        )}
       </div>
       <div className="chronicle-toolbar" ref={toolbarRef}>
         <nav className="chronicle-filter" aria-label="Filter by capture year">

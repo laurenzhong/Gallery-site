@@ -465,7 +465,7 @@ export default function LightClock({ dated, settings, onOpen, viewerOpen }: {
           </section>}
         </GalleryThumbnailsPaused>
       </ScheduleVisiblePhotos>
-      <a className="light-backlink" href="/exhibitions" lang="en">← Exhibitions</a>
+      <a className="light-backlink" href="/archive" lang="en">← Photo archive</a>
     </div>
   );
 }
