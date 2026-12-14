@@ -1,0 +1,23 @@
+{
+  "_id": coalesce(after()._id, before()._id),
+  "_type": coalesce(after()._type, before()._type),
+  "changedAt": coalesce(after()._updatedAt, now()),
+  "before": before(){
+    _type == "photo" => {
+      "visible": isHidden != true && defined(image.asset->url) && category->isVisible != false &&
+        length(coalesce(sourceFilename, image.asset->originalFilename)) > 0
+    },
+    _type == "story" => {
+      "hasTitle": length(title) > 0, "coverId": coverPhoto._ref, independent, isHidden, publishedAt
+    }
+  },
+  "after": after(){
+    _type == "photo" => {
+      "visible": isHidden != true && defined(image.asset->url) && category->isVisible != false &&
+        length(coalesce(sourceFilename, image.asset->originalFilename)) > 0
+    },
+    _type == "story" => {
+      "hasTitle": length(title) > 0, "coverId": coverPhoto._ref, independent, isHidden, publishedAt
+    }
+  }
+}

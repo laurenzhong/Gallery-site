@@ -1,3 +1,6 @@
+import { publicationResponse, recordPublication } from "./gallery-update.mjs";
+export { GalleryUpdate } from "./gallery-update.mjs";
+
 const workflow = "https://api.github.com/repos/laurenzhong/Gallery-site/actions/workflows/publish-gallery-images.yml";
 const encoder = new TextEncoder();
 
@@ -11,7 +14,12 @@ async function signed(request, secret) {
   const mac = Uint8Array.from(atob(match[2].replace(/-/g, "+").replace(/_/g, "/") + "="),
     character => character.charCodeAt(0));
   const body = await request.text();
-  return crypto.subtle.verify("HMAC", key, mac, encoder.encode(match[1] + "." + body));
+  if (!await crypto.subtle.verify("HMAC", key, mac, encoder.encode(match[1] + "." + body))) return false;
+  try {
+    return { event: JSON.parse(body), signedAt: Number(match[1]) };
+  } catch {
+    return false;
+  }
 }
 
 async function github(token, path, options = {}) {
@@ -55,12 +63,20 @@ export default {
   },
 
   async fetch(request, env) {
-    if (new URL(request.url).pathname !== "/sanity") return new Response(null, { status: 404 });
+    const path = new URL(request.url).pathname;
+    if (path === "/gallery-update.json" && ["GET", "HEAD"].includes(request.method)) return publicationResponse(env);
+    if (path !== "/sanity") return new Response(null, { status: 404 });
     if (request.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "POST" } });
     if (!env.SANITY_WEBHOOK_SECRET || !env.GALLERY_ACTIONS_TOKEN) return new Response(null, { status: 503 });
-    if (!(await signed(request, env.SANITY_WEBHOOK_SECRET))) return new Response(null, { status: 401 });
+    const verified = await signed(request, env.SANITY_WEBHOOK_SECRET);
+    if (!verified) return new Response(null, { status: 401 });
     try {
-      await dispatch(env.GALLERY_ACTIONS_TOKEN, "sanity");
+      // A transient error reading the date must not prevent the normal refresh.
+      const results = await Promise.allSettled([
+        dispatch(env.GALLERY_ACTIONS_TOKEN, "sanity"),
+        recordPublication(env, verified.event, verified.signedAt, request.headers.get("sanity-transaction-time")),
+      ]);
+      for (const result of results) if (result.status === "rejected") throw result.reason;
       return new Response(null, { status: 202 });
     } catch (error) {
       console.error("Image dispatch failed", error.message);

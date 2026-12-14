@@ -24,8 +24,42 @@ includes `exhibitionProgram`, `lightClockSettings`, `yearbookSettings`,
 `archiveSettings` and `atlasSettings`. A repository update cannot change the
 live webhook filter. Set the URL to
 `https://queenstown-image-dispatch.3552219514.workers.dev/sanity`, use POST,
-set the projection to `{_id, _type}`, and use the same signing secret as the
+set the projection to [publication-event.groq](../cloudflare/publication-event.groq), and use the same signing secret as the
 Worker. Leave the AI webhook alone. Do not add a second deploy webhook.
+
+### Footer publication date
+
+The production footer reads `/gallery-update.json` as it comes into view.
+The Vercel route forwards this read to the existing dispatcher. The response
+contains only `updatedAt`, an ISO timestamp or null. The footer shows its
+calendar date in Asia/Shanghai. Edits on the same day share a displayed date.
+
+Use this order when rolling out the change with approval.
+
+1. Deploy the dispatcher from the repository root using the config above.
+   Keep the `GALLERY_UPDATE` Durable Object binding, SQLite migration and
+   existing secrets. The Worker only reads published Sanity data.
+2. Read `https://queenstown-image-dispatch.3552219514.workers.dev/gallery-update.json`
+   to initialise the record from the current published catalogue. Previous
+   deletions cannot be reconstructed from remaining works.
+3. Update the **existing** production document webhook projection as above.
+   Keep the published-only scope, filter, three operations and signing secret.
+   The before/after fields let a delete, unpublish or hide count even when the
+   work has already disappeared from the latest catalogue. Do not include
+   titles, story bodies or assets in the payload.
+4. Publish the site and compare its `/gallery-update.json` with the Worker.
+   On the next authorised CMS change check the delivery log for HTTP 202 and
+   confirm the timestamp. Retry failed deliveries using Sanity's message log.
+   Exercise destructive scenarios locally with
+   `node --test cloudflare/gallery-update.test.mjs cloudflare/image-dispatch.test.mjs src/lib/galleryUpdate.test.mjs`.
+
+The record keeps the latest public change, a digest of visible IDs and
+recheck times. Photo visibility and Journal cover placement follow the
+published catalogue. Scheduled stories are rechecked when due. A change to
+an unrelated setting or a rebuild does not count. Automated edits to a
+published work also update its Sanity modification time. Static previews and
+the Vite dev server use the current public catalogue only. A direct deploy
+hook bypasses event recording and cannot preserve new deletion times.
 
 Signed posts dispatch the image workflow on `master` with a site refresh for
 text-only edits too. Sanity should receive 202. A 503 means dispatch was not

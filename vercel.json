@@ -41,6 +41,16 @@
       "dest": "https://cdn.sanity.io/images/zj2ik922/production/$1"
     },
     {
+      "src": "/gallery-update\\.json$",
+      "methods": ["GET", "HEAD"],
+      "transforms": [
+        {"type":"request.headers","op":"delete","target":{"key":"cookie"}},
+        {"type":"request.headers","op":"delete","target":{"key":"authorization"}},
+        {"type":"request.headers","op":"delete","target":{"key":"origin"}}
+      ],
+      "dest": "https://queenstown-image-dispatch.3552219514.workers.dev/gallery-update.json"
+    },
+    {
       "src": "/gallery-data/v2025-02-19/data/query/production",
       "methods": ["GET", "HEAD", "POST"],
       "transforms": [

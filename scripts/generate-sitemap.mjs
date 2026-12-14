@@ -2,6 +2,7 @@ import { createClient } from "@sanity/client";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { build, transform } from "esbuild";
+import { latestPublication } from "../src/lib/publicationActivity.ts";
 
 const projectRoot = path.resolve(import.meta.dirname, "..");
 const publicDir = path.join(projectRoot, "public");
@@ -192,6 +193,12 @@ await writeFile(path.join(outputDir, "sitemap.xml"), sitemap, "utf8");
 await writeFile(path.join(outputDir, "robots.txt"), robots, "utf8");
 
 if (built) {
+  // Standalone static previews have no Worker. Never use the sitemap's
+  // build-time fallback for a work that has no publication timestamp.
+  const latest = latestPublication(entries.photos, entries.stories, Date.now());
+  await writeFile(path.join(outputDir, "gallery-update.json"), JSON.stringify({
+    updatedAt: latest ? new Date(latest).toISOString() : null,
+  }));
   const shell = await readFile(path.join(outputDir, "index.html"), "utf8");
   const entryConfig = await readFile(path.join(outputDir, "photography-entry.json"), "utf8").then(JSON.parse).catch(() => null);
   const directory = path.join(outputDir, "photo-pages");

@@ -24,7 +24,7 @@ export const storyPublicationFields = `*[_type == "story"] | ${storyOrder} {
 
 export const storyPublicationQuery = `{
   "stories": ${storyPublicationFields},
-  ${cmsStoryIndexFields(true)}
+  ${cmsStoryIndexFields(true, true)}
 }{stories, photos, "settings": siteSettings, "pages": pageContent, "home": homepageLayout, "balcony": photobalconyLayout}`;
 
 const reasons = {

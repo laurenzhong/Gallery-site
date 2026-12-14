@@ -792,9 +792,9 @@ export function cmsJournalQuery(readPages: boolean) {
   }`.replace(/\s*([,:{}])\s*/g, "$1").replace(/\s+/g, " ");
 }
 
-export function cmsStoryIndexFields(readPages: boolean) {
+export function cmsStoryIndexFields(readPages: boolean, includePhotoUpdates = false) {
   return `"photos": ${cmsVisiblePhotos} {
-      "id": _id, title, "slug": slug.current, "categoryId": category._ref, "category": category->title,
+      "id": _id, ${includePhotoUpdates ? '"updatedAt": _updatedAt, ' : ""}title, "slug": slug.current, "categoryId": category._ref, "category": category->title,
       "src": image.asset->url, "filename": coalesce(sourceFilename, image.asset->originalFilename)
     },
     "siteSettings": *[_type == "siteSettings"] | order((_id == "siteSettings-main") desc, _id asc)[0] {

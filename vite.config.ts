@@ -1,5 +1,7 @@
 ﻿import { galleryFeatureQuery } from "./src/lib/galleryFeatureQuery.ts"
 import { existsSync, readFileSync, mkdirSync, writeFileSync } from "node:fs"
+import { latestPublication, readPublication } from "./src/lib/publicationActivity.ts"
+import { storyPublicationRows } from "./src/lib/storyPublication.ts"
 import { defineConfig, loadEnv, type Connect, type Plugin, type Rollup, type UserConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { build as bundleScript } from 'esbuild'
@@ -375,7 +377,6 @@ export default defineConfig(async ({ mode, command, isSsrBuild }): Promise<UserC
       // Map routes only need missing times, never the print palette and camera metadata.
       __ATLAS_FALLBACK_DATES__: JSON.stringify(Object.fromEntries(frameMetadata
         .filter(frame => frame.at && !captureDates[frame.hash]).map(frame => [frame.hash, frame.at]))),
-      __LAST_UPDATE__: JSON.stringify(new Date().toISOString()),
     },
     build: {
       ...(isSsrBuild ? { outDir: 'dist-ssr', copyPublicDir: false } : {}),
@@ -430,6 +431,28 @@ export default defineConfig(async ({ mode, command, isSsrBuild }): Promise<UserC
       { name: 'published-photo-metadata', apply: 'build', generateBundle() {
         if (images) this.emitFile({ type: 'asset', fileName: 'assets/gallery-image-manifest.json', source: JSON.stringify({ files: images.files }) })
       } },
+      {
+        name: 'public-work-date',
+        configureServer(server) {
+          server.middlewares.use('/gallery-update.json', async (_req, res) => {
+            res.setHeader('Content-Type', 'application/json')
+            res.setHeader('Cache-Control', 'no-store')
+            try {
+              let latest = 0
+              if (env.VITE_SANITY_PROJECT_ID) {
+                const snapshot = await readPublication(sanityProjectId, env.VITE_SANITY_DATASET ?? 'production')
+                const now = Date.now()
+                const stories = storyPublicationRows(snapshot, env.VITE_PAGE_CONTENT_MODE !== 'stable', now)
+                latest = latestPublication(snapshot.photos, stories.filter(row => row.visible), now)
+              }
+              res.end(JSON.stringify({ updatedAt: latest ? new Date(latest).toISOString() : null }))
+            } catch {
+              res.statusCode = 503
+              res.end(JSON.stringify({ updatedAt: null }))
+            }
+          })
+        },
+      },
       {
         name: 'privacy-entry',
         configureServer(server) { server.middlewares.use(privacyEntry) },

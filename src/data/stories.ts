@@ -1,6 +1,6 @@
-import type { CmsAboutBioBlock, PortableTextBlock } from "../lib/cmsQueries";
-import type { Photo } from "./photos";
-import type { PhotoFocus } from "../lib/photoFocus";
+import type { CmsAboutBioBlock, PortableTextBlock } from "../lib/cmsQueries.ts";
+import type { Photo } from "./photos.ts";
+import type { PhotoFocus } from "../lib/photoFocus.ts";
 
 export type PhotoMeta = {
   date?: string;

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { aboutData as defaultAboutData, type AboutData } from "../data/stories";
 
 import { siteNavLinks } from "../lib/siteNavigation";
+import { watchGalleryUpdate } from "../lib/galleryUpdate";
 import { revealOnScroll } from "../lib/revealOnScroll";
 import { BackToTop } from "./BackToTop";
 
@@ -21,23 +22,6 @@ const socials = [
     path: "M21.6 7.2a2.5 2.5 0 0 0-1.76-1.77C18.27 5 12 5 12 5s-6.27 0-7.84.43A2.5 2.5 0 0 0 2.4 7.2 26.27 26.27 0 0 0 2 12a26.27 26.27 0 0 0 .4 4.8 2.5 2.5 0 0 0 1.76 1.77C5.73 19 12 19 12 19s6.27 0 7.84-.43a2.5 2.5 0 0 0 1.76-1.77A26.27 26.27 0 0 0 22 12a26.27 26.27 0 0 0-.4-4.8ZM10 15V9l5.2 3Z",
   },
 ];
-
-function formatLastUpdate(value: string) {
-  const date = new Date(value);
-
-  if (Number.isNaN(date.getTime())) {
-    return "Unknown";
-  }
-
-  return new Intl.DateTimeFormat("en-CA", {
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    timeZone: "Asia/Shanghai",
-  })
-    .format(date)
-    .replaceAll("-", ".");
-}
 
 function normalizeHref(label: string, value: string, href: string) {
   const trimmedHref = href.trim();
@@ -72,9 +56,15 @@ export function Footer({
   backToTop = "footer",
 }: FooterProps) {
   const footerRef = useRef<HTMLElement>(null);
+  const metaRef = useRef<HTMLDivElement>(null);
+  const [lastUpdate, setLastUpdate] = useState<string | null>();
   const [showTop, setShowTop] = useState(false);
   const [photoInView, setPhotoInView] = useState(false);
   const photoDeferred = variant === "photo" && deferPhoto && !photoInView && typeof IntersectionObserver !== "undefined";
+
+  useEffect(() => {
+    if (metaRef.current) return watchGalleryUpdate(metaRef.current, setLastUpdate);
+  }, []);
 
   useEffect(() => {
     if (backToTop === "hidden") return;
@@ -109,7 +99,6 @@ export function Footer({
   }, [photoDeferred, photoPreloadDistance]);
 
   const year = new Date().getFullYear();
-  const lastUpdate = formatLastUpdate(__LAST_UPDATE__);
   const navLinks = import.meta.env.DEV || showPreview ? [...siteNavLinks, previewNavLink] : siteNavLinks;
   const emailContacts = aboutData.contact.filter(
     ({ label, href }) => label.trim().toLowerCase() === "email" || /^mailto:/i.test(href.trim()),
@@ -205,9 +194,10 @@ export function Footer({
           </div>
 
           <div className="footer-colophon">
-            <div className="footer-colophon__meta">
+            <div className="footer-colophon__meta" ref={metaRef}>
               <span>Built with React + Vite</span>
-              <span>Last update · {lastUpdate}</span>
+              {lastUpdate === undefined && <span aria-hidden="true" style={{ width: "13em", height: "1lh" }} />}
+              {lastUpdate && <span>Last update · <time dateTime={lastUpdate}>{lastUpdate.replaceAll("-", ".")}</time></span>}
             </div>
           </div>
           {backToTop === "footer" && <BackToTop className={`${footerTopClass} footer-top-btn--mobile`} />}

@@ -4,6 +4,14 @@ compatibility_date = "2026-12-01"
 workers_dev = true
 preview_urls = false
 
+[[durable_objects.bindings]]
+name = "GALLERY_UPDATE"
+class_name = "GalleryUpdate"
+
+[[migrations]]
+tag = "gallery-update-v1"
+new_sqlite_classes = ["GalleryUpdate"]
+
 [triggers]
 # Cloudflare uses UTC. 19:00 UTC is 03:00 the next day in Asia/Shanghai.
 crons = ["0 19 * * *"]
