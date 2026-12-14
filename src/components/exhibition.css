@@ -303,12 +303,17 @@
 [data-edition="coast"] .qt-opening {
   text-align: center;
   justify-content: center;
+  padding-top: clamp(112px, 9vw, 150px);
+  text-shadow: 0 1px 6px #0e201c80;
 }
 [data-edition="coast"] .qt-opening h1 {
   font-size: clamp(48px, 6.4vw, 118px);
 }
+[data-edition="coast"] .qt-cinema {
+  --cover-position: 50% 24%;
+}
 [data-edition="coast"] .qt-cinema:after {
-  background: linear-gradient(0deg, #0e201cee, transparent 85%);
+  background: linear-gradient(0deg, #0e201cee, #0e201c8c 50%, transparent 88%);
 }
 [data-edition="coast"] .qt-start,
 [data-edition="quiet"] .qt-start {
@@ -354,7 +359,7 @@
     linear-gradient(0deg, #090a10e6, transparent 50%);
 }
 [data-edition="city"] .qt-cinema {
-  --cover-position: 62% 55%;
+  --cover-position: 54% 12%;
 }
 [data-edition="city"] .qt-act-title h2 {
   font-family: Poppins, "Microsoft YaHei", sans-serif;
@@ -749,10 +754,14 @@
     left: -143px;
   }
   [data-edition="coast"] .qt-opening h1 {
-    font-size: clamp(36px, 10vw, 56px);
+    font-size: clamp(30px, 10vw, 56px);
+  }
+  [data-edition="city"] .qt-opening {
+    padding-top: clamp(72px, 18vw, 102px);
   }
   [data-edition="city"] .qt-opening h1 {
-    font-size: clamp(48px, 14vw, 82px);
+    font-size: clamp(38px, 12vw, 82px);
+    text-wrap: balance;
   }
   .qt-act-title {
     gap: 14px;
