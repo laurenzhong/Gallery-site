@@ -56,19 +56,19 @@ export function Footer({
   backToTop = "footer",
 }: FooterProps) {
   const footerRef = useRef<HTMLElement>(null);
-  const metaRef = useRef<HTMLDivElement>(null);
+  const bottomRef = useRef<HTMLDivElement>(null);
   const [lastUpdate, setLastUpdate] = useState<string | null>();
   const [showTop, setShowTop] = useState(false);
   const [photoInView, setPhotoInView] = useState(false);
   const photoDeferred = variant === "photo" && deferPhoto && !photoInView && typeof IntersectionObserver !== "undefined";
 
   useEffect(() => {
-    if (metaRef.current) return watchGalleryUpdate(metaRef.current, setLastUpdate);
+    if (bottomRef.current) return watchGalleryUpdate(bottomRef.current, setLastUpdate);
   }, []);
 
   useEffect(() => {
-    if (backToTop === "hidden") return;
-    const header = backToTop === "floating" ? document.querySelector(".site-header") : null;
+    if (backToTop !== "floating") return;
+    const header = document.querySelector(".site-header");
     const updateTopVisibility = () => {
       setShowTop(header ? header.getBoundingClientRect().bottom <= 0 : window.scrollY > 400);
     };
@@ -109,35 +109,27 @@ export function Footer({
     return contact ? [{ ...social, href: contact.href }] : [];
   });
 
-  const footerTopClass = `footer-top-btn${showTop ? " is-visible" : ""}`;
-
   const footer = (
     <footer ref={footerRef} className={`site-footer${variant === "photo" ? " site-footer--photo" : ""}${photoDeferred ? " site-footer--photo-deferred" : ""}`}>
       <div className="site-footer__inner">
         <div className="footer-brand-row" ref={revealOnScroll}>
           <a className="footer-brand" href="/" aria-label="Queenstown home">Queenstown.top</a>
-          {backToTop === "footer" && <BackToTop className={footerTopClass} />}
         </div>
 
         <p className="footer-tagline">
-          A quiet photography archive - landscape, harbor light, city edges, and small travel fragments.
+          {aboutData.name} photographs the same harbors and streets as the light changes.
         </p>
 
         <div className="footer-grid">
-          <div className="footer-about">
-            <h2 className="footer-label">About</h2>
-            <p>
-              {aboutData.name} often returns to familiar coastlines, harbors, and streets to photograph them in changing light.
-            </p>
-          </div>
-
           <nav className="footer-column" aria-label="Site navigation">
             <h2 className="footer-label">Explore</h2>
-            {navLinks.map((link) => (
-              <a key={link.label} href={link.href}>
-                {link.label}
-              </a>
-            ))}
+            <div className="footer-links" style={{ gridTemplateRows: `repeat(${Math.ceil(navLinks.length / 2)}, auto)` }}>
+              {navLinks.map((link) => (
+                <a key={link.label} href={link.href}>
+                  {link.label}
+                </a>
+              ))}
+            </div>
           </nav>
 
           <div className="footer-column" id="contact">
@@ -187,20 +179,15 @@ export function Footer({
           )}
         </div>
 
-        <div className="footer-bottom">
+        <div className="footer-bottom" ref={bottomRef}>
           <div className="footer-legal">
-            <p className="footer-copy">© {year} Queenstown.top · All rights reserved</p>
+            <p className="footer-copy">© {year} Queenstown.top<span> · All rights reserved</span></p>
             <a className="footer-privacy-link" id="privacy" href="/privacy" lang="en">Privacy</a>
+            {lastUpdate && (
+              <span className="footer-update">Last update · <time dateTime={lastUpdate}>{lastUpdate.replaceAll("-", ".")}</time></span>
+            )}
           </div>
-
-          <div className="footer-colophon">
-            <div className="footer-colophon__meta" ref={metaRef}>
-              <span>Built with React + Vite</span>
-              {lastUpdate === undefined && <span aria-hidden="true" style={{ width: "13em", height: "1lh" }} />}
-              {lastUpdate && <span>Last update · <time dateTime={lastUpdate}>{lastUpdate.replaceAll("-", ".")}</time></span>}
-            </div>
-          </div>
-          {backToTop === "footer" && <BackToTop className={`${footerTopClass} footer-top-btn--mobile`} />}
+          {backToTop === "footer" && <BackToTop className="footer-top-btn" />}
         </div>
       </div>
     </footer>

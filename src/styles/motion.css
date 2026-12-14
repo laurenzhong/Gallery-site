@@ -87,7 +87,7 @@
 @media (prefers-reduced-motion: reduce) {
   .cms-source-badge__dot { animation: none; }
   .menu-toggle span { transition: none; }
-  .menu-panel, .menu-panel[data-open], .footer-top-btn, .footer-top-btn.is-visible {
+  .menu-panel, .menu-panel[data-open], .footer-top-btn {
     transform: none;
     transition: opacity var(--motion-switch) ease, visibility var(--motion-switch) ease;
   }
