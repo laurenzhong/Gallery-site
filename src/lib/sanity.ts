@@ -11,6 +11,23 @@ export function isSanityConfigured() {
 // and visibility again, even if the last response failed.
 const inFlight = new Map<string, Promise<unknown>>();
 
+declare global {
+  interface Window {
+    __entryReads?: Map<string, Promise<unknown>>;
+  }
+}
+
+// A public document may begin a read before React loads. Hand only the exact
+// public GET to its first consumer. A failure uses the normal retry path.
+function takeEntryRead<T>(url: string) {
+  const reads = window.__entryReads;
+  if (!reads) return;
+  const result = reads.get(url);
+  reads.delete(url);
+  if (!reads.size) delete window.__entryReads;
+  return result as Promise<T | undefined> | undefined;
+}
+
 export function fetchCms<T>(query: string): Promise<T> {
   const active = inFlight.get(query);
   if (active) return active as Promise<T>;
@@ -28,6 +45,10 @@ async function readCms<T>(query: string): Promise<T> {
   url.searchParams.set("perspective", "published");
   url.searchParams.set("query", query);
   const post = url.href.length > (import.meta.env.DEV ? 7500 : 11264);
+  if (!post && window.__entryReads) {
+    const early = await takeEntryRead<T>(url.href);
+    if (early) return early;
+  }
   if (post) url.searchParams.delete("query");
   try {
     const response = await window.fetch(url, post ? {
@@ -58,7 +79,12 @@ export async function fetchPreloadedCms<T>(query: string): Promise<T> {
   }
 
   // Match the URL and request mode used by the homepage's fetch preloads.
-  const response = await window.fetch(galleryReadQueryUrl(projectId, dataset, query));
+  const url = galleryReadQueryUrl(projectId, dataset, query);
+  if (window.__entryReads) {
+    const early = await takeEntryRead<T>(new URL(url, window.location.origin).href);
+    if (early) return early;
+  }
+  const response = await window.fetch(url);
   if (!response.ok) throw new Error(`Sanity request failed (${response.status})`);
   const { result } = (await response.json()) as { result: T };
   return result;

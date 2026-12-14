@@ -74,7 +74,7 @@ function fontPreloadPlugin(): Plugin {
 }
 
 // Start route-specific JS and CSS alongside the shell on direct navigation.
-function routeAssetPreloadPlugin(mapDataUrls: string[]): Plugin {
+function routeAssetPreloadPlugin(): Plugin {
   return {
     name: 'route-asset-preload',
     apply: 'build',
@@ -122,12 +122,8 @@ function routeAssetPreloadPlugin(mapDataUrls: string[]): Plugin {
         : '<link rel="modulepreload" crossorigin href="/' + file + '">')
       const geography = Object.values(bundle).find(file => file.type === 'asset' && file.names.includes('east-asia.svg'))
       if (geography) atlasLinks.push('<link id="atlas-geography-preload" rel="preload" as="image" fetchpriority="high" href="/' + geography.fileName + '">')
-      for (const url of mapDataUrls) {
-        atlasLinks.push('<link rel="preload" as="fetch" crossorigin href="' + url.replaceAll('&', '&amp;') + '">')
-      }
       const atlasHtml = String(html.source)
         .replace(/<script id="gallery-cms-preload"[^>]*>[\s\S]*?<\/script>/, '')
-        .replace('<head>', '<head><link rel="preconnect" href="https://tile.openstreetmap.de">')
         .replace('</head>', () => atlasLinks.join('') + '</head>')
         .replace(/<title>[^<]*<\/title>/, '<title>Map | Queenstown.top</title><link rel="canonical" href="/map">')
         .replace('<meta property="og:title" content="Queenstown.top | Photography"', '<meta property="og:title" content="Map | Queenstown.top"')
@@ -441,9 +437,7 @@ export default defineConfig(async ({ mode, command, isSsrBuild }): Promise<UserC
       },
       dropWoffFallback(),
       fontPreloadPlugin(),
-      routeAssetPreloadPlugin(env.VITE_SANITY_PROJECT_ID ? [
-        cmsCatalogQuery('map', env.VITE_PAGE_CONTENT_MODE !== 'stable'), galleryFeatureQuery(['atlasSettings']),
-      ].map(query => galleryReadQueryUrl(env.VITE_SANITY_PROJECT_ID, env.VITE_SANITY_DATASET ?? 'production', query)) : []),
+      routeAssetPreloadPlugin(),
       cmsPreloadPlugin(env.VITE_SANITY_PROJECT_ID, env.VITE_SANITY_DATASET ?? 'production', env.VITE_PAGE_CONTENT_MODE, useImageCdn, images ?? undefined),
     ],
     server: {

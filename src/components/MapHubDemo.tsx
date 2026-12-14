@@ -4,7 +4,9 @@ import type { Photo } from "../data/photos";
 import { useCmsMapRoutes, useMapPhotoLocations } from "../lib/mapRoutes";
 import { storyRoutes } from "../data/routes";
 import { isSanityConfigured } from "../lib/sanity";
+import { trailId } from "../lib/routeStoryLinks";
 import { PhotoMapCanvas } from "./PhotoMapExperiment";
+import { RoutePending } from "./RoutePending";
 import "./fieldAtlas.css";
 import "./atlasNotes.css";
 
@@ -35,15 +37,21 @@ export function MapHubDemo({ photos, onOpen, publishedDataStatus, viewedPhotoId,
   }, []);
   const focusRoutes = useCallback(() => changeMode("routes"), [changeMode]);
 
+  // A direct link to a walk has no meaningful default camera. Wait for
+  // the requested track instead of briefly showing the photo map's centre.
+  const waitingForWalk = mode === "routes" && priorityRoute &&
+    ((routeData.status === "loading" && !routes.length) || (priorityRoute === trailId && atlasPending)) &&
+    document.getElementById("route-entry");
+
   return (
     <article className="map-hub-demo atlas-v2">
       <AtlasHeading mode={mode} onChange={changeMode} />
 
-      <PhotoMapCanvas routes={routes} routeStatus={atlasPending && routeData.status === "ready" ? "loading" : routeData.status}
+      {waitingForWalk ? <RoutePending /> : <PhotoMapCanvas routes={routes} routeStatus={atlasPending && routeData.status === "ready" ? "loading" : routeData.status}
         onRetryRoutes={routeData.retry}
         photoLocations={photoLocations} viewedPhotoId={viewedPhotoId} restoredPhotoId={restoredPhotoId}
         onRouteFocus={focusRoutes} photos={photos} onOpen={onOpen}
-        publishedDataStatus={publishedDataStatus} compact atlas showRoutesOnly={mode === "routes"} />
+        publishedDataStatus={publishedDataStatus} compact atlas showRoutesOnly={mode === "routes"} />}
 
     </article>
   );

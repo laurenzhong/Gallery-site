@@ -5,6 +5,7 @@ import { CmsSourceBadge } from "./components/CmsSourceBadge";
 import { Footer } from "./components/Footer";
 import { GallerySections, PageSections } from "./components/GallerySections";
 import { Header } from "./components/Header";
+import { RoutePending } from "./components/RoutePending";
 import "./components/YearArchive.css";
 import "./components/pageModules.css";
 import { exhibitionHref } from "./data/exhibitions";
@@ -164,6 +165,7 @@ function App({ initialArchive, initialBalcony, initialMap, initialExplore, readi
   // A verified trail can already show its chapters, GPX and navigation.
   // Regional and photo deep links need the current catalogue to resolve their location.
   const readerNeedsPhotos = searchParams.has("photo") || searchParams.has("area");
+  const readerPhotosFailed = content.source === "static" && Boolean(content.error);
   const isLongGalleryPage = isPhotographyPage || isBalconyPage;
   const isStoryPage = pathname === "/photostory";
   const isFooterPreviewPage = pathname === "/footer-preview";
@@ -488,9 +490,8 @@ function App({ initialArchive, initialBalcony, initialMap, initialExplore, readi
     </div>
   );
   const archiveEntry = <div className="chronicle-loading" role="status" aria-label="Loading photo archive" />;
-  // Keep navigation available and announce progress without replacing the
-  // page with a visible message or briefly bringing the footer into view.
-  const routePending = <span className="site-route-pending sr-only" role="status">正在载入页面内容</span>;
+  // Keep the first view in place through the first Suspense commit.
+  const routePending = <RoutePending />;
   const entry = isBalconyPage ? balconyEntry : isArchivePage ? archiveEntry : routePending;
 
   return (
@@ -575,10 +576,10 @@ function App({ initialArchive, initialBalcony, initialMap, initialExplore, readi
               failed={Boolean(content.error) && content.source !== "cms"}
               onContentReady={setJournalContentReady} />
           ) : isFieldReader ? (
-            content.source === "static" && content.error
+            readerNeedsPhotos && readerPhotosFailed
               ? <p className="site-route-loading" role="alert">照片加载失败。<a href={window.location.href}>重新加载</a></p>
               : atlasPending || (readerNeedsPhotos && content.source === "static" && content.isLoading) ? routePending
-              : <FieldReader photos={mapPhotos} onOpen={openPhoto} storyCoverIds={storyCoverIds}
+              : <FieldReader photos={mapPhotos} photosFailed={readerPhotosFailed} onOpen={openPhoto} storyCoverIds={storyCoverIds}
                 viewedPhotoId={viewedPhotoId} restoredPhotoId={restoredPhotoId} />
           ) : isMapPage ? (
             <MapPage photos={mapPhotos} onOpen={openPhoto} atlasPending={atlasPending} viewedPhotoId={viewedPhotoId} restoredPhotoId={restoredPhotoId}

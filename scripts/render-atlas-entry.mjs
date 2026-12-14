@@ -1,14 +1,16 @@
 import { readFile, writeFile } from "node:fs/promises";
+import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import * as renderer from "../dist-ssr/archive.mjs";
 import { atlasOverview } from "./atlas-cover-links.mjs";
+import { prepareAtlasShell } from "./atlas-inline-styles.mjs";
 import { renderPhotographyEntry } from "./render-photography-entry.mjs";
 
 const file = "dist/atlas-entry.html";
-const shell = await readFile(file, "utf8");
-const chart = shell.match(/<link id="atlas-geography-preload"[^>]+href="([^"]+)"/)?.[1];
+const { html: shell, chart } = prepareAtlasShell(await readFile(file, "utf8"),
+  href => readFileSync("dist" + href, "utf8"), renderer.routeHead("atlas"));
 const root = '<div data-atlas-entry id="root"></div>';
-if (!chart || !shell.includes(root)) throw new Error("Atlas entry is missing its chart or root");
+if (!shell.includes(root)) throw new Error("Atlas entry is missing its root");
 
 let overview;
 if (renderer.mapQueryUrl) {

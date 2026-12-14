@@ -51,6 +51,7 @@ export function archiveMarkup(documents: CatalogDocuments, year: string | null, 
 }
 
 export { balconyQueryUrl, balconyDocument } from "./balconyDocument";
+export { routeEntry, routeHead, fieldGeometry } from "./routeEntryDocument";
 
 export { atlasDocumentMarkup, atlasPinPreloads } from "./atlasDocument";
 export { atlasFitOptions, atlasZoomOptions, maxClusterRadius } from "./lib/photoMapMarker";

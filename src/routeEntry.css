@@ -1,0 +1,37 @@
+/* Only in the static route documents. The native menu remains usable until mount. */
+main:has(> .site-route-pending > #route-entry) { margin-top: 0; }
+#route-entry {
+  min-height: calc(100svh - var(--header-h));
+  padding: 5vh clamp(18px,4vw,80px);
+  overflow-wrap: anywhere;
+}
+#route-entry h1 { font: 400 clamp(38px,6vw,84px)/1.15 "Playfair Display",Georgia,serif; margin: 0; }
+#route-entry p { font: 14px/1.65 Poppins,sans-serif; margin: 12px 0; opacity: .8; }
+#route-entry.entry-paper { color: #20332b; background: #f6f5ef; padding-top: 24px; }
+#route-entry.entry-paper h1 { font-size: clamp(34px,4.2vw,70px); }
+.map-hub-demo #route-entry.entry-paper { padding-inline: 12px; background: var(--atlas-paper); }
+.map-hub-demo #route-entry .entry-copy h1 { display: none; }
+.entry-chart {
+  height: min(54svh,570px);
+  background-color: #dfdfd2;
+  background-image: linear-gradient(#566c5812 1px, transparent 1px),linear-gradient(90deg,#566c5812 1px,transparent 1px);
+  background-size: 38px 38px;
+}
+.entry-chart svg { display: block; width: 100%; height: 100%; }
+#route-entry[data-station] { padding-top: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 5vw; }
+#route-entry[data-station] h1 { font-size: clamp(25px,2.5vw,42px); margin: 10px 0; }
+#route-entry h1 em { font-size: .56em; margin-left: 14px; color: #52645a; }
+#route-entry .entry-name { margin: 0; line-height: 40px; font-size: 16px; opacity: 1; }
+#route-entry[data-station] > * { min-width: 0; }
+#route-entry span[role=status] { display: block; font: 12px/44px Poppins,sans-serif; color: #51685c; border-bottom: 1px solid #26392c33; }
+#route-entry small { font: 12px/1.55 Consolas,monospace; letter-spacing: .03em; color: #a43b30; }
+#route-entry article { padding-top: 14px; }
+#route-entry img { display: block; width: 100%; height: auto; max-height: 62svh; object-fit: contain; }
+@media (min-width:801px) {
+  main:not(:has(.map-hub-demo)) #route-entry[data-station] article { order: -1; }
+}
+@media (max-width:800px) {
+  #route-entry[data-station] { display: block; }
+  #route-entry[data-station] .entry-chart { height: clamp(165px,26svh,250px); }
+  #route-entry img { max-height: 68svh; }
+}

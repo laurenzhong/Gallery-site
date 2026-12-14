@@ -1,3 +1,4 @@
+import { hashes, objects, photoHash, text, type Fields } from "./galleryFeatureFields.ts";
 import { fieldAreas, type FieldArea } from "../components/fieldReader/fieldLinks.ts";
 
 export const illustrations = [
@@ -42,3 +43,36 @@ export const atlasDefaults: AtlasSettings = {
       note: "小径与公路在北潭凹相遇，麦理浩径第二段在此结束。" },
   ],
 };
+
+export function atlasSettings(doc: Fields): AtlasSettings {
+  const defaults = atlasDefaults;
+  const areas: AtlasSettings["areas"] = [];
+  // Labels and order are editorial. The region IDs and coordinate rules are stable.
+  const remaining = new Set(defaults.areas);
+  for (const area of objects(doc.areas)) {
+    const known = defaults.areas.find(row => row.id === area.id);
+    if (known && remaining.delete(known)) areas.push({ ...known, label: text(area.label, known.label) });
+  }
+  const stops = objects((doc.trail as Fields | undefined)?.stops);
+  const entries = objects(doc.stations);
+  return {
+    title: text(doc.title, defaults.title), photosLabel: text(doc.photosLabel, defaults.photosLabel),
+    routesLabel: text(doc.routesLabel, defaults.routesLabel), intro: text(doc.intro, defaults.intro),
+    showStats: doc.showStats !== false, showTrailCard: doc.showTrailCard !== false,
+    trailTitle: text(doc.trailTitle, defaults.trailTitle), trailIntro: text(doc.trailIntro, defaults.trailIntro),
+    trailCover: photoHash(doc.trailCover), trailAvailable: doc.trail !== null,
+    areas: [...areas, ...remaining],
+    stations: defaults.stations.map(station => {
+      const item = entries.find(row => row.id === station.id);
+      const stop = stops.find(row => row.id === station.id);
+      return {
+        id: station.id, title: text(stop?.title, station.title), localTitle: text(stop?.localTitle, station.localTitle),
+        note: text(item?.note, station.note), photo: item ? photoHash(item.photo) : station.photo,
+        ...(stop && {
+          time: text(stop.time) || undefined, routeNote: text(stop.note) || undefined,
+          extraPhotos: hashes(stop.extraPhotos),
+        }),
+      };
+    }),
+  };
+}

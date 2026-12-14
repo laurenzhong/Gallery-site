@@ -83,11 +83,12 @@ export function useGalleryFeatures(pathname: string, studio?: StudioPreview) {
     const base = live ? resolveGalleryFeatures(live, initial) : initial;
     const features = editing && preview ? resolveGalleryFeatures(preview, base) : base;
     // A hidden walk must not flash into view before the route permission arrives.
-    const awaitingRoute = keys?.includes("atlasSettings") && isSanityConfigured() && !live?.atlasSettings && !preview?.atlasSettings;
+    const awaitingRoute = keys?.includes("atlasSettings") && isSanityConfigured() && !preview?.atlasSettings &&
+      (!live?.atlasSettings || (!presentation && !live.atlasSettings.trail));
     return {
       ...features,
       atlasPending: awaitingRoute && !live && !studio?.error,
       atlasSettings: awaitingRoute ? { ...features.atlasSettings, trailAvailable: false } : features.atlasSettings,
     };
-  }, [live, editing, preview, keys, studio?.error]);
+  }, [live, editing, preview, keys, presentation, studio?.error]);
 }

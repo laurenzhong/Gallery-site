@@ -145,6 +145,7 @@
         { "type": "query", "key": "map-stop" },
         { "type": "query", "key": "map-photo" },
         { "type": "query", "key": "place" },
+        { "type": "query", "key": "feature-draft" },
         { "type": "query", "key": "page-content-preview" },
         { "type": "query", "key": "studio-preview" },
         { "type": "query", "key": "page-draft" },
@@ -152,6 +153,32 @@
         { "type": "header", "key": "sec-fetch-dest", "value": "iframe" }
       ],
       "dest": "/atlas-entry.html"
+    },
+    {
+      "src": "/(field-notes|map|yearbook|light-clock|exhibitions?)/?",
+      "methods": ["GET", "HEAD"],
+      "missing": [
+        { "type": "query", "key": "page-content-preview" },
+        { "type": "query", "key": "studio-preview" },
+        { "type": "query", "key": "page-draft" },
+        { "type": "query", "key": "feature-draft" },
+        { "type": "query", "key": "preview" },
+        { "type": "header", "key": "sec-fetch-dest", "value": "iframe" }
+      ],
+      "dest": "/$1-entry.html"
+    },
+    {
+      "src": "/map/route/?",
+      "methods": ["GET", "HEAD"],
+      "missing": [
+        { "type": "query", "key": "page-content-preview" },
+        { "type": "query", "key": "studio-preview" },
+        { "type": "query", "key": "page-draft" },
+        { "type": "query", "key": "feature-draft" },
+        { "type": "query", "key": "preview" },
+        { "type": "header", "key": "sec-fetch-dest", "value": "iframe" }
+      ],
+      "dest": "/field-notes-entry.html"
     },
     {
       "src": "/about/?",

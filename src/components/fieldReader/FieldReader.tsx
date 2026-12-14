@@ -18,6 +18,7 @@ import "./fieldReader.css";
 
 type ReaderProps = {
   photos: Photo[];
+  photosFailed?: boolean;
   storyCoverIds?: string[];
   viewedPhotoId?: string;
   restoredPhotoId?: string;
@@ -123,7 +124,7 @@ function collect(photos: Photo[], storyCoverIds: string[] | undefined, params: U
   return { area, available, entries, start, trail, stories, selection };
 }
 
-export function FieldReader({ photos, onOpen, storyCoverIds, viewedPhotoId, restoredPhotoId }: ReaderProps) {
+export function FieldReader({ photos, photosFailed, onOpen, storyCoverIds, viewedPhotoId, restoredPhotoId }: ReaderProps) {
   const { stations, areas, trailAvailable, trailTitle, trailIntro } = useContext(AtlasContext);
   // Opening the gallery temporarily replaces the URL with /photos/:slug.
   const [params, setParams] = useState(() => new URLSearchParams(window.location.search));
@@ -210,6 +211,7 @@ export function FieldReader({ photos, onOpen, storyCoverIds, viewedPhotoId, rest
                 <small>{numberLabel(i)}　/　{label || "拍摄时间未记录"}</small>
                 <h2>{title}</h2>
               </>}
+              {trail && photosFailed && i === start && <p role="status">照片加载失败。<a href={routeStoryHref(trailId, stops[i].id)}>重新加载 ↗</a></p>}
               {photo && <ReaderPrint key={photo.src} photo={photo} trail={trail} priority={i === start}
                 onOpen={() => {
                   openedAt.current = i;

@@ -1,4 +1,5 @@
-import { atlasDefaults, type AtlasSettings } from "./atlasSettings.ts";
+import { hashes, list, objects, photoHash, text, type Fields } from "./galleryFeatureFields.ts";
+import { atlasDefaults, atlasSettings, type AtlasSettings } from "./atlasSettings.ts";
 import { defaultReel, exhibitions, type ExhibitionEdition } from "../data/exhibitions.ts";
 import { galleryAssetBase } from "./imageUrl.ts";
 import type { GalleryFeatureKey } from "./galleryFeatureQuery.ts";
@@ -40,12 +41,6 @@ export const galleryDefaults: GalleryFeatures = {
   },
 };
 
-type Fields = Record<string, unknown>;
-const list = (value: unknown): unknown[] => Array.isArray(value) ? value : [];
-const objects = (value: unknown) => list(value).filter((item): item is Fields => !!item && typeof item === "object");
-const text = (value: unknown, fallback = "") => typeof value === "string" && value.trim() || fallback;
-const photoHash = (value: unknown) => typeof value === "string" && /^[a-f0-9]{40}$/.test(value) ? value : undefined;
-const hashes = (value: unknown) => [...new Set(list(value).flatMap(item => photoHash(item) ?? []))];
 const coverUrl = (value: unknown) => typeof value === "string" &&
   /^https:\/\/cdn\.sanity\.io\/images\/[a-z0-9]+\/[\w-]+\/[a-f0-9]{40}-\d+x\d+\.[a-z0-9]+$/.test(value) ? value : "";
 const integer = (value: unknown, min: number, max: number) =>
@@ -86,39 +81,6 @@ function archiveSettings(doc: Fields): ArchiveSettings {
     sheetLabel: text(doc.sheetLabel, defaults.sheetLabel),
     density: integer(doc.density, 1, 5) ?? defaults.density,
     palette: palette.length >= 2 && palette.length <= 12 ? palette : undefined,
-  };
-}
-
-function atlasSettings(doc: Fields): AtlasSettings {
-  const defaults = atlasDefaults;
-  const areas: AtlasSettings["areas"] = [];
-  // Labels and order are editorial. The region IDs and coordinate rules are stable.
-  const remaining = new Set(defaults.areas);
-  for (const area of objects(doc.areas)) {
-    const known = defaults.areas.find(row => row.id === area.id);
-    if (known && remaining.delete(known)) areas.push({ ...known, label: text(area.label, known.label) });
-  }
-  const stops = objects((doc.trail as Fields | undefined)?.stops);
-  const entries = objects(doc.stations);
-  return {
-    title: text(doc.title, defaults.title), photosLabel: text(doc.photosLabel, defaults.photosLabel),
-    routesLabel: text(doc.routesLabel, defaults.routesLabel), intro: text(doc.intro, defaults.intro),
-    showStats: doc.showStats !== false, showTrailCard: doc.showTrailCard !== false,
-    trailTitle: text(doc.trailTitle, defaults.trailTitle), trailIntro: text(doc.trailIntro, defaults.trailIntro),
-    trailCover: photoHash(doc.trailCover), trailAvailable: doc.trail !== null,
-    areas: [...areas, ...remaining],
-    stations: defaults.stations.map(station => {
-      const item = entries.find(row => row.id === station.id);
-      const stop = stops.find(row => row.id === station.id);
-      return {
-        id: station.id, title: text(stop?.title, station.title), localTitle: text(stop?.localTitle, station.localTitle),
-        note: text(item?.note, station.note), photo: item ? photoHash(item.photo) : station.photo,
-        ...(stop && {
-          time: text(stop.time) || undefined, routeNote: text(stop.note) || undefined,
-          extraPhotos: hashes(stop.extraPhotos),
-        }),
-      };
-    }),
   };
 }
 
