@@ -1,0 +1,110 @@
+.photo-gift {
+  min-width: 0;
+  margin-top: 14px;
+  font-size: 14px;
+  line-height: 1.75;
+  color: var(--muted);
+  color-scheme: dark;
+}
+
+.photo-gift h3 {
+  margin: 0 0 12px;
+  color: white;
+  font: 500 clamp(22px, 2vw, 26px)/1.4 "Songti SC", "Noto Serif SC", SimSun, serif;
+  letter-spacing: .04em;
+}
+
+.photo-gift form {
+  margin-top: 20px;
+}
+
+.photo-gift__line {
+  display: flex;
+  gap: 8px;
+  border-bottom: 1px solid #757d7c;
+}
+
+.photo-gift__line:focus-within {
+  border-bottom-color: var(--aqua);
+}
+
+.photo-gift input,
+.photo-gift button {
+  padding: 0;
+  min-height: 44px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font: inherit;
+}
+
+.photo-gift input {
+  flex: 1;
+  min-width: 0;
+  color: white;
+  caret-color: var(--aqua);
+  font-size: 16px;
+}
+
+.photo-gift input::placeholder {
+  color: #9a9d9d;
+  opacity: 1;
+}
+
+.photo-gift button {
+  flex: none;
+  color: var(--aqua);
+  cursor: pointer;
+}
+
+.photo-gift button:enabled:hover {
+  color: white;
+}
+
+.photo-gift button:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+
+.photo-gift :is(button, input):focus-visible {
+  outline: 2px solid var(--aqua);
+  outline-offset: 3px;
+}
+
+.photo-gift__line button {
+  font-size: 16px;
+}
+
+.photo-gift__line button span {
+  padding-left: 6px;
+  font-family: Arial, sans-serif;
+  font-size: 18px;
+}
+
+.photo-gift [role="status"] {
+  margin: 0;
+  color: var(--aqua);
+}
+
+.photo-gift [role="status"]:not(:empty) {
+  margin-top: 14px;
+}
+
+.photo-gift .photo-gift__error[role="status"] {
+  color: #ffbc9f;
+}
+
+.photo-gift .photo-gift__help {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  color: var(--muted);
+}
+
+.photo-gift .photo-gift__help[aria-expanded="true"] {
+  color: var(--aqua);
+}
+
+.photo-gift__privacy {
+  margin: 0 0 12px;
+}

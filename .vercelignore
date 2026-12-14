@@ -9,3 +9,4 @@ public/studio
 .env.*
 sanity/seed/generated
 .qa
+server/assets/ethan/**

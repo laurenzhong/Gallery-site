@@ -1,6 +1,7 @@
 import { defineArrayMember, defineField, defineType } from "sanity";
 import { Image as ImageIcon } from "lucide-react";
 import { photoReference } from "./photoReference";
+import { photoGiftField } from "./photoGift";
 
 export const siteSettingsType = defineType({
   name: "siteSettings",
@@ -118,6 +119,7 @@ export const siteSettingsType = defineType({
       })],
       description: "输入照片标题后选中文字，点击工具栏的「照片灯箱」，再从照片库选图。",
     }),
+    photoGiftField,
     defineField({
       name: "aboutImage",
       title: "关于页照片",

@@ -18,6 +18,8 @@ import { photoCriteria, photoPageQuery, pickerFields, pickerOptionsQuery, orient
 import { usePhotoPages, useSearchTerm, type PhotoPage } from "./usePhotoPages";
 import { filenamePhotoPages } from "./filenamePhotoPages";
 import { galleryFeatureKeys } from "../../src/lib/galleryFeatureQuery";
+import { giftPhotoFilter } from "../schemaTypes/photoGift";
+import { PhotoGiftPreview } from "./PhotoGiftPreview";
 import {
   featureCaptureDate, featureDateFields, hasClockTime, visiblePhoto, yearbookMonthFilter, type FeatureDate,
 } from "../../src/lib/galleryFeatureDefaults";
@@ -45,11 +47,12 @@ type PhotoPickerProps = {
   currentIds?: string[];
   pagePhotos?: boolean;
   publishedOnly?: boolean;
+  gift?: boolean;
   monthPath?: Path;
   needsTime?: boolean;
 };
 
-function PhotoPicker({ onSelect, onDismiss, multiple, currentIds, pagePhotos, publishedOnly, monthPath, needsTime }: PhotoPickerProps & { onDismiss: () => void }) {
+function PhotoPicker({ onSelect, onDismiss, multiple, currentIds, pagePhotos, publishedOnly, gift, monthPath, needsTime }: PhotoPickerProps & { onDismiss: () => void }) {
   const client = useClient({ apiVersion: "2025-02-19" });
   const { perspectiveStack } = usePerspective();
   const perspective = publishedOnly ? "published" : perspectiveStack;
@@ -71,14 +74,14 @@ function PhotoPicker({ onSelect, onDismiss, multiple, currentIds, pagePhotos, pu
   const term = useSearchTerm(search);
   const criteria = useMemo(() => {
     const result = photoCriteria({ search: term, album, category, orientation: orientation || undefined }, ordering);
-    if (publishedOnly) result.where += " && " + visiblePhoto;
+    if (publishedOnly) result.where += " && " + (gift ? giftPhotoFilter : visiblePhoto);
     if (month) {
       const { filter, params } = yearbookMonthFilter(month);
       result.where += " && " + filter;
       Object.assign(result.params, params);
     }
     return result;
-  }, [term, album, category, orientation, ordering, publishedOnly, month]);
+  }, [term, album, category, orientation, ordering, publishedOnly, gift, month]);
   const [selection, setSelection] = useState<Photo[]>([]);
   const current = new Set(currentIds);
   const pending = selection.filter((photo) => !current.has(photo._id));
@@ -272,7 +275,8 @@ function referenceData(photo: Photo, type: string, weak: boolean) {
 export function PhotoReferenceInput(props: ReferenceInputProps) {
   const current = props.value?._ref;
   const documentType = useFormValue(["_type"]);
-  const publishedOnly = galleryFeatureKeys.some(key => key === documentType);
+  const gift = documentType === "siteSettings" && props.path[0] === "photoGift";
+  const publishedOnly = gift || galleryFeatureKeys.some(key => key === documentType);
   const pagePhotos = publishedOnly || documentType === "pageContent" || props.path[0] === "aboutBio";
   return (
     <>
@@ -282,6 +286,7 @@ export function PhotoReferenceInput(props: ReferenceInputProps) {
           currentIds={current ? [getPublishedId(current)] : []}
           pagePhotos={pagePhotos}
           publishedOnly={publishedOnly}
+          gift={gift}
           monthPath={documentType === "yearbookSettings" ? [...props.path.slice(0, -1), "month"] : undefined}
           needsTime={documentType === "lightClockSettings" && props.path.at(-1) === "opening"}
           onSelect={([photo]) => {
@@ -299,6 +304,7 @@ export function PhotoReferenceInput(props: ReferenceInputProps) {
         />
       )}
       {props.renderDefault(props)}
+      {gift && current && <PhotoGiftPreview key={current} id={current} />}
     </>
   );
 }

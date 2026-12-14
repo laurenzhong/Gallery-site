@@ -464,6 +464,11 @@ export default defineConfig(async ({ mode, command, isSsrBuild }): Promise<UserC
       cmsPreloadPlugin(env.VITE_SANITY_PROJECT_ID, env.VITE_SANITY_DATASET ?? 'production', env.VITE_PAGE_CONTENT_MODE, useImageCdn, images ?? undefined),
     ],
     server: {
+      fs: {
+        // Retain Vite's built-in protections and keep private print assets off the dev server.
+        deny: ['.env', '.env.*', '*.{crt,pem,key,p12,pfx,cer,der}', '.npmrc', '.yarnrc.yml', '**/.git/**',
+          '**/server/assets/ethan/**', '**/dist-ssr/photo-gifts/**', '**/.qa/**'],
+      },
       proxy: {
         "^/gallery-media/[a-fA-F0-9]+-[0-9]+x[0-9]+\\.[a-zA-Z0-9]+(?:\\?|$)": {
           target: "https://cdn.sanity.io", changeOrigin: true,

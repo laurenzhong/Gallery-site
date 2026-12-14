@@ -127,10 +127,12 @@ function StoryEntry({
 export function AboutSection({
   aboutData = staticAboutData,
   bioContent,
+  children,
   standalone = false,
 }: {
   aboutData?: AboutData;
   bioContent?: ReactNode;
+  children?: ReactNode;
   standalone?: boolean;
 }) {
   const image = standalone ? aboutData.image : undefined;
@@ -162,6 +164,7 @@ export function AboutSection({
           {bioContent ?? aboutData.bio.map((line, index) => (
             <p key={index} className="story-about-line">{line}</p>
           ))}
+          {children}
         </div>
 
         <aside className="story-about-side">

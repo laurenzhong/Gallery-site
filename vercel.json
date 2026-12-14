@@ -3,6 +3,7 @@
   "outputDirectory": "dist",
   "regions": ["sin1"],
   "functions": {
+    "api/photo-gift.mjs": { "includeFiles": "dist-ssr/photo-gifts/*", "maxDuration": 60 },
     "api/home-speed-baseline.mjs": { "includeFiles": "{dist-ssr/photography.html,dist-ssr/archive.mjs,dist-ssr/homepage-photos.js,dist/photography-entry.json}" },
     "api/balcony.mjs": { "includeFiles": "{dist/index.html,dist-ssr/balcony-images.json,dist-ssr/entry.html,dist-ssr/archive.mjs}" },
     "api/reading.mjs": { "includeFiles": "{dist/index.html,dist-ssr/entry.html,dist-ssr/archive.mjs}" },

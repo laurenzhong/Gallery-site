@@ -5,6 +5,7 @@ import type { AboutData } from "../data/stories";
 import { internalPageHref } from "../lib/pageContentPages";
 import { photoPath } from "../lib/routes";
 import { AboutSection } from "./PhotoStory";
+import { PhotoGift } from "./PhotoGift";
 
 type AboutPhotoLinks = {
   photos: Photo[];
@@ -53,7 +54,9 @@ export function About({ aboutData, photos, onOpen }: AboutPhotoLinks & { aboutDa
 
   return (
     <article className="story-page about-page">
-      <AboutSection aboutData={aboutData} bioContent={bioContent} standalone />
+      <AboutSection aboutData={aboutData} bioContent={bioContent} standalone>
+        <PhotoGift />
+      </AboutSection>
     </article>
   );
 }
