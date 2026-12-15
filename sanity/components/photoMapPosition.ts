@@ -39,7 +39,7 @@ function changed(before: PositionedPhoto, after: PositionedPhoto) {
 }
 
 type PhotoSnapshot = MapCandidate & { _rev: string };
-type PositionEntry = { photo: PositionedPhoto; review?: MapSuggestion; point?: Coordinate; estimated?: boolean };
+type PositionEntry = { photo: PositionedPhoto; review?: MapSuggestion; point?: Coordinate; estimated?: boolean; expectedAsset?: string };
 type SuggestionEntry = PositionEntry & { review: MapSuggestion; point: Coordinate };
 
 function validReview(id: string, review?: MapSuggestion) {
@@ -84,6 +84,22 @@ export async function saveMapSuggestions(
   await savePositions(client, [...targets.values()], choice, progress);
 }
 
+// Visual search can cover a subset of the selection. Only previewed points
+// are eligible, bound to the photograph and image the editor actually saw.
+export async function saveShootingPositions(
+  client: Client, photos: MapCandidate[], pins: ReadonlyMap<string, { point: Coordinate; estimated?: boolean }>,
+  choice: PrecisionChoice, progress: (batch: PositionBatch) => void,
+) {
+  const entries = photos.flatMap(photo => {
+    const pin = pins.get(photo._id);
+    if (!pin) return [];
+    if (!photo.assetId || !validCoordinate(...pin.point)) throw Error("照片或机位无效。");
+    return [{ photo, point: pin.point, estimated: pin.estimated, expectedAsset: photo.assetId }];
+  });
+  if (!entries.length || entries.length !== pins.size) throw Error("选中的照片已变化，请重新核对。");
+  await savePositions(client, entries, choice, progress);
+}
+
 async function readPositions(client: Client, entries: PositionEntry[]) {
   const ids = entries.flatMap(({ photo, review }) =>
     review ? [photo._id, "drafts." + photo._id, review._id] : [photo._id]);
@@ -126,10 +142,11 @@ async function savePositions(
     const { photos, tasks } = snapshots;
     for (let offset = 0; offset < group.length; offset += 4) {
       const batch: PositionBatch = { saved: new Map(), failed: [], conflicts: [] };
-      await Promise.all(group.slice(offset, offset + 4).map(async ({ photo, point, review, estimated }) => {
+      await Promise.all(group.slice(offset, offset + 4).map(async ({ photo, point, review, estimated, expectedAsset }) => {
         const prior = photos.get(photo._id);
         const draft = photos.get("drafts." + photo._id);
-        if (!prior?._rev || changed(photo, prior) || (review && !currentReview(prior, draft, review, tasks.get(review._id)))) {
+        if (!prior?._rev || changed(photo, prior) || (expectedAsset && prior.assetId !== expectedAsset) ||
+          (review && !currentReview(prior, draft, review, tasks.get(review._id)))) {
           batch.conflicts.push(photo._id);
           return;
         }

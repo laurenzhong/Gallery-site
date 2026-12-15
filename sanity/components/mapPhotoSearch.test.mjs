@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { rankMapPhotos } from "./mapPhotoSearch.ts";
+import { rankMapPhotos, shootingReferences } from "./mapPhotoSearch.ts";
 
 const empty = { place: "", aliases: [], keywords: [], date: "", recent: false };
 const intent = { ...empty, place: "西贡", aliases: ["Sai Kung"], keywords: ["海边", "石阶", "海岸"], recent: true };
@@ -104,4 +104,68 @@ test("same points are collapsed, valid zero is retained and real fixes take prec
   const results = rankMapPhotos([legacy, manual], { ...empty, place: "老桥" });
   assert.deepEqual(ids(results), ["m"]);
   assert.deepEqual(results[0].point, [0, 0]);
+});
+
+const landmark = { title: "破邊洲 Po Pin Chau", point: [22.3845, 114.275] };
+const query = { ...empty, place: "破边洲", aliases: ["Po Pin Chau"] };
+const scene = { match: "likely", keywords: ["柱状节理", "海洋"] };
+const findShots = (photos, target = shot, hints = scene, places = [landmark]) =>
+  shootingReferences(photos, target, hints, query, places);
+
+test("a shooting reference takes its position and thumbnail only from a real nearby photo", () => {
+  const reference = { ...fix, title: "柱狀節理", imageUrl: "reference.jpg" };
+  const [result] = findShots([shot, reference]);
+  assert.deepEqual(result.point, point);
+  assert.notDeepEqual(result.point, landmark.point);
+  assert.equal(result.estimated, true);
+  assert.equal(result.photoId, reference._id);
+  assert.equal(result.imageUrl, reference.imageUrl);
+  assert.match(result.detail, /照片 GPS.*6 分钟.*柱状节理.*距破边洲约 320 米/);
+  assert.deepEqual(findShots([reference], shot, { ...scene, match: "unlikely" }), []);
+  assert.equal(findShots([reference], shot, { ...scene, match: "uncertain" }).length, 1);
+  assert.deepEqual(findShots([fix], shot, { ...scene, match: "uncertain" }), []);
+  assert.deepEqual(findShots([reference], shot, scene, []), []);
+  assert.deepEqual(findShots([reference], shot, scene, [{ ...landmark, title: "其他海岛" }]), []);
+  assert.equal(shootingReferences([reference], shot, scene, { ...empty, place: "香港西贡破边洲" }, [landmark]).length, 1);
+});
+
+test("a landmark centroid, distant photo, hidden photo, estimate or duplicate never supplies a camera point", () => {
+  const selected = { ...shot, assetId: "original" };
+  for (const patch of [
+    { _id: shot._id }, { _id: "versions.v.fix" }, { _id: "drafts.fix" }, { assetId: selected.assetId },
+    { imageUrl: "photo.jpg?w=200" }, { isHidden: true }, { geo: { ...geo, visibility: "private" } },
+    { geo: { ...geo, visibility: "approximate" } }, { geo: { ...geo, source: "estimated" } },
+    { geo: { ...geo, accuracyM: 250 } }, { geo: { ...geo, latitude: 99 } }, { geo: { ...geo, latitude: 28 } },
+    { geo: { ...geo, latitude: landmark.point[0], longitude: landmark.point[1] } },
+    { geo: { ...geo, longitude: landmark.point[1] } },
+  ]) assert.deepEqual(findShots([{ ...fix, ...patch }], selected), []);
+  assert.deepEqual(findShots([fix], { ...selected, geo }), []);
+  assert.deepEqual(findShots([{ ...fix, geo: undefined }]), []);
+});
+
+test("nearby times cannot override contradictory location fixes, even outside the search radius", () => {
+  const far = { ...fix, _id: "far", geo: { ...geo, latitude: 35 }, capturedLocal: "2026-04-03T23:57:00" };
+  assert.deepEqual(findShots([fix, far]), []);
+  assert.deepEqual(findShots([far, fix]), []);
+  const legacy = { ...fix, _id: "old", geo: undefined, location: "22.384, 114.27" };
+  assert.deepEqual(ids(findShots([legacy, fix])), ["fix", "old"]);
+  assert.deepEqual(ids(findShots([fix, { ...far, capturedLocal: "2026-04-04T13:00:00" }])), ["fix"]);
+  const alternatives = [0, 0.00001, 0.002, 0.004].map((offset, i) => ({
+    ...fix, _id: "p" + i, geo: { ...geo, latitude: geo.latitude + offset },
+  }));
+  assert.deepEqual(ids(findShots(alternatives)), ["p0", "p2"]);
+});
+
+test("without a clock use a same-day album or specific nearby visual evidence, never generic tags alone", () => {
+  const target = { _id: "unknown" };
+  const reference = { ...fix, title: "破邊洲", subjects: ["ocean"], geo: { ...geo, source: "manual" } };
+  assert.deepEqual(findShots([reference], target), []);
+  const similar = { ...reference, altText: "岩壁上的柱狀節理" };
+  const [result] = findShots([similar], target);
+  assert.match(result.detail, /手动定位.*柱状节理.*距破边洲/);
+  assert.doesNotMatch(result.detail, /同日|相隔/);
+  assert.deepEqual(findShots([similar], target, { ...scene, match: "uncertain" }), []);
+  assert.deepEqual(shootingReferences([similar], target, { ...scene, keywords: [] }, { ...query, keywords: scene.keywords }, [landmark]), []);
+  const album = { _id: "trip" };
+  assert.match(findShots([{ ...fix, album }], { ...target, date: "2026-04-04", album })[0].detail, /同日同相册/);
 });

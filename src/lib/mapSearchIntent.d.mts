@@ -6,6 +6,17 @@ export type MapSearchIntent = {
   recent: boolean;
 };
 export type SearchTime = { assetId: string; capturedAt: string };
+export type MapSearchShot = {
+  index: number;
+  clue: string;
+  match: "likely" | "uncertain" | "unlikely";
+  viewpoints: string[];
+  keywords: string[];
+};
+export type SearchPhotoRef = { photoId: string; assetId: string };
+export const searchPhotoLimit: number;
+export function searchPhotos(values: unknown): SearchPhotoRef[] | null;
+export function searchShots(values: unknown, count: number, intent: MapSearchIntent): MapSearchShot[] | null;
 export const searchPrefix: string;
 export const searchType: string;
 export const searchExpiry: number;

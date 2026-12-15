@@ -8,6 +8,8 @@ export type PlaceResult = {
   url?: string;
   provider?: "osm" | "wiki";
   estimated?: boolean;
+  osmTag?: string;
+  viewpointOfLandmark?: true;
 };
 type Page = {
   title: string;
@@ -100,6 +102,19 @@ export async function searchPlaces(input: string, signal: AbortSignal): Promise<
   return results;
 }
 
+// Some OSM features are indexed only in their local script. Keep this
+// conversion scoped to Hong Kong queries and comparisons of map labels.
+const traditional: Record<string, string> = {
+  区:"區", 贡:"貢", 边:"邊", 岛:"島", 湾:"灣", 屿:"嶼", 顶:"頂", 龙:"龍", 维:"維", 亚:"亞",
+  观:"觀", 点:"點", 臺:"台", 检:"檢", 捡:"撿", 猪:"豬", 号:"號", 东:"東", 坝:"壩", 标:"標", 万:"萬",
+  库:"庫", 麦:"麥", 径:"徑", 风:"風", 园:"園", 广:"廣", 门:"門", 长:"長", 桥:"橋", 楼:"樓", 灯:"燈",
+  头:"頭", 码:"碼", 滨:"濱", 滩:"灘", 铁:"鐵", 县:"縣", 镇:"鎮",
+};
+
+export function mapLabel(text: string) {
+  return Array.from(text, c => traditional[c] ?? c).join("");
+}
+
 // Photon indexes local OSM names. Separate a city from a landmark, leaving
 // the landmark intact (for example, 京都 清水寺 rather than 京都 清水 寺).
 function mapQuery(term: string) {
@@ -111,10 +126,9 @@ function mapQuery(term: string) {
     }
   }
   // Use the local script for Hong Kong without changing names in other cities.
-  if (/^香港|^西贡[区區]$|^维多利亚港$|^维港$|^太平山顶$/.test(query)) {
-    query = query.replace(/西贡区?/g, name => name.length === 3 ? "西貢區" : "西貢")
-      .replace(/维多利亚港|维港/g, "維多利亞港").replace(/太平山顶/g, "太平山頂")
-      .replace(/九龙/g, "九龍").replace(/大屿山/g, "大嶼山").replace(/湾仔/g, "灣仔");
+  if (/^香港|^西[贡貢](?:[区區]| |破[边邊]洲)|^维多利亚港$|^维港$|^太平山顶$|^破[边邊]洲/.test(query)) {
+    query = mapLabel(query).replace(/維港/g, "維多利亞港")
+      .replace(/^(香港 ?)?(西貢區?)(?=\p{Script=Han}{2,})/u, "$1$2 ");
   }
   return query;
 }
@@ -123,7 +137,7 @@ type Feature = {
   properties?: Record<string, unknown>;
   geometry?: { type?: string; coordinates?: unknown };
 };
-function osmPlaces(features: Feature[]) {
+function osmPlaces(features: Feature[], limit: number) {
   const results: PlaceResult[] = [];
   for (const feature of features) {
     const props = feature?.properties;
@@ -138,17 +152,18 @@ function osmPlaces(features: Feature[]) {
     const url = kind && typeof props.osm_id === "number" && Number.isSafeInteger(props.osm_id) && props.osm_id > 0
       ? `https://www.openstreetmap.org/${kind}/${props.osm_id}` : undefined;
     if (results.some(item => (url && item.url === url) || (item.point[0] === lat && item.point[1] === lng))) continue;
-    results.push({ provider: "osm", title, point: [lat, lng], detail: [...new Set(area)].join(" · "), url });
-    if (results.length === 5) break;
+    const osmTag = typeof props.osm_key === "string" && typeof props.osm_value === "string"
+      ? props.osm_key + ":" + props.osm_value : undefined;
+    results.push({ provider: "osm", title, point: [lat, lng], detail: [...new Set(area)].join(" · "), url,
+      ...(osmTag && { osmTag }) });
+    if (results.length === limit) break;
   }
   return results;
 }
 
-async function photon(query: string, signal: AbortSignal) {
-  const cached = mapCache.get(query);
+async function fetchPhoton(url: URL, signal: AbortSignal, limit: number) {
+  const cached = mapCache.get(url.href);
   if (cached) return cached;
-  const url = new URL("https://photon.komoot.io/api/");
-  url.search = new URLSearchParams({ q: query, limit: "8", lang: /\p{Script=Latin}/u.test(query) ? "en" : "default" }).toString();
   try {
     signal.throwIfAborted();
     const response = await fetch(url, {
@@ -158,13 +173,37 @@ async function photon(query: string, signal: AbortSignal) {
     const data = await response.json();
     signal.throwIfAborted();
     if (!Array.isArray(data?.features)) return;
-    const results = osmPlaces(data.features);
-    remember(mapCache, query, results);
+    const results = osmPlaces(data.features, limit);
+    remember(mapCache, url.href, results);
     return results;
   } catch {
     // A provider outage can use the encyclopedia. Caller aborts are checked below.
     return;
   }
+}
+
+function photon(query: string, signal: AbortSignal) {
+  const url = new URL("https://photon.komoot.io/api/");
+  url.search = new URLSearchParams({ q: query, limit: "8", lang: /\p{Script=Latin}/u.test(query) ? "en" : "default" }).toString();
+  return fetchPhoton(url, signal, 5);
+}
+
+export const viewpointRadiusKm = 2;
+
+// Only the location of a public map result may be used here. Do not use
+// photo coordinates, user-entered coordinates or model-provided locations.
+export async function nearbyMapViewpoints(landmark: PlaceResult, signal: AbortSignal) {
+  signal.throwIfAborted();
+  if (!landmark.provider || !landmark.url || !validCoordinate(...landmark.point)) return [];
+  const url = new URL("https://photon.komoot.io/reverse");
+  const [lat, lon] = landmark.point;
+  url.search = new URLSearchParams({
+    lat: String(lat), lon: String(lon), radius: String(viewpointRadiusKm), limit: "12", lang: "default",
+    osm_tag: "tourism:viewpoint",
+  }).toString();
+  const results = await fetchPhoton(url, AbortSignal.any([signal, AbortSignal.timeout(4000)]), 12);
+  signal.throwIfAborted();
+  return results ?? [];
 }
 
 // Only called on explicit submit. The two spellings of 西贡 return distinct

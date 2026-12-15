@@ -18,6 +18,7 @@ const traditional: Record<string, string> = {
   島:"岛", 後:"后", 東:"东", 廣:"广", 龍:"龙", 長:"长", 橋:"桥", 燈:"灯", 頭:"头", 碼:"码",
   濱:"滨", 灘:"滩", 雲:"云", 霧:"雾", 陽:"阳", 陰:"阴", 樓:"楼", 樹:"树", 鎮:"镇", 裏:"里",
   維:"维", 亞:"亚", 頂:"顶", 嶼:"屿", 澗:"涧", 葉:"叶", 園:"园", 連:"连", 遠:"远", 鐵:"铁",
+  狀:"状", 節:"节", 蝕:"蚀", 巖:"岩", 斷:"断", 懸:"悬",
 };
 const fold = (text = "") => Array.from((text || "").normalize("NFKC").toLowerCase(), c => traditional[c] ?? c)
   .join("").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
@@ -168,4 +169,86 @@ export function rankMapPhotos(
     seen.add(key);
     return [place];
   }).slice(0, 6);
+}
+
+// A landmark is what the camera looked at. Only another photograph can supply
+// a camera position here, and even then it is just a candidate for review.
+export function shootingReferences(
+  photos: readonly SearchPhoto[], selected: SearchPhoto,
+  shot: { keywords: string[]; match: "likely" | "uncertain" | "unlikely" },
+  intent: MapSearchIntent, landmarks: readonly Place[],
+): PhotoPlace[] {
+  if ((shot.match !== "likely" && shot.match !== "uncertain") || !intent.place) return [];
+  const names = [intent.place, ...intent.aliases].map(fold).filter(name => name.length >= 2);
+  const centers = landmarks.filter(place => {
+    const title = fold(place.title);
+    const local = title.replace(/^(\p{Script=Han}+) [a-z ]+$/u, "$1");
+    return validCoordinate(...place.point) && names.some(name =>
+      contains(title, name) || (local.length >= 3 && name.endsWith(local)));
+  });
+  if (!centers.length) return [];
+  const target = entry(selected, names);
+  const image = selected.imageUrl?.split("?")[0];
+  const observed = new Set(terms(shot.keywords).map(group => group[0]));
+  const groups = terms([...shot.keywords, ...intent.keywords]).filter(group => !group.some(word => names.includes(word)));
+  const observations = photos.flatMap(photo => {
+    const geo = photo.geo;
+    const accuracy = geo?.accuracyM ?? 0;
+    if (!photo._id || photo._id === selected._id || /^(drafts|versions)\./.test(photo._id) ||
+      (selected.assetId && photo.assetId === selected.assetId) || (image && image === photo.imageUrl?.split("?")[0]) ||
+      photo.isHidden || geo?.visibility === "private" || geo?.visibility === "approximate" ||
+      geo?.source === "estimated" || !Number.isFinite(accuracy) || accuracy < 0 || accuracy > 100) return [];
+    const legacy = !geo?.source && geo?.latitude == null && geo?.longitude == null &&
+      /^\s*-?\d+(?:\.\d+)?\s*[,，\s]\s*-?\d+(?:\.\d+)?\s*$/.test(photo.location ?? "");
+    if (!legacy && !((geo?.source === "manual" || geo?.source === "exif") && validCoordinate(geo.latitude, geo.longitude))) return [];
+    const row = entry(photo, names);
+    const point = row.point;
+    if (!point || (target.point && km(target.point, point) < 0.005)) return [];
+    const distance = Math.min(...centers.map(place => km(point, place.point)));
+    // Reject points copied from the landmark pin, including rounded copies.
+    if (distance < Math.max(0.04, accuracy / 1000)) return [];
+    return [{ row, point, distance, legacy, minutes: Math.abs(row.time - target.time) / 60_000 }];
+  });
+
+  // Check conflicting fixes before removing observations far from the landmark.
+  const gap = observations.reduce((min, obs) => obs.minutes < min ? obs.minutes : min, Infinity);
+  const timed = gap <= 45;
+  const peers = observations.filter(obs => timed ? obs.minutes <= Math.min(gap + 12, 45)
+    : target.day === obs.row.day && !Number.isFinite(obs.minutes));
+  if (peers.some(obs => obs.distance > 3 || km(obs.point, peers[0].point) > 2)) return [];
+  const candidates = (peers.length ? peers : observations).flatMap(obs => {
+    const { row, point, distance, legacy, minutes } = obs;
+    const { photo, text } = row;
+    const album = sameAlbum(selected, photo);
+    const shared = groups.flatMap(group => {
+      const word = group.find(term => text.some(field => contains(field, term)));
+      return word ? [{ word, specific: observed.has(group[0]) && !broad.has(group[0]) }] : [];
+    });
+    const scene = shared.some(hit => hit.specific);
+    const named = row.area >= 0 && row.area !== 3;
+    if (timed) {
+      if (shot.match === "uncertain" && (minutes > 12 || (!scene && !named && !album))) return [];
+      if (minutes > 20 && !scene && !named && !album) return [];
+    } else {
+      if (shot.match !== "likely" || legacy || distance > 1.5) return [];
+      if (peers.length ? !album && !scene : !scene || (!named && shared.length < 2)) return [];
+    }
+    const time = timed ? minutes < 1 ? "相隔不足一分钟" : "相隔约 " + Math.round(minutes) + " 分钟"
+      : peers.length ? album ? "同日同相册" : "同日拍摄" : "";
+    const where = distance < 1 ? Math.round(distance * 100) * 10 + " 米" : distance.toFixed(1) + " 公里";
+    const source = legacy ? "旧照片坐标" : photo.geo?.source === "exif" ? "照片 GPS" : "手动定位";
+    const detail = [source, time, shared.slice(0, 2).map(hit => hit.word).join("、"), "距" + intent.place + "约 " + where]
+      .filter(Boolean).join(" · ");
+    const score = (timed ? minutes : 0) + (legacy ? 5 : 0) - Number(album) - Number(named) - Math.min(3, shared.length);
+    return [{ score, place: {
+      title: photo.title || photo.spot || photo.sourceFilename || "图库参考照片",
+      detail, point, photoId: photo._id, imageUrl: photo.imageUrl, estimated: true,
+    } }];
+  }).sort((a, b) => a.score - b.score || a.place.photoId.localeCompare(b.place.photoId));
+  const results: PhotoPlace[] = [];
+  for (const { place } of candidates) {
+    if (km(place.point, candidates[0].place.point) > 2) return [];
+    if (results.length < 2 && !results.some(other => km(other.point, place.point) < 0.03)) results.push(place);
+  }
+  return results;
 }

@@ -217,11 +217,12 @@ function modelError(status) {
   return `AI 服务未能处理图片（${status}），可以在照片库重试。`;
 }
 
-async function requestModel({ endpoint, model: primaryModel, retryModel, detail }, request, parseResult) {
+async function requestModel({ endpoint, model: primaryModel, retryModel, detail }, request, parseResult, checkRetry) {
   const key = env("OPENAI_API_KEY");
   if (!key) throw new Error("AI 服务尚未配置，照片已保存。");
 
   for (let attempt = 0; ; attempt += 1) {
+    if (attempt && checkRetry) await checkRetry();
     const model = attempt === 0 ? primaryModel : retryModel;
     // Leave room for the retry and the Sanity writes within the 60s function limit.
     const signal = AbortSignal.timeout(detail === "high" && attempt === 0 ? 25_000 : 20_000);
@@ -544,10 +545,12 @@ export default async function handler(req, res) {
     if (payload.action === "parseMapSearch") {
       res.setHeader("Cache-Control", "private, no-store");
       try {
+        const route = photoModelRoute("vision");
         const result = await parseMapSearch(payload, {
-          query: sanityQuery, claim: claimRequest, dataset,
+          query: sanityQuery, claim: claimRequest, dataset, detail: route.detail,
+          project: env("SANITY_STUDIO_PROJECT_ID", env("VITE_SANITY_PROJECT_ID")),
           captureTimes: () => mapSearchTimes(sanityQuery),
-          ask: (request, parse) => requestModel(photoModelRoute("vision"), request, parse),
+          ask: (request, parse, checkRetry) => requestModel(route, request, parse, checkRetry),
         });
         return result ? json(res, 200, result) : json(res, 409, { status: "expired" });
       } catch {

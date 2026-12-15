@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { Patch, Transaction } from "@sanity/client";
 import { evaluate, parse } from "groq-js";
-import { photoCoordinate, reusablePoint, saveMapSuggestions, savePhotoPositions } from "./photoMapPosition.ts";
+import { photoCoordinate, reusablePoint, saveMapSuggestions, savePhotoPositions, saveShootingPositions } from "./photoMapPosition.ts";
 
 function fixture(photos) {
   const docs = new Map(photos.map(photo => [photo._id, { ...structuredClone(photo), _rev: "1" }]));
@@ -48,6 +48,25 @@ test("using a search estimate keeps its origin even when the map displays the ex
   const { client, docs } = fixture(photos);
   await savePhotoPositions(client, photos, [31, 114], "exact", () => {}, undefined, true);
   assert.deepEqual(docs.get("photo").geo, { latitude: 31, longitude: 114, source: "estimated", visibility: "exact" });
+});
+
+test("visual preview only saves supported photos, protects a replaced image and keeps per-photo edits", async () => {
+  const photos = ["a", "b", "c", "d"].map(_id => ({ _id, assetId: "image-" + _id }));
+  const { client, attempts, docs } = fixture(photos);
+  docs.get("c").assetId = "different";
+  const batches = [];
+  const pins = new Map([
+    ["a", { point: [22.358285, 114.3773846], estimated: true }],
+    ["b", { point: [22.35824, 114.37751] }],
+    ["c", { point: [22.358285, 114.3773846], estimated: true }],
+  ]);
+  await saveShootingPositions(client, photos, pins, "keep", batch => batches.push(batch));
+  assert.deepEqual(attempts, ["a", "b"]);
+  assert.deepEqual(batches[0].conflicts, ["c"]);
+  assert.equal(docs.get("a").geo.source, "estimated");
+  assert.equal(docs.get("b").geo.source, "manual");
+  assert.deepEqual(photoCoordinate(docs.get("b")), pins.get("b").point);
+  assert.equal(docs.get("d").geo, undefined);
 });
 
 test("a precision-only update retains the original EXIF point, accuracy and source", async () => {

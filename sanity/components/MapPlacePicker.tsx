@@ -5,24 +5,28 @@ import { rankMapPhotos, type PhotoPlace, type SearchPhoto } from "./mapPhotoSear
 import { searchMapPlaces, type PlaceResult } from "./mapPlaceSearch";
 import { parseMapSearch, type MapSearchIntent } from "./mapSearchRequest";
 
+import { findShootingPoints, searchable, type Analysis, type SelectionPhoto, type ShootingResults } from "./mapShootingSearch";
+
 type Props = {
   client: SanityClient;
   nearby: PlaceResult[];
   photos: readonly SearchPhoto[];
-  selected?: SearchPhoto;
+  selectedPhotos?: readonly SelectionPhoto[];
+  onQuery?: (value: string) => void;
+  inspect?: (landmark?: PlaceResult, viewpoint?: PlaceResult) => void;
+  selectShots?: (place: PlaceResult, ids: string[]) => void;
   morePhotos: boolean;
   disabled: boolean;
   select: (place: PlaceResult) => void;
 };
 
-type SearchMode = "place" | "description";
 type Clues = Awaited<ReturnType<typeof parseMapSearch>>;
 const normalize = (text: string) => text.toLowerCase().replace(/[\s·,，、]/g, "");
 
 // The suggestion changes the submit button, never dispatches a request while typing.
-function suggestedMode(input: string): SearchMode {
+function isDescription(input: string) {
   return /上次|最近|那次|那天|那张|那段|那条|拍到|拍过|拍的|拍摄|我在|我的|旅行时|的地方|的照片|找一|有.{1,10}的|(?:19|20)\d{2}(?:年|[-/])|\b(?:last time|last trip|where I|with a|photo of|I took)\b/i.test(input) ||
-    (input.match(/\p{Script=Han}/gu)?.length ?? 0) >= 12 ? "description" : "place";
+    (input.match(/\p{Script=Han}/gu)?.length ?? 0) >= 12;
 }
 
 function photoResults(photos: readonly SearchPhoto[], selected: SearchPhoto | undefined, clues: Clues, places: PlaceResult[]) {
@@ -59,29 +63,78 @@ function PlaceRows({ items, disabled, pick }: {
   });
 }
 
-export function MapPlacePicker({ client, nearby, photos, morePhotos, selected, disabled, select }: Props) {
-  const pending = useRef<AbortController | null>(null);
-  const field = useRef<HTMLInputElement>(null);
+function ShotResults({ result, disabled, choose, inspect }: {
+  result: ShootingResults; disabled: boolean;
+  choose: (place: PlaceResult, ids: string[]) => void;
+  inspect: Props["inspect"];
+}) {
+  const labels = { likely: "符合", uncertain: "待核对", unlikely: "不太符合" };
+  const indices = new Map(result.shots.map(({ photo }, i) => [photo._id, i + 1]));
+  return <>
+    <div className="gm-shots">
+      {result.shots.map(({ photo, shot }, i) => <div key={photo._id} className="gm-shot">
+        {photo.imageUrl && <img width={52} height={42} alt="" loading="lazy"
+          src={photo.imageUrl + "?w=144&h=112&fit=crop&auto=format"} />}
+        <span><strong>{i + 1} · {photo.title || photo.sourceFilename || "未命名照片"}</strong>
+          <small>{labels[shot.match]}{shot.clue && " · " + shot.clue}</small></span>
+      </div>)}
+    </div>
+    {result.options.length > 0 && <h3>可能的拍摄点 · 点击预览，保存前可微调</h3>}
+    {result.options.map(({ place, ids, reason }) => {
+      const scope = ids.length === result.shots.length ? ids.length + " 张" :
+        "第 " + ids.map(id => indices.get(id)).join("、") + " 张";
+      const item = { ...place, detail: [scope, reason, place.detail].filter(Boolean).join(" · ") };
+      return <PlaceRows key={place.point.join("/") + reason} items={[item]} disabled={disabled}
+        pick={() => choose(place, ids)} />;
+    })}
+    {!result.options.length && !result.problem && <p role="status">
+      没有足够线索确定拍摄点。可查看地标周边，在地图上手动选点。
+    </p>}
+    {result.landmarks.length > 0 && <div className="gm-landmarks">
+      <small>地标仅供对照</small>
+      {result.landmarks.slice(0, 3).map(place =>
+        <button key={place.point.join("/")} type="button" className="gm-link" disabled={disabled}
+          onClick={() => inspect?.(place)}>查看{place.title}</button>)}
+    </div>}
+  </>;
+}
+
+export function MapPlacePicker(props: Props) {
+  // Preserve the query, but never carry visual results between selections.
   const [input, setInput] = useState("");
-  const [preferred, setPreferred] = useState<SearchMode>();
-  const mode = preferred ?? suggestedMode(input);
-  const description = mode === "description";
+  const key = JSON.stringify(props.selectedPhotos?.map(p =>
+    [p._id, p.assetId, p.aiEnabled, p.isHidden, p.geo?.visibility, p.date, p.capturedLocal]));
+  return <SearchBox key={key} {...props} input={input} setInput={value => {
+    setInput(value);
+    props.onQuery?.(value);
+  }} />;
+}
+
+function SearchBox({ client, nearby, photos, morePhotos, selectedPhotos = [], disabled, select, selectShots,
+  inspect, input, setInput }: Props & { input: string; setInput: (value: string) => void }) {
+  const pending = useRef<AbortController | null>(null);
+  const batches = useRef(new Map<number, Analysis>());
+  const eligible = searchable(selectedPhotos);
+  const vision = eligible.length > 0;
+  const skipped = selectedPhotos.length - eligible.length;
+  const description = !vision && isDescription(input);
   const [online, setOnline] = useState<PlaceResult[]>();
   const [clues, setClues] = useState<Clues>();
+  const [shots, setShots] = useState<ShootingResults>();
   const [progress, setProgress] = useState("");
   const [error, setError] = useState("");
   const [open, setOpen] = useState(false);
   const term = normalize(input);
-  const local = useMemo(() => term && !description
-    ? nearby.filter(item => normalize(item.title).includes(term)).slice(0, 4) : [], [term, description, nearby]);
+  const local = useMemo(() => term && !description && !vision
+    ? nearby.filter(item => normalize(item.title).includes(term)).slice(0, 4) : [], [term, description, vision, nearby]);
   const references = useMemo(() => {
-    if (!clues && (description || term.length < 2)) return [];
-    const matched = photoResults(photos, selected, clues ?? namedPlace(input), online ?? []);
+    if (vision || (!clues && (description || term.length < 2))) return [];
+    const matched = photoResults(photos, undefined, clues ?? namedPlace(input), online ?? []);
     return matched.filter(item => !local.some(place =>
       place.point[0] === item.point[0] && place.point[1] === item.point[1])).slice(0, 4);
-  }, [clues, photos, selected, online, local, term, description, input]);
+  }, [clues, photos, online, local, term, description, input, vision]);
 
-  useEffect(() => () => pending.current?.abort(), []);
+  useEffect(() => () => { pending.current?.abort(); inspect?.(); }, [inspect]);
   function stop() {
     pending.current?.abort();
     pending.current = null;
@@ -89,25 +142,17 @@ export function MapPlacePicker({ client, nearby, photos, morePhotos, selected, d
   }
   function reset() {
     stop();
+    batches.current.clear();
     setOnline(undefined);
     setClues(undefined);
+    setShots(undefined);
+    inspect?.();
     setError("");
-  }
-  function changeMode(next: SearchMode) {
-    if (next !== mode) {
-      if (next === "place" && clues?.place) setInput(clues.place);
-      reset();
-    }
-    setPreferred(next);
-    setOpen(true);
-    field.current?.focus();
   }
   async function submit() {
     const text = input.trim();
     if (!text || pending.current || disabled) return;
-    // Reopening the same results or retrying a failed map provider must not
-    // spend another model call. Editing the text or mode clears the clues.
-    if (online && !error && (online.length || references.length)) {
+    if (!error && (shots || (online && (online.length || references.length)))) {
       setOpen(true);
       return;
     }
@@ -118,6 +163,14 @@ export function MapPlacePicker({ client, nearby, photos, morePhotos, selected, d
     pending.current = controller;
     setOpen(true);
     try {
+      if (vision) {
+        const result = await findShootingPoints(client, text, eligible, photos, signal, batches.current, setProgress);
+        if (signal.aborted) return;
+        setShots(result);
+        setError(result.problem || "");
+        inspect?.(result.landmarks[0], result.options[0]?.place);
+        return;
+      }
       setProgress(description ? "AI 正在提取地名、时间和画面线索…" : "正在搜索地图…");
       const intent: Clues = clues ?? (description ? await parseMapSearch(client, text, signal) : namedPlace(text));
       if (signal.aborted) return;
@@ -126,7 +179,6 @@ export function MapPlacePicker({ client, nearby, photos, morePhotos, selected, d
         setOnline([]);
         return;
       }
-      // A description search sends just the validated place name to maps.
       setProgress("正在查询地图上的「" + intent.place + "」…");
       const results = await searchMapPlaces(intent.place, signal);
       if (!signal.aborted) setOnline(results);
@@ -150,21 +202,14 @@ export function MapPlacePicker({ client, nearby, photos, morePhotos, selected, d
   }
   const results = local.length + references.length + (online?.length ?? 0);
   const terms = description && clues ? searchTerms(clues) : [];
-  const hasMap = online?.some(place => place.provider === "osm");
-  const hasWiki = online?.some(place => place.provider === "wiki");
+  const providers = [...online ?? [], ...shots?.landmarks ?? [], ...shots?.options.map(item => item.place) ?? []];
+  const hasMap = providers.some(place => "provider" in place && place.provider === "osm");
+  const hasWiki = providers.some(place => "provider" in place && place.provider === "wiki");
   return <div className="gm-search" role="search" aria-label="查找拍摄地点"
     onKeyDown={event => { if (event.key === "Escape") close(); }}>
-    <div className="gm-between">
-      <div className="gm-search-modes" role="group" aria-label="地点搜索方式">
-        <button type="button" aria-pressed={!description} disabled={disabled} onClick={() => changeMode("place")}>搜地名</button>
-        <button type="button" aria-pressed={description} disabled={disabled} onClick={() => changeMode("description")}>AI 描述找地点</button>
-      </div>
-      {!open && results > 0 && <button type="button" className="gm-link" disabled={disabled} onClick={() => setOpen(true)}>
-        查看候选地点 ({results})</button>}
-    </div>
     <div className="gm-inline">
-      <input ref={field} type="search" placeholder={description ? "如上次在西贡海边有石阶的地方" : "地名或地标，如京都清水寺"}
-        value={input} maxLength={searchLimit} disabled={disabled} aria-label={description ? "描述拍摄地点" : "搜索地名或地标"}
+      <input type="search" placeholder={vision ? "输入地名，如破边洲" : "输入地名、画面描述或照片名"}
+        value={input} maxLength={searchLimit} disabled={disabled} aria-label="查找拍摄地点"
         autoComplete="off" onFocus={() => setOpen(true)}
         onKeyDown={event => {
           if (event.key !== "Enter" || event.nativeEvent.isComposing || event.keyCode === 229) return;
@@ -175,19 +220,23 @@ export function MapPlacePicker({ client, nearby, photos, morePhotos, selected, d
           const value = event.currentTarget.value;
           reset();
           setInput(value);
-          if (!value) setPreferred(undefined);
           setOpen(true);
         }} />
       {progress ? <button type="button" onClick={close}>停止</button> :
         <button type="button" className="gm-primary" disabled={!input.trim() || disabled} onClick={() => void submit()}>
-          {description ? "AI 查找" : "搜地图"}</button>}
+          {vision ? "找拍摄点" : description ? "AI 查找" : "搜地图"}</button>}
     </div>
-    <small>{description
-      ? "仅将描述发给 AI，可能产生费用。提取的地名会发给 Photon，必要时查维基百科。照片和行程在图库内比对。"
-      : "输入时先查图库。搜地图会将地名发送给 Photon，无结果时再查维基百科。"}</small>
-    {open && (!!results || online || error || progress) && <div className="gm-results">
+    <small>{vision
+      ? "将结合 " + eligible.length + " 张照片查找拍摄点。AI 仅接收输入文字和去除元数据的缩略图，可能产生费用。地图服务只查询公共地名及其周边。"
+      : description ? "仅将描述发给 AI，可能产生费用。地图服务只查询提取出的公共地名。"
+      : "输入时先查图库。搜地图会将地名发送给 Photon，无结果时再查维基百科。"}
+      {skipped > 0 && " 已跳过 " + skipped + " 张隐藏、私有、关闭 AI 或缺少素材的照片。"}</small>
+    {!open && (shots || results > 0) && <button type="button" className="gm-link" disabled={disabled}
+      onClick={() => setOpen(true)}>查看候选地点</button>}
+    {open && (!!results || online || shots || error || progress) && <div className="gm-results">
       <div className="gm-between">
-        <strong>{progress ? "查找地点" : results ? "选择候选地点，在地图上核对" : "地点搜索"}</strong>
+        <strong>{progress ? "查找地点" : shots ? "已识别 " + shots.shots.length + " 张照片" :
+          results ? "选择候选地点，在地图上核对" : "地点搜索"}</strong>
         <button type="button" className="gm-link" onClick={close}>收起</button>
       </div>
       {terms.length > 0 && <div className="gm-clues" aria-label="识别到的检索条件">
@@ -195,13 +244,15 @@ export function MapPlacePicker({ client, nearby, photos, morePhotos, selected, d
       </div>}
       {progress && <small role="status">{progress}</small>}
       {error && <small role="alert">{error}</small>}
-      {results > 0 && <div className="gm-candidates">
+      {(!!shots || results > 0) && <div className="gm-candidates">
+        {shots && <ShotResults result={shots} disabled={disabled || !!progress} inspect={inspect}
+          choose={(place, ids) => { close(); selectShots?.(place, ids); }} />}
         {(local.length > 0 || references.length > 0) && <>
           <h3>图库与行程</h3>
           <PlaceRows items={[...local, ...references]} pick={pick} disabled={disabled} />
         </>}
-        {hasMap && <h3>地图地点</h3>}
-        {hasWiki && <h3>维基百科地点</h3>}
+        {hasMap && !shots && <h3>地图地点</h3>}
+        {hasWiki && !shots && <h3>维基百科地点</h3>}
         {online && <PlaceRows items={online} pick={pick} disabled={disabled} />}
       </div>}
       {online && !results && <p role="status">{description

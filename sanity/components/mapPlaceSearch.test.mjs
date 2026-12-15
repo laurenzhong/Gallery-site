@@ -77,11 +77,18 @@ test("map search requests only a place name and reuses verified coordinates in l
   assert.deepEqual(await searchMapPlaces("  京都， 清水寺  ", signal), places);
   await searchMapPlaces("香港西贡", signal);
   await searchMapPlaces("香港维多利亚港", signal);
+  await searchMapPlaces("破边洲", signal);
+  await searchMapPlaces("破邊洲", signal);
+  await searchMapPlaces("香港西贡破边洲", signal);
+  await searchMapPlaces("破边洲观景台", signal);
   await searchMapPlaces("Tokyo Tower", signal);
   assert.deepEqual(calls.map(({ url }) => Object.fromEntries(url.searchParams)), [
     { q: "京都 清水寺", limit: "8", lang: "default" },
     { q: "香港 西貢", limit: "8", lang: "default" },
     { q: "香港 維多利亞港", limit: "8", lang: "default" },
+    { q: "破邊洲", limit: "8", lang: "default" },
+    { q: "香港 西貢 破邊洲", limit: "8", lang: "default" },
+    { q: "破邊洲觀景台", limit: "8", lang: "default" },
     { q: "Tokyo Tower", limit: "8", lang: "en" },
   ]);
   for (const { url, init } of calls) {

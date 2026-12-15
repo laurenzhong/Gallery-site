@@ -43,7 +43,7 @@ function fixture(t, jobs = []) {
     Object.assign(job, { status: "complete", intent, _rev: randomUUID() });
     return Response.json({ status: "complete" });
   });
-  state.run = (text = input) => parseMapSearch(client, text, state.controller.signal);
+  state.run = (text = input, photos) => parseMapSearch(client, text, state.controller.signal, photos);
   return state;
 }
 
@@ -130,4 +130,58 @@ test("double-click is ignored and an aborted search clears its own queued text u
   assert.equal(state.reads.at(-1).signal.aborted, false);
   await assert.rejects(state.run(), { name: "AbortError" });
   assert.deepEqual(state.calls.map(call => call.method), ["HEAD", "POST"]);
+});
+
+const photos = Array.from({ length: 6 }, (_, i) => ({
+  _id: "photo-" + i, assetId: "image-" + String(i).padStart(40, "b") + "-24x36-jpg",
+  title: "PRIVATE", geo: { latitude: 22, longitude: 114 }, capturedLocal: "PRIVATE-TIME",
+}));
+const shot = index => ({
+  index, clue: "沿海小径通向开阔的岩壁。", match: "likely", viewpoints: ["東壩觀景點"], keywords: ["岩壁"],
+});
+
+test("selected photos queue only ordered IDs, return independently validated shots and leave no selection behind", async t => {
+  const state = fixture(t);
+  state.onPost = job => {
+    Object.assign(job, {
+      status: "complete", intent, captureTimes: [time],
+      shots: photos.map((_, i) => ({ ...shot(i), viewpoints: ["西贡", "Sai Kung", "東壩觀景點"], latitude: 24 })).reverse(),
+    });
+    return Response.json({ status: "complete" });
+  };
+  const result = await state.run(input, photos);
+  assert.deepEqual(result, { ...intent, shots: photos.map((_, i) => shot(i)), captureTimes: [time] });
+  const queued = state.writes[0];
+  assert.deepEqual(queued.photos, photos.map(({ _id, assetId }) => ({ photoId: _id, assetId })));
+  assert.equal(queued.photosRunId, queued.runId);
+  assert.doesNotMatch(JSON.stringify(queued), /PRIVATE|latitude|longitude/);
+  assert.deepEqual(JSON.parse(state.calls[1].body), { action: "parseMapSearch", id: queued._id, runId: queued.runId });
+  assert.deepEqual(Object.keys(state.jobs[0]).sort(), ["_id", "_rev", "_type", "_updatedAt", "status"]);
+  const next = await state.run(input, []);
+  assert.equal(next.shots, undefined);
+  assert.ok(state.writes[2].unset.includes("photos"));
+  assert.ok(state.writes[2].unset.includes("photosRunId"));
+});
+
+test("reject oversized, repeated or invalid selections before creating a task", async t => {
+  const state = fixture(t);
+  for (const selection of [
+    [...photos, photos[0]], [photos[0], photos[0]], [photos[0], { ...photos[0], _id: "copy" }],
+    [{ ...photos[0], _id: "drafts.photo" }], [{ ...photos[0], assetId: "bad-image" }], [null],
+  ]) await assert.rejects(state.run(input, selection), /最多分析/);
+  assert.deepEqual(state.calls, []);
+  assert.deepEqual(state.writes, []);
+});
+
+test("never associate a missing, duplicated or wrong photo index with a selected image", async t => {
+  const state = fixture(t);
+  for (const shots of [undefined, [shot(0)], [shot(0), shot(0)], [shot(0), shot(2)]]) {
+    state.onPost = job => {
+      Object.assign(job, { status: "complete", intent, shots });
+      return Response.json({ status: "complete", shots: [shot(0), shot(1)] });
+    };
+    await assert.rejects(state.run(input, photos.slice(0, 2)), /无法分析/);
+    assert.equal(state.jobs[0].photos, undefined);
+    assert.equal(state.jobs[0].shots, undefined);
+  }
 });

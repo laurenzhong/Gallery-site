@@ -89,7 +89,8 @@ test("the fixed structured request gets only the typed text, timestamps stay in 
       { ...time, assetId: "invalid" }, { ...time, private: "NEVER-SENT" }, time],
   });
   assert.deepEqual(result, { status: "complete" });
-  assert.deepEqual(claims, [[{ _id: payload.id, _rev: document._rev, input }, "fixture", ["input", "intent", "captureTimes"]]]);
+  assert.deepEqual(claims, [[{ _id: payload.id, _rev: document._rev, input, photos: null, photosRunId: null },
+    "fixture", ["input", "intent", "captureTimes", "photos", "photosRunId", "shots"]]]);
   assert.equal(requests.length, 1);
   const request = requests[0];
   assert.equal(request.store, false);

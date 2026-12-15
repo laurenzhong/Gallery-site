@@ -57,7 +57,7 @@ function eligible(rows, photoId, job, project, dataset) {
   return photo;
 }
 
-async function thumbnail(url, detail) {
+export async function thumbnail(url, detail) {
   const high = detail === "high";
   const edge = high ? 1400 : 768;
   const response = await fetch(url + `?w=${edge}&h=${edge}&fit=max&fm=jpg` + (high ? "&q=90" : ""), {
