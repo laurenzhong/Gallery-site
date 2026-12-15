@@ -319,6 +319,15 @@ export const photoType = defineType({
       description: "预留给未来「精选模块」编辑器使用；当前首页布局未使用此标记。",
     }),
     defineField({
+      name: "capturedLocal",
+      title: "相机拍摄时间",
+      type: "string",
+      fieldset: "metadata",
+      description: "按相机当地时间记录，用于和同一行程的已定位照片对照。",
+      hidden: ({ value }) => !value,
+      readOnly: true,
+    }),
+    defineField({
       name: "date",
       title: "拍摄日期",
       type: "date",

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { Patch } from "@sanity/client";
+import { Patch, Transaction } from "@sanity/client";
 import { photoCoordinate, reusablePoint, savePhotoPositions } from "./photoMapPosition.ts";
 
 function fixture(photos) {
@@ -35,7 +35,7 @@ test("same point, distinct visibility, preserving hidden photos, captions and pe
   await savePhotoPositions(client, [...photos, photos[0]], [0, 0], "keep", () => {});
   assert.equal(attempts.length, 4);
   for (const doc of docs.values()) assert.deepEqual(photoCoordinate(doc), [0, 0]);
-  assert.deepEqual([...docs.values()].map(doc => doc.geo.visibility), ["private", "approximate", "exact", "approximate"]);
+  assert.deepEqual([...docs.values()].map(doc => doc.geo.visibility), ["private", "approximate", "exact", "exact"]);
   assert.equal(docs.get("a").isHidden, true);
   assert.equal(docs.get("a").location, "京都");
   assert.equal(docs.get("b").geo.source, "estimated");
@@ -96,4 +96,66 @@ test("invalid and missing coordinates never reach the CMS", async () => {
     await assert.rejects(savePhotoPositions(client, photos, invalid, "exact", () => {}), /有效位置/);
   }
   assert.deepEqual(attempts, []);
+});
+
+const unlocated = { _id: "photo", assetId: "asset", date: "2026-02-03", capturedLocal: "2026-02-03T13:41:02", aiEnabled: true };
+const task = {
+  ...unlocated, _id: "drafts.ai-map-photo", photoId: unlocated._id, _rev: "task-rev", status: "complete",
+  suggestion: { latitude: 31, longitude: 114 },
+};
+
+function reviewFixture(draft, conflict = false) {
+  const { client, docs } = fixture([unlocated]);
+  if (draft) docs.set("drafts.photo", { ...unlocated, _id: "drafts.photo", _rev: "draft-rev", title: "unpublished", ...draft });
+  const commits = [];
+  client.transaction = () => new Transaction([], client);
+  client.mutate = async transaction => {
+    commits.push(transaction.map(m => m.patch));
+    if (conflict) throw Object.assign(Error("stale task"), { statusCode: 409 });
+  };
+  return { client, docs, commits };
+}
+
+test("accept one suggested point atomically with matching revisions and preserve the source of a guess", async () => {
+  for (const [point, source] of [[[31, 114], "estimated"], [[31.002, 114], "manual"]]) {
+    const { client, commits } = reviewFixture({});
+    const geo = { latitude: point[0], longitude: point[1], visibility: "exact", source };
+    await savePhotoPositions(client, [unlocated], point, "keep", batch => {
+      assert.deepEqual(batch.saved.get("photo"), geo);
+    }, task);
+    assert.deepEqual(commits, [[
+      { id: "photo", ifRevisionID: "1", set: { geo } },
+      { id: "drafts.photo", ifRevisionID: "draft-rev", set: { geo } },
+      { id: task._id, ifRevisionID: task._rev, set: { status: "accepted" }, unset: ["suggestion", "reason"] },
+    ]]);
+  }
+});
+
+test("do not accept stale suggestions or overwrite newer draft and published changes", async () => {
+  for (const change of [{ assetId: "new" }, { date: "2026-02-04" }, { capturedLocal: null }, { aiEnabled: false },
+    { geo: { latitude: 31, longitude: 114 } }, { geo: { visibility: "private" } }, { isHidden: true }]) {
+    for (const draft of [false, true]) {
+      const { client, docs, commits } = reviewFixture(draft ? change : null);
+      if (!draft) Object.assign(docs.get("photo"), change);
+      await savePhotoPositions(client, [unlocated], [31, 114], "keep", batch => {
+        assert.deepEqual(batch.conflicts, ["photo"]);
+      }, task);
+      assert.equal(commits.length, 0);
+    }
+  }
+  const { client, commits } = reviewFixture(null, true);
+  await savePhotoPositions(client, [unlocated], [31, 114], "private", batch => {
+    assert.deepEqual(batch.conflicts, ["photo"]);
+    assert.equal(batch.saved.size, 0);
+  }, task);
+  assert.equal(commits[0].length, 2);
+  assert.equal(commits[0][0].set.geo.visibility, "private");
+});
+
+test("a pending suggestion cannot be applied to several photos or a different photo", async () => {
+  const { client, commits } = reviewFixture();
+  for (const photos of [[unlocated, { _id: "other" }], [{ _id: "other" }]]) {
+    await assert.rejects(savePhotoPositions(client, photos, [31, 114], "keep", () => {}, task), /逐张确认/);
+  }
+  assert.deepEqual(commits, []);
 });

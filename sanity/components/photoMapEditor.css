@@ -118,6 +118,39 @@
 .gm-save { background: var(--gi-tint); border-radius: 8px; padding: 12px; }
 .gm-save label { font-size: 13px; display: grid; gap: 5px; min-width: 0; }
 .gm-more { min-width: 0; }
+.gm-ai-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 8px;
+  font-size: 13px;
+}
+.gm-ai-actions small { flex-basis: 100%; }
+.gm-review {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  background: var(--gi-paper);
+  border: 1px solid var(--gi-line);
+  border-radius: 6px;
+  padding: 10px;
+}
+.gm-reference { display: flex; gap: 8px; }
+.gm-reference figure { margin: 0; min-width: 0; flex: 1; }
+.gm-reference img, .gm-reference small {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 94px;
+  border-radius: 4px;
+  object-fit: contain;
+  background: var(--gi-surface);
+}
+.gm-reference figcaption { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12px; margin-top: 3px; }
+.gm-filter button { flex: 1 1 auto; font-variant-numeric: tabular-nums; }
+.gm-filter { flex-wrap: wrap; }
+.gm-row[data-selected="true"] small { color: var(--gi-link); }
 @container (max-width: 760px) {
   .gm-aside { padding: 10px; }
   .gm-editor .gm-between { gap: 4px; }

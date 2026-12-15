@@ -10,7 +10,7 @@ async function importQueue(overrides) {
   const result = await build({
     entryPoints: ["sanity/components/PhotoImportDashboard.tsx"], format: "cjs", platform: "node",
     bundle: true, write: false, jsx: "automatic", loader: { ".css": "empty" },
-    external: ["react", "sanity", "exifr", "./liveVideo"],
+    external: ["react", "sanity", "exifr", "./liveVideo", "./mapSuggestionRequest"],
   });
   const require = createRequire(import.meta.url);
   const module = { exports: {} };
@@ -56,7 +56,7 @@ test("a Studio queue survives reload, sends only opted-in settings, retries fail
     Object.defineProperty(globalThis, key, { value, configurable: true });
     t.after(() => old ? Object.defineProperty(globalThis, key, old) : Reflect.deleteProperty(globalThis, key));
   }
-  const sent = [], docs = [], navigation = [];
+  const sent = [], docs = [], navigation = [], suggestions = [];
   const client = {
     config: () => ({ projectId: "fixture", dataset: "test" }),
     async fetch(query, params = {}) { return (await evaluate(parse(query), { dataset: docs, params })).get(); },
@@ -77,7 +77,16 @@ test("a Studio queue survives reload, sends only opted-in settings, retries fail
   const pane = await importQueue({
     sanity: { useClient: () => client, useCurrentUser: () => ({ id: editor }) },
     "sanity/structure": { usePaneRouter: () => ({ replaceCurrent: route => navigation.push(route) }) },
-    exifr: { parse: async () => ({}), gps: async () => ({ latitude: 0, longitude: 12.34 }) },
+    exifr: {
+      parse: async () => ({ DateTimeOriginal: "2026:05:02 00:20:41+08:00" }),
+      gps: async file => file.name.startsWith("E") ? undefined : { latitude: 0, longitude: 12.34 },
+    },
+    "./mapSuggestionRequest": {
+      requestMapSuggestion: async (_, id, { importBatch }) => {
+        suggestions.push({ id, importBatch, count: docs.length });
+        throw Error("temporarily unavailable");
+      },
+    },
   });
   const { createRoot } = await import("react-dom/client");
   async function mount() {
@@ -107,6 +116,7 @@ test("a Studio queue survives reload, sends only opted-in settings, retries fail
   assert.equal(docs.length, 1);
   assert.equal(docs[0].isHidden, true);
   assert.equal(docs[0].geo.latitude, 0);
+  assert.equal(docs[0].capturedLocal, "2026-05-02T00:20:41");
   assert.equal(docs[0].geo.visibility, "private");
   assert.equal(docs[0].aiClassification, undefined);
   assert.equal(drafts.size, 1);
@@ -135,7 +145,7 @@ test("a Studio queue survives reload, sends only opted-in settings, retries fail
   };
   for (const id of ["C", "D"]) drafts.set(id, {
     id, title: id, slug: id.toLowerCase(), scope, status: id === "C" ? "uploading" : "pending",
-    exif: { latitude: 12, longitude: 0 }, file: new File([id], id + ".jpg"),
+    exif: id === "C" ? {} : { latitude: 12, longitude: 0 }, file: new File([id], id + ".jpg"),
   });
   window.localStorage.setItem(key, JSON.stringify(session));
   await mount();
@@ -145,4 +155,45 @@ test("a Studio queue survives reload, sends only opted-in settings, retries fail
   assert.equal(docs[2].aiLocation, "none");
   assert.equal(docs[2].geo.visibility, "approximate");
   assert.deepEqual([...drafts.keys()], ["D"]);
+  assert.deepEqual(suggestions, []);
+
+  // Restoring an old batch with AI classification enabled is not consent to
+  // send another thumbnail. Explicitly enabling AI now offers the new setting.
+  const checks = () => document.querySelectorAll(".gallery-import-settings input[type=checkbox]");
+  assert.equal(checks()[1].checked, false);
+  await click(checks()[0]);
+  await click(checks()[0]);
+  assert.equal(checks()[1].checked, true);
+  const next = document.querySelector('input[type="file"]');
+  Object.defineProperty(next, "files", { value: [
+    new File(["ee"], "E.jpg"), new File(["fff"], "F.jpg"), new File(["ee"], "E-copy.jpg"),
+  ] });
+  await act(async () => next.dispatchEvent(new window.Event("change", { bubbles: true })));
+  assert.match(document.body.textContent, /整批入库后会尝试定位/);
+  await click(checks()[1]);
+  assert.equal(checks()[0].checked, true);
+  assert.doesNotMatch(document.body.textContent, /整批入库后会尝试定位/);
+  await click(checks()[1]);
+  await click(button("导入 4 张照片"));
+  assert.equal(docs.length, 6);
+  assert.deepEqual(suggestions, [{ id: "photo-import-image-E", importBatch: docs[4].importBatch, count: 6 }]);
+  assert.equal(drafts.size, 0);
+  assert.match(document.body.textContent, /1 张生成失败/);
+  assert.match(document.body.textContent, /已导入 3 张照片，跳过 1 张重复照片/);
+  assert.deepEqual(docs.find(row => row._id === "photo-import-image-E").geo, { visibility: "approximate" });
+
+  // Interrupted after the photo without GPS was saved. Complete the reference
+  // upload before requesting a suggestion for the earlier, opted-in photo.
+  suggestions.length = 0;
+  drafts.set("G", {
+    id: "G", title: "G", slug: "g", scope, status: "uploading",
+    exif: { latitude: 0, longitude: 4 }, file: new File(["g"], "G.jpg"),
+  });
+  window.localStorage.setItem(key, JSON.stringify({
+    ...session, activeIds: ["G"], itemIds: ["G"], options: { ...session.options, suggestLocations: true },
+    pendingLocations: ["photo-import-image-E"],
+  }));
+  await mount();
+  assert.deepEqual(suggestions, [{ id: "photo-import-image-E", importBatch: session.batchId, count: 7 }]);
+  assert.deepEqual(JSON.parse(window.localStorage.getItem(key)).pendingLocations, []);
 });

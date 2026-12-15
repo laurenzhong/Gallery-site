@@ -1,5 +1,6 @@
 import { aiContext, modelImageUrl, photoChanges, photoModelRoute, storyStyle } from "../server/photo-ai-policy.mjs";
 import { generateGiftNote } from "../server/photo-gift-note.mjs";
+import { suggestMapLocation } from "../server/map-location.mjs";
 
 import { createProposal } from "../server/gallery-creation.mjs";
 const apiVersion = "2025-02-19";
@@ -538,6 +539,23 @@ export default async function handler(req, res) {
   }
   try {
     const dataset = env("SANITY_STUDIO_DATASET", env("VITE_SANITY_DATASET", "production"));
+    if (payload.action === "suggestMapLocation") {
+      res.setHeader("Cache-Control", "private, no-store");
+      try {
+        const route = photoModelRoute("vision");
+        const result = await suggestMapLocation(payload, {
+          query: sanityQuery, claim: claimRequest, dataset, detail: route.detail,
+          project: env("SANITY_STUDIO_PROJECT_ID", env("VITE_SANITY_PROJECT_ID")),
+          subjects: subjects.map(([key]) => key), conditions: conditions.map(([key]) => key),
+          ask: (image, instruction, schema, parse) => requestModel(route, {
+            ...imageModelRequest({ imageUrl: image }, instruction, "photo_scene", schema, route.detail), store: false,
+          }, parse),
+        });
+        return result ? json(res, 200, result) : json(res, 409, { status: "expired" });
+      } catch {
+        return json(res, 502, { status: "error" });
+      }
+    }
     if (payload.action === "generateGiftNote") {
       res.setHeader("Cache-Control", "no-store");
       try {

@@ -43,11 +43,17 @@ export function ImportPrivacy({ options, setOptions, disabled, videoCount, gener
       )}
       <label>
         <input type="checkbox" checked={options.aiEnabled}
-          onChange={(event) => setOptions({ ...options, aiEnabled: event.target.checked })} />
+          onChange={(event) => setOptions({ ...options, aiEnabled: event.target.checked, suggestLocations: event.target.checked })} />
         允许 AI 生成照片名称、说明、标签和封面焦点
       </label>
       {options.aiEnabled && <>
         <small>模型服务会收到照片缩略图、标题、拍摄参数和填写的提示词。请检查文字是否包含敏感信息。</small>
+        <label>
+          <input type="checkbox" checked={options.suggestLocations}
+            onChange={event => setOptions({ ...options, suggestLocations: event.target.checked })} />
+          为没有位置的照片自动生成定位建议
+          <small>此项会额外调用模型，可能产生费用。仅发送去除元数据的缩略图。CMS 按拍摄时间比对已定位照片，不向模型发送参考照片或坐标。建议在「照片地图」确认后生效。</small>
+        </label>
         <label>提供给 AI 的位置
           <select value={options.aiLocation} onChange={(event) =>
             setOptions({ ...options, aiLocation: event.target.value as ImportOptions["aiLocation"] })}>

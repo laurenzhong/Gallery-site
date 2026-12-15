@@ -11,18 +11,20 @@ import { LiveCoverPicker } from "./LiveCoverPicker";
 import type { LiveCover } from "./liveVideo";
 import { captureDate } from "../../src/lib/captureTime";
 
-import { defaults, importSettings, mapPreview, pendingImport, restoreOptions, type ImportOptions } from "./importPolicy";
+import { captureLocal, defaults, importSettings, mapPreview, needsLocationSuggestion, pendingImport, restoreOptions, type ImportOptions } from "./importPolicy";
 import { ImportPrivacy } from "./ImportPrivacy";
+import { createImportSuggestions, type SuggestionProgress } from "./importSuggestions";
+import { requestMapSuggestion } from "./mapSuggestionRequest";
 import "./importPanels.css";
 
 type Place = { _id: string; title: string };
-type ExifData = { date?: string; cameraDateRead?: true; location?: string; latitude?: number; longitude?: number; camera?: string; lens?: string; aperture?: string; shutter?: string; iso?: number; focalLength?: string; description?: string };
+type ExifData = { date?: string; capturedLocal?: string; cameraDateRead?: true; location?: string; latitude?: number; longitude?: number; camera?: string; lens?: string; aperture?: string; shutter?: string; iso?: number; focalLength?: string; description?: string };
 type ImportStatus = "pending" | "uploading" | "imported" | "processing" | "complete" | "skipped" | "error" | "deleting";
 type LiveClip = { video: File; hasAudio?: boolean; sourceFilename: string; time: number; duration: number };
 type ImportItem = { folder?: FolderPlan; id: string; file: File; live?: LiveClip; title: string; slug: string; filenameInLibrary?: boolean; previewUrl: string; exif: ExifData; dimensions?: { width: number; height: number }; manualLocation?: string; status: ImportStatus; documentId?: string; error?: string };
 type StoredImportItem = Omit<ImportItem, "previewUrl">;
 type ImportProgress = { total: number; processed: number; imported: number; skipped: number; failed: number; currentPercent: number; current?: string; saving?: boolean; phase: "preparing" | "uploading" | "processing" | "complete" };
-type StoredImportSession = ImportProgress & { activeIds?: string[]; batchId?: string; options?: ImportOptions; itemIds: string[]; startedAt: string; active: boolean; placeTitle?: string; spot?: string; albumId?: string; generateStory?: boolean; storyPrompt?: string };
+type StoredImportSession = ImportProgress & { activeIds?: string[]; pendingLocations?: string[]; batchId?: string; options?: ImportOptions; itemIds: string[]; startedAt: string; active: boolean; placeTitle?: string; spot?: string; albumId?: string; generateStory?: boolean; storyPrompt?: string };
 
 const clientApiVersion = "2025-02-19";
 const importSessionStorageKey = "sanity-photo-import-session";
@@ -77,7 +79,8 @@ function formatExif(tags: Record<string, unknown> | undefined): ExifData {
   const latitude = coordinateValue(tags.latitude ?? tags.GPSLatitude, tags.latitudeRef ?? tags.GPSLatitudeRef);
   const longitude = coordinateValue(tags.longitude ?? tags.GPSLongitude, tags.longitudeRef ?? tags.GPSLongitudeRef);
   const validGps = latitude != null && longitude != null && Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180;
-  return { date: captureDate(tags), cameraDateRead: true, location: formatLocation(tags), ...(validGps ? { latitude, longitude } : {}), camera: [make, model].filter(Boolean).join(" ") || undefined, lens, aperture: fNumber == null ? undefined : `f/${Number(fNumber).toFixed(1)}`, shutter: exposure == null ? undefined : `${exposure}s`, iso: Number.isFinite(isoValue) ? isoValue : undefined, focalLength: focal ? `${focal}mm` : undefined, description: toStringValue(tags.ImageDescription ?? tags.Title) };
+  const date = captureDate(tags);
+  return { date, capturedLocal: captureLocal(tags, date), cameraDateRead: true, location: formatLocation(tags), ...(validGps ? { latitude, longitude } : {}), camera: [make, model].filter(Boolean).join(" ") || undefined, lens, aperture: fNumber == null ? undefined : `f/${Number(fNumber).toFixed(1)}`, shutter: exposure == null ? undefined : `${exposure}s`, iso: Number.isFinite(isoValue) ? isoValue : undefined, focalLength: focal ? `${focal}mm` : undefined, description: toStringValue(tags.ImageDescription ?? tags.Title) };
 }
 async function readImageDimensions(file: File) {
   try {
@@ -204,7 +207,7 @@ function uploadAsset(client: ReturnType<typeof useClient>, kind: "image" | "file
 type ActiveTransfer = { name: string; index: number; percent: number; stage: "upload" | "ready" | "save" };
 type PreparedUpload =
   | { index: number; status: "skipped" }
-  | { index: number; status: "uploaded"; asset: ImportAsset; videoId?: string; date?: string }
+  | { index: number; status: "uploaded"; asset: ImportAsset; videoId?: string; date?: string; capturedLocal?: string }
   | { index: number; status: "error"; error: unknown };
 
 // Keep four transfers running even while Studio is saving a group of documents.
@@ -276,6 +279,7 @@ function readImportSession(scope: string): StoredImportSession | null {
     const value = JSON.parse(window.localStorage.getItem(importSessionStorageKey + "." + scope) || "null") as Partial<StoredImportSession> | null;
     if (!value || !Array.isArray(value.itemIds) || typeof value.total !== "number" || typeof value.phase !== "string") return null;
     return { activeIds: Array.isArray(value.activeIds) ? value.activeIds.filter(item => typeof item === "string") : undefined,
+      pendingLocations: Array.isArray(value.pendingLocations) ? value.pendingLocations.filter(id => typeof id === "string") : undefined,
       batchId: typeof value.batchId === "string" ? value.batchId : undefined, options: restoreOptions(value.options),
       total: value.total, processed: Number(value.processed) || 0, imported: Number(value.imported) || 0, skipped: Number(value.skipped) || 0, failed: Number(value.failed) || 0, currentPercent: Number(value.currentPercent) || 0, current: typeof value.current === "string" ? value.current : undefined, phase: value.phase as ImportProgress["phase"], itemIds: value.itemIds.filter((item): item is string => typeof item === "string"), startedAt: typeof value.startedAt === "string" ? value.startedAt : new Date().toISOString(), active: value.active !== false, placeTitle: typeof value.placeTitle === "string" ? value.placeTitle : undefined, spot: typeof value.spot === "string" ? value.spot : undefined, albumId: typeof value.albumId === "string" ? value.albumId : undefined, generateStory: value.generateStory === true, storyPrompt: typeof value.storyPrompt === "string" ? value.storyPrompt : undefined };
   } catch { return null; }
@@ -391,6 +395,11 @@ function PhotoImportQueue({ scope }: { scope: string }) {
   const client = useClient({ apiVersion: clientApiVersion }); const inputRef = useRef<HTMLInputElement>(null); const itemsRef = useRef<ImportItem[]>([]); const resumeSession = useRef<StoredImportSession | null>(null);
   const pause = useRef(false);
   const activeIds = useRef<string[]>([]);
+  const pendingLocations = useRef(new Set<string>());
+  const [suggestions, setSuggestions] = useState<SuggestionProgress>();
+  const [startSuggestions] = useState(() => createImportSuggestions(
+    (id, importBatch) => requestMapSuggestion(client, id, { importBatch }), setSuggestions,
+  ));
   const [pausing, setPausing] = useState(false);
   const [interrupted, setInterrupted] = useState(false);
   const [online, setOnline] = useState(() => navigator.onLine !== false);
@@ -450,6 +459,9 @@ function PhotoImportQueue({ scope }: { scope: string }) {
         if (session.batchId) {
           setBatchId(session.batchId);
           setOptions(restoreOptions(session.options));
+          if (session.options?.aiEnabled && session.options.suggestLocations) {
+            pendingLocations.current = new Set(session.pendingLocations);
+          }
           // Only continue a batch the editor explicitly started with the current
           // privacy controls. Unsubmitted drafts and legacy sessions stay idle.
           if (session.active && session.phase !== "complete") resumeSession.current = session;
@@ -490,6 +502,7 @@ function PhotoImportQueue({ scope }: { scope: string }) {
       failed: 0, currentPercent: 0, phase: "preparing" as const };
     const session: StoredImportSession = {
       ...data, batchId, options, activeIds: activeIds.current, active: isImporting && !pausing && data.phase !== "complete",
+      pendingLocations: [...pendingLocations.current],
       itemIds: items.map((item) => item.id), startedAt: previous?.batchId === batchId ? previous.startedAt : new Date().toISOString(),
       ...(items.length && { placeTitle, spot, albumId, generateStory, storyPrompt }),
     };
@@ -564,6 +577,8 @@ function PhotoImportQueue({ scope }: { scope: string }) {
       setResultBatch(undefined);
       if (!queuedItems.length) {
         setInterrupted(false);
+        pendingLocations.current.clear();
+        setSuggestions(current => current?.done === current?.total ? undefined : current);
         setBatchId(newImportId());
       }
       setImportProgress(null);
@@ -706,15 +721,17 @@ function PhotoImportQueue({ scope }: { scope: string }) {
         const albumPhotoId = !clip && albumPhotos.get(asset._id);
         if (albumPhotoId && albumPhotoId !== item.id) return { index, status: "skipped" };
         // Queues saved before the calendar-date fix may include a UTC-converted date.
-        const date = item.exif.date && !item.exif.cameraDateRead
-          ? (await readExif(item.file)).date ?? item.exif.date
-          : item.exif.date;
+        const exif = item.exif.date && !item.exif.cameraDateRead ? await readExif(item.file) : item.exif;
         updateTransfer(position, { percent: 100, stage: "ready" });
-        return { index, status: "uploaded", asset, videoId: videoAsset?._id, date };
+        return { index, status: "uploaded", asset, videoId: videoAsset?._id,
+          date: exif.date ?? item.exif.date, capturedLocal: exif.capturedLocal };
       });
       const finish = (index: number, outcome: "imported" | "skipped" | "error", id?: string, error?: string) => {
         const itemId = importCandidates[index].id;
-        if (outcome === "imported") importedCount++;
+        if (outcome === "imported") {
+          importedCount++;
+          if (id && needsLocationSuggestion(options, importCandidates[index])) pendingLocations.current.add(id);
+        }
         if (outcome === "skipped") skippedCount++;
         if (outcome === "error") failedCount++;
         setItems((current) => current.map((item) => item.id === itemId ? { ...item, status: outcome, documentId: id, error } : item));
@@ -796,6 +813,7 @@ function PhotoImportQueue({ scope }: { scope: string }) {
             isHero: false, isFeatured: false,
             sourceFilename: sourceName(item),
             ...(result.date ? { date: result.date } : {}),
+            ...(result.capturedLocal ? { capturedLocal: result.capturedLocal } : {}),
             geo,
             ...(item.exif.camera ? { camera: item.exif.camera } : {}),
             ...(item.exif.lens ? { lens: item.exif.lens } : {}),
@@ -821,6 +839,11 @@ function PhotoImportQueue({ scope }: { scope: string }) {
       if (pause.current && importedCount + failedCount + skippedCount < importCandidates.length) {
         setInterrupted(true);
         setMessage(`本批已暂停，已入库 ${importedCount} 张。继续时只处理未完成的项目。`);
+      } else {
+        // Include any GPS references uploaded later in this batch, including
+        // after pause/resume. Never reuse a previous batch's opt-in.
+        if (options.aiEnabled && options.suggestLocations) startSuggestions(pendingLocations.current, batchId);
+        pendingLocations.current.clear();
       }
       setImportProgress((current) => current ? { ...current, current: undefined, currentPercent: 0, phase: "complete" } : current);
     } catch (reason) { setInterrupted(true); setError(formatImportError(reason)); setImportProgress((current) => current ? { ...current, current: undefined, currentPercent: 0, phase: "complete" } : current); } finally {
@@ -892,7 +915,9 @@ function PhotoImportQueue({ scope }: { scope: string }) {
         generateStory={generateStory} setGenerateStory={setGenerateStory} prompt={storyPrompt} setPrompt={setStoryPrompt} />
       {queuedItems.some(item => !item.exif.location && !item.manualLocation) && (
         <small style={{ color: "var(--gi-muted)" }}>
-          没有 GPS 也可以留空。导入后到「地图 → 照片地图」，搜索地名或点地图，即可为一张或多张照片补位置。
+          {options.aiEnabled && options.suggestLocations
+            ? "没有 GPS 也可以留空。整批入库后会尝试定位，请到「地图 → 照片地图 → 待确认」核对建议。"
+            : "没有 GPS 也可以留空。导入后到「地图 → 照片地图」，搜索地名或点地图，即可为一张或多张照片补位置。"}
           {options.isHidden && "本批照片默认隐藏，请在地图里勾选「包含隐藏照片」。"}
         </small>
       )}
@@ -901,6 +926,16 @@ function PhotoImportQueue({ scope }: { scope: string }) {
     </section>
     {!online && <p role="alert">网络已断开，恢复连接后可继续导入。</p>}
     {importProgress && <ImportProgressPanel progress={importProgress} transfers={transfers} />}
+    {suggestions && <section role="status" aria-label="定位建议进度" style={{ marginBottom: 16 }}>
+      <strong>定位建议 · 已处理 {suggestions.done} / {suggestions.total} 张</strong>
+      <div>
+        {suggestions.complete} 张待确认
+        {suggestions.unavailable > 0 && ` · ${suggestions.unavailable} 张线索不足`}
+        {suggestions.error > 0 && ` · ${suggestions.error} 张生成失败`}
+      </div>
+      {suggestions.done < suggestions.total && <small>正在识别，请保持本页打开。照片已入库，可以继续导入。</small>}
+      {suggestions.done === suggestions.total && <small>前往「地图 → 照片地图」查看、微调或重试。隐藏照片需勾选「包含隐藏照片」。</small>}
+    </section>}
     {preparing && <p role="status">{preparing}</p>}
     {!!queuedItems.length && (
       <section aria-label="导入前检查">

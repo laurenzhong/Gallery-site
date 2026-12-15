@@ -1,5 +1,7 @@
 import type { useClient } from "sanity";
+import { photoCoordinate, validCoordinate } from "../../src/lib/photoMetadata.mjs";
 import type { MapVisibility } from "./importPolicy";
+import type { MapSuggestion, MapCandidate } from "./mapSuggestionRequest";
 
 type Client = ReturnType<typeof useClient>;
 export type Coordinate = [number, number];
@@ -13,28 +15,10 @@ export type Geo = {
 export type PositionedPhoto = { _id: string; geo?: Geo; location?: string; isHidden?: boolean };
 export type PrecisionChoice = MapVisibility | "keep";
 
-export function validCoordinate(latitude: unknown, longitude: unknown): latitude is number {
-  return typeof latitude === "number" && Number.isFinite(latitude) && Math.abs(latitude) <= 90 &&
-    typeof longitude === "number" && Number.isFinite(longitude) && Math.abs(longitude) <= 180;
-}
-
-export function parseLocation(value: string | undefined): Coordinate | undefined {
-  const match = value?.match(/(-?\d+(?:\.\d+)?)\s*[,，\s]\s*(-?\d+(?:\.\d+)?)/);
-  if (!match) return undefined;
-  const first = Number(match[1]);
-  const second = Number(match[2]);
-  if (validCoordinate(first, second)) return [first, second];
-  if (validCoordinate(second, first)) return [second, first];
-  return undefined;
-}
-
-export function photoCoordinate({ geo, location }: Pick<PositionedPhoto, "location" | "geo">): Coordinate | undefined {
-  if (typeof geo?.longitude === "number" && validCoordinate(geo.latitude, geo.longitude)) return [geo.latitude, geo.longitude];
-  return parseLocation(location);
-}
+export { parseLocation, photoCoordinate, validCoordinate } from "../../src/lib/photoMetadata.mjs";
 
 export function displayPrecision(photo: PositionedPhoto): MapVisibility {
-  return photo.geo?.visibility ?? (photoCoordinate(photo) ? "exact" : "approximate");
+  return photo.geo?.visibility ?? "exact";
 }
 
 export function reusablePoint(photo: PositionedPhoto): Coordinate | undefined {
@@ -57,15 +41,20 @@ function changed(before: PositionedPhoto, after: PositionedPhoto) {
 export async function savePhotoPositions(
   client: Client, photos: PositionedPhoto[], point: Coordinate | undefined, choice: PrecisionChoice,
   progress: (batch: PositionBatch) => void,
+  review?: MapSuggestion,
 ) {
   if (point ? !validCoordinate(...point) : choice === "keep" || photos.some(photo => !photoCoordinate(photo))) {
     throw new Error("请在地图上选择有效位置。");
   }
   const targets = new Map(photos.map(photo => [photo._id, photo]));
   if (!targets.size) return;
-  const current = await client.fetch<(PositionedPhoto & { _rev: string })[]>(
-    '*[_type == "photo" && _id in $ids]{_id, _rev, geo, location, isHidden}',
-    { ids: [...targets.keys()] }, { perspective: "raw" },
+  if (review && (!point || targets.size !== 1 || !targets.has(review.photoId) ||
+    review.status !== "complete" || !review._rev || !review.suggestion || review._id !== "drafts.ai-map-" + review.photoId)) {
+    throw new Error("请逐张确认照片的位置建议。");
+  }
+  const current = await client.fetch<(MapCandidate & { _rev: string })[]>(
+    '*[_type == "photo" && _id in $ids]{_id, _rev, geo, location, isHidden, date, capturedLocal, aiEnabled, "assetId":image.asset._ref}',
+    { ids: review ? [review.photoId, "drafts." + review.photoId] : [...targets.keys()] }, { perspective: "raw" },
   );
   const snapshots = new Map(current.map(photo => [photo._id, photo]));
   const selected = [...targets.values()];
@@ -73,7 +62,9 @@ export async function savePhotoPositions(
     const batch: PositionBatch = { saved: new Map(), failed: [], conflicts: [] };
     await Promise.all(selected.slice(offset, offset + 4).map(async photo => {
       const prior = snapshots.get(photo._id);
-      if (!prior?._rev || changed(photo, prior)) {
+      if (!prior?._rev || changed(photo, prior) || (review && current.some(item =>
+        !item._rev || changed(prior, item) || item.aiEnabled === false || photoCoordinate(item) || item.assetId !== review.assetId ||
+        (item.date ?? "") !== (review.date ?? "") || (item.capturedLocal ?? "") !== (review.capturedLocal ?? "")))) {
         batch.conflicts.push(photo._id);
         return;
       }
@@ -81,11 +72,23 @@ export async function savePhotoPositions(
       const [latitude, longitude] = point ?? photoCoordinate(prior)!;
       const geo: Geo = { source: "manual", ...prior.geo, latitude, longitude, visibility };
       if (point) {
-        geo.source = visibility === "approximate" ? "estimated" : "manual";
+        const unchangedSuggestion = review?.suggestion?.latitude === latitude && review?.suggestion?.longitude === longitude;
+        geo.source = unchangedSuggestion || visibility === "approximate" ? "estimated" : "manual";
         delete geo.accuracyM;
       }
       try {
-        await client.patch(photo._id).ifRevisionId(prior._rev).set({ geo }).commit({ returnDocuments: false });
+        if (review) {
+          // A stale or dismissed suggestion must not change the photograph.
+          const transaction = client.transaction()
+            .patch(photo._id, patch => patch.ifRevisionId(prior._rev).set({ geo }));
+          // Keep a matching draft in sync without publishing its other edits.
+          const draft = snapshots.get("drafts." + photo._id);
+          if (draft) transaction.patch(draft._id, patch => patch.ifRevisionId(draft._rev).set({ geo }));
+          await transaction.patch(review._id, patch => patch.ifRevisionId(review._rev).set({ status: "accepted" }).unset(["suggestion", "reason"]))
+            .commit({ returnDocuments: false });
+        } else {
+          await client.patch(photo._id).ifRevisionId(prior._rev).set({ geo }).commit({ returnDocuments: false });
+        }
         batch.saved.set(photo._id, geo);
       } catch (error) {
         if (error && typeof error === "object" && "statusCode" in error && error.statusCode === 409) {
