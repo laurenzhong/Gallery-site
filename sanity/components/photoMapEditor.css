@@ -110,7 +110,10 @@
 .gm-row[data-selected="true"] { border-color: var(--gi-link); background: var(--gi-tint); }
 .gm-row + .gm-row { margin-top: 3px; }
 .gm-row[data-selected="false"]:hover { background: var(--gi-surface); }
-.gm-row button { flex: 1; display: flex; gap: 10px; align-items: center; padding: 4px 0; text-align: left; border: 0; background: transparent; }
+.gm-row button { min-width: 0; flex: 1; display: flex; gap: 10px; align-items: center; padding: 4px 0; text-align: left; border: 0; background: transparent; }
+.gm-row[data-focused="true"] { box-shadow: inset 3px 0 var(--gi-link); }
+.gm-row[data-focused="true"] strong { color: var(--gi-link); }
+.gm-map .gm-between strong { overflow-wrap: anywhere; }
 .gm-row img { border-radius: 4px; object-fit: cover; }
 .gm-row span { min-width: 0; font-size: 13px; }
 .gm-row strong, .gm-save strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

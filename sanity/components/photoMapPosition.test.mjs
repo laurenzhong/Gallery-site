@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { Patch, Transaction } from "@sanity/client";
-import { photoCoordinate, reusablePoint, savePhotoPositions } from "./photoMapPosition.ts";
+import { evaluate, parse } from "groq-js";
+import { photoCoordinate, reusablePoint, saveMapSuggestions, savePhotoPositions } from "./photoMapPosition.ts";
 
 function fixture(photos) {
   const docs = new Map(photos.map(photo => [photo._id, { ...structuredClone(photo), _rev: "1" }]));
@@ -101,11 +102,12 @@ test("invalid and missing coordinates never reach the CMS", async () => {
 const unlocated = { _id: "photo", assetId: "asset", date: "2026-02-03", capturedLocal: "2026-02-03T13:41:02", aiEnabled: true };
 const task = {
   ...unlocated, _id: "drafts.ai-map-photo", photoId: unlocated._id, _rev: "task-rev", status: "complete",
-  suggestion: { latitude: 31, longitude: 114 },
+  runId: "run-1", suggestion: { latitude: 31, longitude: 114, confidence: "medium" },
 };
 
 function reviewFixture(draft, conflict = false) {
   const { client, docs } = fixture([unlocated]);
+  docs.set(task._id, structuredClone(task));
   if (draft) docs.set("drafts.photo", { ...unlocated, _id: "drafts.photo", _rev: "draft-rev", title: "unpublished", ...draft });
   const commits = [];
   client.transaction = () => new Transaction([], client);
@@ -158,4 +160,142 @@ test("a pending suggestion cannot be applied to several photos or a different ph
     await assert.rejects(savePhotoPositions(client, photos, [31, 114], "keep", () => {}, task), /逐张确认/);
   }
   assert.deepEqual(commits, []);
+});
+
+function batchFixture(count) {
+  const items = Array.from({ length: count }, (_, i) => {
+    const photo = {
+      ...unlocated, _id: "p" + i, assetId: "asset-" + i, isHidden: i === 1,
+      geo: { visibility: ["exact", "private", "approximate"][i % 3] },
+    };
+    const review = {
+      ...task, _id: "drafts.ai-map-" + photo._id, _rev: "r" + i, runId: "run" + i,
+      assetId: photo.assetId, photoId: photo._id, suggestion: { latitude: i, longitude: -i, confidence: "high" },
+    };
+    return { photo, review, point: [i, -i] };
+  });
+  const { client, docs, commits } = reviewFixture();
+  docs.clear();
+  for (const { photo, review } of items) {
+    docs.set(photo._id, { ...structuredClone(photo), _type: "photo", _rev: "p-" + photo._id,
+      image: { asset: { _ref: photo.assetId } } });
+    docs.set(review._id, { ...structuredClone(review), _type: "photoLocationRequest" });
+  }
+  const reads = [];
+  client.fetch = async (query, params, options) => {
+    reads.push({ ...params, ...options });
+    return (await evaluate(parse(query), { dataset: [...docs.values()].reverse(), params })).get();
+  };
+  const batches = [];
+  const save = async (entries = items, choice = "keep") => {
+    batches.length = 0;
+    await saveMapSuggestions(client, entries, choice, batch => batches.push(batch));
+    return {
+      saved: new Map(batches.flatMap(batch => [...batch.saved])),
+      conflicts: batches.flatMap(batch => batch.conflicts),
+      failed: batches.flatMap(batch => batch.failed),
+    };
+  };
+  return { items, client, reads, docs, commits, batches, save };
+}
+
+test("a group confirms its own points, adjustments, privacy and matching drafts independently", async () => {
+  const { items, reads, docs, commits, save } = batchFixture(4);
+  items[1].point = [35.35, 112.8];
+  items[2].point = [10, 20];
+  docs.set("drafts.p1", { ...docs.get("p1"), _id: "drafts.p1", _rev: "draft", title: "unpublished" });
+  const { saved, conflicts, failed } = await save();
+  assert.deepEqual([failed, conflicts], [[], []]);
+  assert.deepEqual(reads, [{
+    ids: items.flatMap(({ photo, review }) => [photo._id, "drafts." + photo._id, review._id]),
+    perspective: "raw", useCdn: false,
+  }]);
+  assert.equal(commits.length, 4);
+  for (const [i, { photo, point, review }] of items.entries()) {
+    const geo = { latitude: point[0], longitude: point[1], visibility: photo.geo.visibility,
+      source: i === 1 ? "manual" : "estimated" };
+    assert.deepEqual(saved.get(photo._id), geo);
+    assert.deepEqual(commits[i], [
+      { id: photo._id, ifRevisionID: "p-" + photo._id, set: { geo } },
+      ...(i === 1 ? [{ id: "drafts.p1", ifRevisionID: "draft", set: { geo } }] : []),
+      { id: review._id, ifRevisionID: review._rev, set: { status: "accepted" }, unset: ["suggestion", "reason"] },
+    ]);
+  }
+});
+
+test("stale jobs, conflicting drafts and replaced or newly positioned photos only block their own writes", async () => {
+  const { docs, commits, save } = batchFixture(12);
+  const job = i => docs.get("drafts.ai-map-p" + i);
+  job(0)._rev = "updated";
+  job(1).status = "dismissed";
+  job(2).runId = "new-run";
+  job(3).suggestion.longitude = 24;
+  job(4).photoId = "p11";
+  docs.delete("drafts.ai-map-p5");
+  docs.get("p6").image.asset._ref = "replaced";
+  docs.get("p7").location = "30, 109";
+  docs.set("drafts.p8", { ...docs.get("p8"), _id: "drafts.p8", aiEnabled: false });
+  docs.set("drafts.p9", { ...docs.get("p9"), _id: "drafts.p9", geo: { visibility: "private" } });
+  job(10).capturedLocal = null;
+  const { conflicts, failed, saved } = await save();
+  assert.deepEqual(conflicts, Array.from({ length: 11 }, (_, i) => "p" + i));
+  assert.deepEqual(failed, []);
+  assert.deepEqual([...saved.keys()], ["p11"]);
+  assert.deepEqual(commits.map(group => group[0].id), ["p11"]);
+});
+
+test("duplicate, missing, mismatched and invalid suggestions cannot become manual writes", async () => {
+  const { items, commits, save } = batchFixture(7);
+  items.push({ ...items[0], point: [1, 2] });
+  items[1].review = items[0].review;
+  items[2].review = undefined;
+  items[3].point = undefined;
+  items[4].point = [91, 180];
+  items[5].review.status = "queued";
+  const { conflicts, failed, saved } = await save(items, "private");
+  assert.deepEqual(conflicts.sort(), ["p0", "p1", "p2", "p3", "p4", "p5"]);
+  assert.deepEqual(failed, []);
+  assert.deepEqual([...saved.keys()], ["p6"]);
+  assert.equal(saved.get("p6").visibility, "private");
+  assert.deepEqual(commits.map(group => group[0].id), ["p6"]);
+});
+
+test("read at most forty suggestions, write at most four at once and retry only transient failures", async () => {
+  const { client, items, reads, commits, save, batches } = batchFixture(45);
+  let peak = 0, active = 0, retry = false;
+  const mutate = client.mutate;
+  client.mutate = async tx => {
+    const id = tx[0].patch.id;
+    active++;
+    peak = Math.max(active, peak);
+    await new Promise(resolve => setImmediate(resolve));
+    active--;
+    if (id === "p38" || id === "p40") throw Object.assign(Error("stale"), { statusCode: id === "p38" ? 404 : 409 });
+    if (!retry && id === "p41") throw Error("network");
+    await mutate(tx);
+  };
+  const { conflicts, failed, saved } = await save();
+  assert.equal(peak, 4);
+  assert.deepEqual(reads.map(row => row.ids.length), [120, 15]);
+  assert.equal(batches.length, 12);
+  assert.deepEqual(conflicts, ["p38", "p40"]);
+  assert.deepEqual(failed, ["p41"]);
+  assert.equal(saved.size, 42);
+  retry = true;
+  const result = await save(items.filter(item => failed.includes(item.photo._id)));
+  assert.deepEqual([...result.saved.keys()], ["p41"]);
+  assert.equal(commits.length, 43);
+});
+
+test("a failed group read leaves its tasks untouched and continues to the next group", async () => {
+  const { client, commits, save } = batchFixture(41);
+  const fetch = client.fetch;
+  client.fetch = async () => {
+    client.fetch = fetch;
+    throw Error("temporary read failure");
+  };
+  const { failed, saved } = await save();
+  assert.equal(failed.length, 40);
+  assert.deepEqual([...saved.keys()], ["p40"]);
+  assert.deepEqual(commits.map(group => group[0].id), ["p40"]);
 });

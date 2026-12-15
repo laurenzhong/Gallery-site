@@ -13,11 +13,13 @@ import { writeReadyRecords } from "./photoImportRecords";
 import { photoReferenceSourcesQuery, referenceSourceLabel, type PhotoReferenceSource } from "./photoReferenceSources";
 import { matchingSuggestion, type MapCandidate, type MapSuggestion } from "./mapSuggestionRequest";
 import { useMapSuggestions } from "./useMapSuggestions";
+import { usePendingMapPhotos } from "./usePendingMapPhotos";
+import { adjustReview, chooseReviews, currentReviews, reviewPoint, type ReviewSelection } from "./mapReviewSelection";
 import { MapPlacePicker } from "./MapPlacePicker";
 import type { PlaceResult } from "./mapPlaceSearch";
 import {
-  displayPrecision, parseLocation, photoCoordinate, reusablePoint, savePhotoPositions, validCoordinate,
-  type Coordinate, type Geo, type PrecisionChoice,
+  displayPrecision, parseLocation, photoCoordinate, reusablePoint, saveMapSuggestions, savePhotoPositions, validCoordinate,
+  type Coordinate, type Geo, type PositionBatch, type PrecisionChoice,
 } from "./photoMapPosition";
 import "./importPanels.css";
 import "./photoMapEditor.css";
@@ -117,14 +119,15 @@ export function PhotoMapEditorDashboard() {
   const [routesError, setRoutesError] = useState<string>();
   const [mode, setMode] = useState<"existing" | "upload">("existing");
   const [includeHidden, setIncludeHidden] = useState(false);
-  const [target, setTarget] = useState<{ point: Coordinate; name?: string; review?: string }>();
+  const [manualTarget, setTarget] = useState<{ point: Coordinate; name?: string; review?: string }>();
   const [ignorePreview, setIgnorePreview] = useState(false);
   const [manual, setManual] = useState<[string, string]>();
   const [choice, setChoice] = useState<PrecisionChoice>("keep");
   const [albumId, setAlbumId] = useState("");
   const [search, setSearch] = useState("");
   const [photoFilter, setPhotoFilter] = useState<"all" | "located" | "unlocated" | "suggested">("all");
-  const [bulkSelectedIds, setBulkSelectedIds] = useState<string[]>([]);
+  const [manualIds, setBulkSelectedIds] = useState<string[]>([]);
+  const [reviewSelection, setReviewSelection] = useState<ReviewSelection>(new Map());
   const [bulkAlbumId, setBulkAlbumId] = useState("");
   const [bulkRouteId, setBulkRouteId] = useState("");
   const [bulkRouteStopKey, setBulkRouteStopKey] = useState("");
@@ -134,9 +137,6 @@ export function PhotoMapEditorDashboard() {
   const [message, setMessage] = useState<string>();
   const [error, setError] = useState<string>();
 
-  const selectedPhotoId = bulkSelectedIds.length === 1 ? bulkSelectedIds[0] : "";
-  const selectedPhoto = photos.find(photo => photo._id === selectedPhotoId);
-  const original = useMemo(() => selectedPhoto && photoCoordinate(selectedPhoto), [selectedPhoto]);
   const matches = useMemo(() => {
     const index = new Map<string, MapSuggestion>();
     for (const photo of photos) {
@@ -145,23 +145,41 @@ export function PhotoMapEditorDashboard() {
     }
     return index;
   }, [photos, suggestions.tasks]);
-  const job = matches.get(selectedPhotoId);
+  const reviewing = mode === "existing" && photoFilter === "suggested";
+  const checkedReviews = useMemo(() => currentReviews(reviewSelection, matches), [reviewSelection, matches]);
+  const active = reviewing ? checkedReviews.at(-1) : undefined;
+  const bulkSelectedIds = useMemo(() => reviewing ? checkedReviews.map(row => row.review.photoId) : manualIds,
+    [reviewing, checkedReviews, manualIds]);
+  const selectedPhotoId = bulkSelectedIds.length === 1 ? bulkSelectedIds[0] : "";
+  const selectedPhoto = photos.find(photo => photo._id === selectedPhotoId);
+  const original = useMemo(() => selectedPhoto && photoCoordinate(selectedPhoto), [selectedPhoto]);
+  const activePhoto = active ? photos.find(photo => photo._id === active.review.photoId) : selectedPhoto;
+  const job = active?.review ?? matches.get(selectedPhotoId);
   const review = mode === "existing" && job?.status === "complete" ? job : undefined;
+  const target = reviewing ? active?.pin : manualTarget;
   // The map click listener lives for the lifetime of the map. Bind every edit
   // (click, drag, search or typed point) to the suggestion being reviewed.
-  const reviewId = useRef<string | undefined>(undefined);
-  useEffect(() => { reviewId.current = review?.runId; }, [review?.runId]);
+  const editRef = useRef({ reviewing, review });
+  useEffect(() => { editRef.current = { reviewing, review }; }, [reviewing, review]);
   const proposal = review?.suggestion;
   const suggested = useMemo<Coordinate | undefined>(() => proposal
     ? [proposal.latitude, proposal.longitude] : undefined, [proposal]);
   const preview = !ignorePreview && !manual && !target ? suggested : undefined;
-  const coordinate = (target?.review && target.review !== review?.runId) ? undefined : target?.point ?? preview;
+  const coordinate = !reviewing && manualTarget?.review && manualTarget.review !== review?.runId
+    ? undefined : target?.point ?? preview;
   const destination = source === "gps" ? upload?.gps : coordinate;
   const gpsActive = mode === "upload" && source === "gps" && !!upload?.gps;
   const pin = mode === "upload" ? destination : (coordinate ?? original);
   const visiblePhotos = useMemo(() => includeHidden ? photos : photos.filter(photo => !photo.isHidden), [includeHidden, photos]);
   const placePin = useCallback((point: Coordinate, name?: string) => {
-    setTarget({ point, name, review: reviewId.current });
+    const edit = editRef.current;
+    if (edit.reviewing) {
+      const current = edit.review;
+      if (!current) return;
+      setReviewSelection(rows => adjustReview(rows, current, { point, name }));
+    } else {
+      setTarget({ point, name, review: edit.review?.runId });
+    }
     setManual(undefined);
     setSource("map");
     setMessage(undefined);
@@ -171,6 +189,7 @@ export function PhotoMapEditorDashboard() {
 
   const selectPhotos = useCallback((ids: string[]) => {
     setBulkSelectedIds(ids);
+    setReviewSelection(new Map());
     setTarget(current => current?.review ? undefined : current);
     setIgnorePreview(false);
     setChoice("keep");
@@ -197,6 +216,19 @@ export function PhotoMapEditorDashboard() {
   }, [client]);
 
   useEffect(() => { void loadContent(); }, [loadContent]);
+
+  const loadMissing = useCallback(async (ids: string[]) => {
+    const rows = await client.fetch<Photo[]>(
+      `*[_type == "photo" && _id in $ids && defined(image.asset)]${mapPhotoFields}`,
+      { ids }, { useCdn: false, perspective: "published" },
+    );
+    if (!rows.length) return;
+    setPhotos(current => {
+      const known = new Set(current.map(photo => photo._id));
+      return [...current, ...rows.filter(photo => !known.has(photo._id))];
+    });
+  }, [client]);
+  usePendingMapPhotos(client, suggestions.tasks, photos, loading, loadMissing);
 
   const loadMorePhotos = async () => {
     if (loadingMore || photoOffset >= photoTotal) return;
@@ -266,11 +298,11 @@ export function PhotoMapEditorDashboard() {
   }, [pin, busy, placePin]);
 
   useEffect(() => {
-    if (pin && (mode === "upload" || !coordinate || preview)) {
+    if (pin && (mode === "upload" || !coordinate || preview || reviewing)) {
       mapRef.current?.setView(pin, Math.max(14, mapRef.current.getZoom()), { animate: false });
       hasAutoFitRef.current = true;
     }
-  }, [mode, pin, coordinate, preview]);
+  }, [mode, pin, coordinate, preview, reviewing]);
 
   useEffect(() => {
     const layer = routesLayerRef.current;
@@ -348,12 +380,12 @@ export function PhotoMapEditorDashboard() {
         element?.querySelector<HTMLButtonElement>("[data-photo-map-delete]")?.addEventListener("click", () => { void deletePhotoById(photo._id); map.closePopup(); });
       });
       marker.on("click", () => {
-        if (busy || mode !== "existing" || bulkSelectedIds.length > 1) return;
+        if (busy || mode !== "existing" || reviewing || bulkSelectedIds.length > 1) return;
         selectPhotos([photo._id]);
       });
       marker.addTo(markers);
     });
-  }, [deletePhotoById, visiblePhotos, removeMarkerById, selectedPhotoId, mode, busy, bulkSelectedIds.length, selectPhotos]);
+  }, [deletePhotoById, visiblePhotos, removeMarkerById, selectedPhotoId, mode, busy, bulkSelectedIds.length, selectPhotos, reviewing]);
 
   const filteredPhotos = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -367,7 +399,7 @@ export function PhotoMapEditorDashboard() {
   }, [photoFilter, visiblePhotos, search, matches]);
 
   const pendingPhotos = visiblePhotos.filter(photo => matches.get(photo._id)?.status === "complete");
-  const hiddenSuggestions = !includeHidden && photos.some(photo => photo.isHidden && matches.get(photo._id)?.status === "complete");
+  const hiddenSuggestions = includeHidden ? 0 : photos.filter(photo => photo.isHidden && matches.get(photo._id)?.status === "complete").length;
   const locatedPhotoCount = useMemo(() => visiblePhotos.filter((photo) => Boolean(photoCoordinate(photo))).length, [visiblePhotos]);
   const legacyCoordinatePhotos = useMemo(() => visiblePhotos.filter((photo) => !photo.geo && Boolean(parseLocation(photo.location))), [visiblePhotos]);
   const bulkSelectedPhotos = useMemo(() => photos.filter((photo) => bulkSelectedIds.includes(photo._id)), [bulkSelectedIds, photos]);
@@ -375,6 +407,24 @@ export function PhotoMapEditorDashboard() {
   const toggleBulkPhoto = (id: string) => selectPhotos(bulkSelectedIds.includes(id)
     ? bulkSelectedIds.filter(other => other !== id) : [...bulkSelectedIds, id]);
   const clearBulkSelection = () => selectPhotos([]);
+  const choosePending = (ids: string[], resetChoice = true) => {
+    setReviewSelection(current => chooseReviews(current, matches, ids));
+    setTarget(undefined);
+    setManual(undefined);
+    setIgnorePreview(false);
+    if (resetChoice) setChoice("keep");
+  };
+  const restoreSuggestion = () => {
+    if (active) setReviewSelection(rows => adjustReview(rows, active.review));
+    setTarget(undefined);
+    setManual(undefined);
+    setIgnorePreview(false);
+  };
+  const ignoreSuggestion = (task: MapSuggestion) => {
+    if (reviewing) choosePending(bulkSelectedIds.filter(id => id !== task.photoId));
+    else { setTarget(undefined); clearBulkSelection(); }
+    void suggestions.dismiss(task);
+  };
 
   const knownPlaces = useMemo(() => {
     const unique = new Map<string, PlaceResult>();
@@ -477,13 +527,15 @@ export function PhotoMapEditorDashboard() {
   const located = bulkSelectedPhotos.filter(photo => photoCoordinate(photo)).length;
   const candidates = (count ? bulkSelectedPhotos : filteredPhotos).filter(photo =>
     photo.aiEnabled !== false && !photoCoordinate(photo) && matches.get(photo._id)?.status !== "complete");
-  const canSuggest = mode === "existing" && (photoFilter === "unlocated" || (count > 0 && located < count));
+  const canSuggest = mode === "existing" && !reviewing && (photoFilter === "unlocated" || (count > 0 && located < count));
+  const adjustedCount = checkedReviews.filter(row => row.pin).length;
+  const lowConfidence = checkedReviews.filter(row => row.review.suggestion?.confidence === "low" && !row.pin).length;
   const near = proposal && visiblePhotos.find(photo => photo._id === proposal.referenceId);
   const unchanged = selectedPhoto ? displayPrecision(selectedPhoto) : "keep";
   const displayChoice = choice === "keep" ? unchanged : choice;
   const willPublish = bulkSelectedPhotos.filter(photo =>
     !photo.isHidden && (choice === "keep" ? displayPrecision(photo) : choice) !== "private").length;
-  const precisionOnly = !coordinate && located === count && choice !== "keep" && choice !== unchanged;
+  const precisionOnly = !reviewing && !coordinate && located === count && choice !== "keep" && choice !== unchanged;
   const visibilityNotice = willPublish === count
     ? "将在网站地图显示" : willPublish ? `其中 ${willPublish} 张将在网站地图显示` : "不会显示在网站地图";
   const savePositions = async () => {
@@ -491,8 +543,11 @@ export function PhotoMapEditorDashboard() {
     const overwrite = coordinate && located ? `将替换 ${located} 张照片的原位置。` : "";
     const disclose = choice !== "keep" && choice !== "private" && bulkSelectedPhotos.some(photo =>
       !photo.isHidden && (displayPrecision(photo) === "private" || (choice === "exact" && displayPrecision(photo) === "approximate")));
-    const action = precisionOnly ? "调整地图精度" : "保存位置";
-    const reviewNotice = review ? "该位置来自行程推测，请确认选点和公开精度。\n" : "";
+    const action = precisionOnly ? "调整地图精度" : reviewing && count > 1 ? "分别保存各自的位置" : "保存位置";
+    const reviewNotice = reviewing && count > 1
+      ? `将采用 ${count - adjustedCount} 个建议位置和 ${adjustedCount} 个手动调整的位置。` +
+        (lowConfidence ? `其中有 ${lowConfidence} 条低可信度建议。` : "") + "\n"
+      : review ? "该位置来自行程推测，请确认选点和公开精度。\n" : "";
     if ((overwrite || disclose || count > 1 || (review && willPublish > 0)) &&
       !window.confirm(`${reviewNotice}为 ${count} 张照片${action}？${overwrite}\n${visibilityNotice}，${displayChoice === "keep" ? "保留各自的地图精度" : precisionLabels[displayChoice]}。`)) return;
 
@@ -503,15 +558,24 @@ export function PhotoMapEditorDashboard() {
     setMessage(undefined);
     setError(undefined);
     try {
-      await savePhotoPositions(client, bulkSelectedPhotos, coordinate, choice, batch => {
+      const update = (batch: PositionBatch) => {
         batch.saved.forEach((geo, id) => saved.set(id, geo));
         failed.push(...batch.failed);
         conflicts += batch.conflicts.length;
         setMessage(`正在保存 ${saved.size + failed.length + conflicts} / ${count} 张照片…`);
-      }, review);
-      if (review && saved.size) void suggestions.reload();
+      };
+      if (reviewing) {
+        const byId = new Map(bulkSelectedPhotos.map(photo => [photo._id, photo]));
+        await saveMapSuggestions(client, checkedReviews.map(row => ({
+          photo: byId.get(row.review.photoId)!, review: row.review, point: reviewPoint(row),
+        })), choice, update);
+        setReviewSelection(current => new Map([...current].filter(([id]) => failed.includes(id))));
+      } else {
+        await savePhotoPositions(client, bulkSelectedPhotos, coordinate, choice, update, review);
+      }
+      if (review && (saved.size || conflicts)) void suggestions.reload();
       setPhotos(current => current.map(photo => saved.has(photo._id) ? { ...photo, geo: saved.get(photo._id) } : photo));
-      setBulkSelectedIds(failed);
+      if (!reviewing) setBulkSelectedIds(failed);
       if (failed.length || conflicts) {
         setMessage(undefined);
         setError(`已保存 ${saved.size} 张。` +
@@ -596,14 +660,16 @@ export function PhotoMapEditorDashboard() {
     {routesError ? <p role="alert" style={{ margin: 0, padding: 10, borderRadius: 6, background: "#fffbeb", color: "#92400e" }}>{routesError}</p> : null}
     <div className="gallery-map-layout">
       <div className="gm-map">
-        <MapPlacePicker nearby={knownPlaces} disabled={busy} select={({ point, title }) => jumpTo(point, title)} />
+        <MapPlacePicker nearby={knownPlaces} disabled={busy || (reviewing && !active)} select={({ point, title }) => jumpTo(point, title)} />
         <div ref={mapElementRef} className="gm-canvas" aria-label="拍摄地点地图" inert={busy}/>
         <div className="gm-between">
-          <strong>{gpsActive ? "照片 GPS" : target ? target.name || "已选地图位置" : preview ? "建议位置 · 尚未保存" : pin ? "原拍摄位置" : "尚未选点"}</strong>
+          <strong>{reviewing && activePhoto ? `当前 · ${activePhoto.title || activePhoto.sourceFilename || "未命名照片"}` :
+            gpsActive ? "照片 GPS" : target ? target.name || "已选地图位置" : preview ? "建议位置 · 尚未保存" : pin ? "原拍摄位置" : reviewing ? "请选择待确认照片" : "尚未选点"}</strong>
           {review && <button type="button" className="gm-link" onClick={() => reviewRef.current?.scrollIntoView({ block: "center" })}>返回核对</button>}
           {pin && <button type="button" className="gm-link" disabled={busy}
             onClick={() => mapRef.current?.setView(pin, 15)}>回到图钉</button>}
-          {(target || preview) && !gpsActive && <button type="button" disabled={busy} className="gm-link"
+          {reviewing && (target || manual) && <button type="button" disabled={busy} className="gm-link" onClick={restoreSuggestion}>还原建议</button>}
+          {!reviewing && (target || preview) && !gpsActive && <button type="button" disabled={busy} className="gm-link"
             onClick={() => { setTarget(undefined); setIgnorePreview(true); setManual(undefined); }}>取消选点</button>}
           <button type="button" disabled={busy} className="gm-link" onClick={showWorld}>显示全球地图</button>
         </div>
@@ -611,7 +677,7 @@ export function PhotoMapEditorDashboard() {
           <summary>手动输入经纬度{pin ? " · " + formatLocation(pin) : ""}</summary>
           <div className="gm-inline">
             {["纬度", "经度"].map((label, i) => (
-              <input key={label} value={manual?.[i] ?? pin?.[i].toFixed(6) ?? ""} disabled={busy}
+              <input key={label} value={manual?.[i] ?? pin?.[i].toFixed(6) ?? ""} disabled={busy || (reviewing && !active)}
                 onChange={event => {
                   const fields: [string, string] = manual ? [...manual] :
                     [pin?.[0].toFixed(6) ?? "", pin?.[1].toFixed(6) ?? ""];
@@ -633,7 +699,10 @@ export function PhotoMapEditorDashboard() {
         <div className="gm-modes">
           {(["existing", "upload"] as const).map(value => <button key={value} type="button"
             aria-pressed={mode === value} disabled={busy} onClick={() => {
-              if (mode !== value && target?.review) setTarget(undefined);
+              if (mode !== value && (manualTarget?.review || photoFilter === "suggested")) {
+                setTarget(undefined);
+                setManual(undefined);
+              }
               setMode(value);
             }}>
             {value === "existing" ? "已有照片" : "上传新照片"}
@@ -676,7 +745,10 @@ export function PhotoMapEditorDashboard() {
               <button type="button" key={value} aria-pressed={photoFilter === value} disabled={busy}
                 onClick={() => {
                   if (value === photoFilter) return;
-                  if (value === "suggested") setTarget(undefined);
+                  if (value === "suggested") {
+                    setTarget(undefined);
+                    setSearch("");
+                  }
                   clearBulkSelection();
                   setPhotoFilter(value);
                 }}>{label} {total}</button>)}
@@ -686,12 +758,16 @@ export function PhotoMapEditorDashboard() {
               setIncludeHidden(event.target.checked);
               clearBulkSelection();
             }} />包含隐藏照片</label>
+            {reviewing && filteredPhotos.length > count && <button type="button" className="gm-link" disabled={busy}
+              onClick={() => choosePending([
+                ...filteredPhotos.map(photo => photo._id).filter(id => !bulkSelectedIds.includes(id)).reverse(), ...bulkSelectedIds,
+              ])}>全选当前 {filteredPhotos.length} 张</button>}
             {count ? <button type="button" className="gm-link" onClick={clearBulkSelection} disabled={busy}>清除选择</button>
-              : <small>{photoFilter === "suggested" ? "逐张查看建议" : "勾选可批量定位"}</small>}
+              : !reviewing && <small>勾选可批量定位</small>}
           </div>
-          {hiddenSuggestions && <button type="button" className="gm-link" disabled={busy}
+          {hiddenSuggestions > 0 && <button type="button" className="gm-link" disabled={busy}
             onClick={() => { setIncludeHidden(true); setPhotoFilter("suggested"); setSearch(""); setTarget(undefined); clearBulkSelection(); }}>
-            隐藏照片也有建议，查看待确认照片
+            查看另 {hiddenSuggestions} 张待确认的隐藏照片
           </button>}
           {(canSuggest || photoFilter === "suggested" || suggestions.progress || suggestions.warning) &&
             <div className="gm-ai-actions">
@@ -705,7 +781,8 @@ export function PhotoMapEditorDashboard() {
                 </button>}
                 <button type="button" disabled={busy} className="gm-link" onClick={() => void suggestions.reload()}>刷新建议</button>
               </>}
-              {canSuggest && !count && <small>根据拍摄时间和画面匹配附近的已定位照片。建议需逐张确认，已关闭 AI 的照片会跳过。</small>}
+              {canSuggest && !count && <small>根据拍摄时间和画面匹配已定位照片。生成一条即可在「待确认」核对一条。已关闭 AI 的照片会跳过。</small>}
+              {reviewing && <small>勾选多张，分别保存各自的位置。点击照片可切换预览，拖动图钉只调整当前照片。</small>}
               {selectedPhoto?.aiEnabled === false && <small>这张照片已关闭 AI，可在照片编辑页开启。</small>}
               {suggestions.warning && <small role="alert">{suggestions.warning}</small>}
               {suggestions.note && <small role="status">{suggestions.note}</small>}
@@ -715,48 +792,56 @@ export function PhotoMapEditorDashboard() {
             {filteredPhotos.map(photo => {
               const name = photo.title || photo.sourceFilename || "未命名照片";
               const checked = bulkSelectedIds.includes(photo._id);
-              const status = matches.get(photo._id)?.status;
+              const task = matches.get(photo._id);
+              const status = task?.status;
+              const focused = active?.review.photoId === photo._id;
               const toggle = () => {
-                if (photoFilter !== "suggested") return toggleBulkPhoto(photo._id);
-                setTarget(undefined);
-                selectPhotos(checked ? [] : [photo._id]);
+                if (!reviewing) return toggleBulkPhoto(photo._id);
+                choosePending(checked ? bulkSelectedIds.filter(id => id !== photo._id) : [...bulkSelectedIds, photo._id]);
               };
-              return <div key={photo._id} className="gm-row" data-selected={checked}>
+              const focus = () => {
+                if (!reviewing || !checked) return toggle();
+                if (!focused) choosePending([...bulkSelectedIds.filter(id => id !== photo._id), photo._id], false);
+              };
+              return <div key={photo._id} className="gm-row" data-selected={checked} data-focused={focused}>
                 <input type="checkbox" disabled={busy} checked={checked}
                   onChange={toggle} aria-label={`选择${name}`}/>
-                <button type="button" disabled={busy} aria-pressed={checked}
-                  onClick={toggle}>
+                <button type="button" disabled={busy} aria-pressed={reviewing ? focused : checked}
+                  onClick={focus}>
                   {photo.imageUrl && <img src={`${photo.imageUrl}?w=120&q=70&auto=format`} loading="lazy" width={48} height={40} alt="" />}
                   <span>
-                    <strong>{name}</strong>
+                    <strong>{focused && "当前 · "}{name}</strong>
                     <small>{photo.isHidden ? "隐藏 · " : ""}{photoCoordinate(photo) ? precisionLabels[displayPrecision(photo)] :
+                      reviewing && task?.suggestion ? (checked && reviewSelection.get(photo._id)?.pin
+                        ? "已微调" : "可信度 " + confidenceLabels[task.suggestion.confidence]) + " · " +
+                        precisionLabels[checked && choice !== "keep" ? choice : displayPrecision(photo)] :
                       status === "complete" ? "待确认" : status === "unavailable" ? "线索不足" : status === "error" ? "可重试" : "未定位"}</small>
                   </span>
                 </button>
               </div>;
             })}
-            {!filteredPhotos.length && !loading && <p>没有符合条件的照片。</p>}
+            {!filteredPhotos.length && !loading && <p>{reviewing && suggestions.progress
+              ? "仍在生成建议，完成后会自动出现在这里。" : "没有符合条件的照片。"}</p>}
           </div>
           {photoOffset < photoTotal ? <button type="button" onClick={() => void loadMorePhotos()} disabled={loadingMore} style={{ minHeight: 36, marginTop: 8, border: "1px solid var(--gi-line, #cbd5e1)", borderRadius: 5, background: "var(--gi-paper, #fff)", color: "var(--gi-muted, #475569)", cursor: loadingMore ? "wait" : "pointer", fontSize: 12 }}>{loadingMore ? "正在加载更多…" : `加载更多照片（剩余 ${photoTotal - photoOffset}）`}</button> : null}
           <div className="gm-save">
             <strong>{count ? `已选 ${count} 张` + (selectedPhoto ? " · " + (selectedPhoto.title || selectedPhoto.sourceFilename || "未命名照片") : "") : "请选择照片"}</strong>
-            {review && selectedPhoto && proposal && <section ref={reviewRef} className="gm-review">
+            {reviewing && count > 1 && <small>{adjustedCount ? `已微调 ${adjustedCount} 张，其余采用各自的建议位置。` : "每张照片都将使用自己的建议位置。"}
+              {lowConfidence > 0 && `其中 ${lowConfidence} 张可信度较低，建议重点核对。`}</small>}
+            {review && activePhoto && proposal && <section ref={reviewRef} className="gm-review">
               <div className="gm-between"><strong>{preview ? "建议位置" : target ? "已调整选点" : "位置建议"}</strong>
                 <small>可信度 · {confidenceLabels[proposal.confidence]}</small></div>
               <small>{proposal.capturedAt?.replace("T", " ")} · {review.reason}</small>
               <div className="gm-reference">
-                <ReviewPhoto key={selectedPhoto._id} photo={selectedPhoto} label="当前" />
+                <ReviewPhoto key={activePhoto._id} photo={activePhoto} label="当前" />
                 {near && <ReviewPhoto key={near._id} photo={near} label="参考" />}
               </div>
               <small>可拖动图钉微调。保存前网站不会显示此建议。</small>
               <div className="gm-between">
                 <button type="button" className="gm-link" onClick={() => mapElementRef.current?.scrollIntoView({ block: "center" })}>到地图微调</button>
-                {!preview && <button type="button" className="gm-link" disabled={busy} onClick={() => {
-                  setTarget(undefined); setManual(undefined); setIgnorePreview(false);
-                }}>查看原建议</button>}
-                <button type="button" className="gm-link" disabled={busy} onClick={() => {
-                  setTarget(undefined); clearBulkSelection(); void suggestions.dismiss(review);
-                }}>忽略建议</button>
+                {!preview && <button type="button" className="gm-link" disabled={busy} onClick={restoreSuggestion}>还原建议</button>}
+                <button type="button" className="gm-link" disabled={busy} onClick={() => ignoreSuggestion(review)}>
+                  {count > 1 ? "忽略当前建议" : "忽略建议"}</button>
               </div>
             </section>}
             {target && <small>拍摄地点 · {target.name || "地图选点"}</small>}
@@ -775,9 +860,10 @@ export function PhotoMapEditorDashboard() {
             {!!coordinate && located > 0 && <small>保存会替换 {located} 张照片的原位置。</small>}
             <button type="button" className="gm-primary" disabled={!count || busy || !!manual || (!coordinate && !precisionOnly)}
               onClick={() => void savePositions()}>{busy ? "处理中…" : precisionOnly ? "仅保存地图精度" :
+                reviewing && count > 1 ? `确认并保存 ${count} 张各自的位置` :
                 count > 1 ? `为 ${count} 张照片保存同一位置` : review ? "确认并保存位置" : "保存照片位置"}</button>
           </div>
-          {count > 0 && <details className="gm-more">
+          {count > 0 && !reviewing && <details className="gm-more">
             <summary>相册、路线{selectedPhoto ? "与照片管理" : ""}</summary>
             <div style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: 6, marginBottom: 6 }}>
               <select value={bulkAlbumId} onChange={(event) => setBulkAlbumId(event.currentTarget.value)} disabled={busy} aria-label="批量关联相册" style={{ minHeight: 32, minWidth: 0, padding: "0 7px", border: "1px solid var(--gi-line, #cbd5e1)", borderRadius: 4, background: "var(--gi-paper, #fff)", fontSize: 11 }}><option value="">不指定相册（清除关联）</option>{albums.map((album) => <option key={album._id} value={album._id}>{album.title}</option>)}</select>
