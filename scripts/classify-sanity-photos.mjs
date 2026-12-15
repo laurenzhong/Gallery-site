@@ -1,4 +1,4 @@
-import { aiContext, photoChanges } from "../server/photo-ai-policy.mjs";
+import { aiContext, modelImageUrl, photoChanges, photoModelRoute } from "../server/photo-ai-policy.mjs";
 import { readFile, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createClient } from "@sanity/client";
@@ -6,7 +6,6 @@ import { ProxyAgent, setGlobalDispatcher } from "undici";
 
 const projectRoot = path.resolve(import.meta.dirname, "..");
 const apiVersion = "2025-02-19";
-const defaultModel = "gpt-4o-mini";
 
 const subjectOptions = [
   ["landscape", "风景"],
@@ -173,7 +172,7 @@ function normalizePredictions(prediction) {
   return { subjects, conditions, primarySubject, altText, caption };
 }
 
-async function callVisionModel(photo, model) {
+async function callVisionModel(photo, model, detail) {
   const configuredEndpoint = process.env.OPENAI_API_ENDPOINT?.trim();
   const baseUrl = (process.env.OPENAI_BASE_URL ?? "https://api.openai.com").replace(/\/$/, "");
   const endpoint = configuredEndpoint
@@ -183,7 +182,6 @@ async function callVisionModel(photo, model) {
     : `${baseUrl}/v1/responses`;
   const thumbnail = new URL(photo.imageUrl);
   if (thumbnail.protocol !== "https:" || thumbnail.hostname !== "cdn.sanity.io") throw new Error("Missing Sanity image");
-  thumbnail.search = "?w=1400&h=1400&fit=max&fm=jpg";
   const response = await fetch(endpoint, {
     method: "POST",
     headers: {
@@ -201,7 +199,7 @@ async function callVisionModel(photo, model) {
           role: "user",
           content: [
             { type: "input_text", text: buildPrompt(aiContext(photo)) },
-            { type: "input_image", image_url: thumbnail.href, detail: "low" },
+            { type: "input_image", image_url: modelImageUrl(thumbnail, detail), detail },
           ],
         },
       ],
@@ -233,7 +231,7 @@ const args = parseArgs(process.argv.slice(2));
 const projectId = process.env.SANITY_STUDIO_PROJECT_ID ?? process.env.VITE_SANITY_PROJECT_ID;
 const dataset = process.env.SANITY_STUDIO_DATASET ?? process.env.VITE_SANITY_DATASET ?? "production";
 const token = process.env.SANITY_WRITE_TOKEN ?? process.env.SANITY_AUTH_TOKEN;
-const model = process.env.OPENAI_VISION_MODEL ?? defaultModel;
+const { model, detail } = photoModelRoute("vision");
 if (!projectId || !token) throw new Error("Missing SANITY_STUDIO_PROJECT_ID and SANITY_WRITE_TOKEN");
 if (!process.env.OPENAI_API_KEY) throw new Error("Missing OPENAI_API_KEY");
 
@@ -268,7 +266,7 @@ await runPool(selected, args.concurrency, async (photo, index) => {
       await client.patch(photo._id).ifRevisionId(photo._rev).set({ aiClassification: { ...task, status: "processing" } }).commit();
       claimed = true;
     }
-    const result = await callVisionModel(photo, model);
+    const result = await callVisionModel(photo, model, detail);
     if (!args.dryRun) {
       const current = await client.getDocument(photo._id);
       if (!current || current.aiClassification?.runId !== task.runId || current.aiClassification.status !== "processing") {

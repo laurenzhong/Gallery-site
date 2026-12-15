@@ -1,19 +1,35 @@
+function imageDetail(value, fallback) {
+  const detail = value?.trim();
+  return ["low", "auto", "high"].includes(detail) ? detail : fallback;
+}
+
 export function photoModelRoute(purpose, config = process.env) {
   const endpoint = config.OPENAI_API_ENDPOINT?.trim() ||
     `${(config.OPENAI_BASE_URL?.trim() || "https://api.openai.com").replace(/\/$/, "")}/v1/responses`;
   const vision = config.OPENAI_VISION_MODEL?.trim() || "gpt-4o-mini";
   // The gateway's model names are not portable to other Responses providers.
-  const speedance = URL.parse(endpoint)?.hostname === "speedance.pro" && vision === "gpt-6.1-sol";
-  const visionFallback = config.OPENAI_VISION_FALLBACK_MODEL?.trim() || (speedance ? "gpt-5.6-sol" : vision);
-  if (purpose !== "story") return { endpoint, model: vision, retryModel: visionFallback, detail: "low" };
+  const speedance = URL.parse(endpoint)?.hostname === "speedance.pro";
+  const sol = speedance && vision === "gpt-6.1-sol";
+  const visionFallback = config.OPENAI_VISION_FALLBACK_MODEL?.trim() || (sol ? "gpt-5.6-sol" : vision);
+  if (purpose !== "story") {
+    const detail = imageDetail(config.OPENAI_VISION_IMAGE_DETAIL, speedance ? "high" : "low");
+    return { endpoint, model: vision, retryModel: visionFallback, detail };
+  }
 
-  const model = config.OPENAI_STORY_MODEL?.trim() || (speedance ? "gpt-6.3-astra" : vision);
+  const model = config.OPENAI_STORY_MODEL?.trim() || (sol ? "gpt-6.3-astra" : vision);
   const retryModel = config.OPENAI_STORY_FALLBACK_MODEL?.trim() || (model === vision ? visionFallback : vision);
-  const detail = config.OPENAI_STORY_IMAGE_DETAIL?.trim();
-  return {
-    endpoint, model, retryModel,
-    detail: ["low", "auto", "high"].includes(detail) ? detail : model === vision ? "low" : "auto",
-  };
+  const detail = imageDetail(config.OPENAI_STORY_IMAGE_DETAIL, speedance ? "high" : model === vision ? "low" : "auto");
+  return { endpoint, model, retryModel, detail };
+}
+
+export function modelImageUrl(source, detail) {
+  if (!source) throw new Error("缺少图片资源，请在照片库检查图片后重试 AI。");
+  const url = new URL(source);
+  if (url.hostname === "cdn.sanity.io") {
+    url.search = "?w=1400&h=1400&fit=max&fm=jpg";
+    if (detail === "high") url.searchParams.set("q", "90");
+  }
+  return url.href;
 }
 
 export const storyStyle = "用第一人称写中文摄影手记。顺着作者提示，写出画面中可辨认的光线、构图或物件，语言具体、克制。" +

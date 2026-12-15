@@ -1,4 +1,4 @@
-import { aiContext, photoChanges, photoModelRoute, storyStyle } from "../server/photo-ai-policy.mjs";
+import { aiContext, modelImageUrl, photoChanges, photoModelRoute, storyStyle } from "../server/photo-ai-policy.mjs";
 import { generateGiftNote } from "../server/photo-gift-note.mjs";
 
 import { createProposal } from "../server/gallery-creation.mjs";
@@ -174,18 +174,6 @@ async function sanityQuery(query, params = {}, perspective = "published") {
   return payload.result;
 }
 
-function modelImageUrl(source) {
-  if (!source) throw new Error("缺少图片资源，请在照片库检查图片后重试 AI。");
-  const url = new URL(source);
-  if (url.hostname === "cdn.sanity.io") {
-    url.searchParams.set("w", "1400");
-    url.searchParams.set("h", "1400");
-    url.searchParams.set("fit", "max");
-    url.searchParams.set("fm", "jpg");
-  }
-  return url.href;
-}
-
 const upstreamBusy = [500, 502, 503, 504];
 
 class ModelAttemptError extends Error {
@@ -226,13 +214,14 @@ function modelError(status) {
   return `AI 服务未能处理图片（${status}），可以在照片库重试。`;
 }
 
-async function requestModel({ endpoint, model: primaryModel, retryModel }, request, parseResult) {
+async function requestModel({ endpoint, model: primaryModel, retryModel, detail }, request, parseResult) {
   const key = env("OPENAI_API_KEY");
   if (!key) throw new Error("AI 服务尚未配置，照片已保存。");
 
   for (let attempt = 0; ; attempt += 1) {
     const model = attempt === 0 ? primaryModel : retryModel;
-    const signal = AbortSignal.timeout(20_000);
+    // Leave room for the retry and the Sanity writes within the 60s function limit.
+    const signal = AbortSignal.timeout(detail === "high" && attempt === 0 ? 25_000 : 20_000);
     const started = Date.now();
     let response;
     try {
@@ -275,9 +264,9 @@ function storyInstructions(prompt) {
   return storyStyle + (prompt ? "\n用户补充提示词：" + prompt : "");
 }
 
-function imageModelRequest(photo, instruction, name, schema, detail = "low") {
+function imageModelRequest(photo, instruction, name, schema, detail) {
   return {
-    input: [{ role: "user", content: [{ type: "input_text", text: instruction }, { type: "input_image", image_url: modelImageUrl(photo.imageUrl), detail }] }],
+    input: [{ role: "user", content: [{ type: "input_text", text: instruction }, { type: "input_image", image_url: modelImageUrl(photo.imageUrl, detail), detail }] }],
     text: { format: { type: "json_schema", name, strict: true, schema } },
   };
 }
@@ -419,12 +408,13 @@ async function suggestPhotoFocus(id, runId, photoId, dataset) {
     return null;
   }
 
+  const route = photoModelRoute("vision");
   const request = imageModelRequest({ imageUrl }, focusInstruction, "photo_focus", {
     type: "object", additionalProperties: false, properties: { focalPoint: pointSchema }, required: ["focalPoint"],
-  });
+  }, route.detail);
   let result;
   try {
-    result = await requestModel(photoModelRoute("vision"), request, output => {
+    result = await requestModel(route, request, output => {
       const point = focalPoint(output?.focalPoint);
       if (!point) throw new ModelAttemptError("AI 未返回有效的照片焦点。", "invalid-focus");
       return { focalPoint: point };
@@ -551,11 +541,12 @@ export default async function handler(req, res) {
     if (payload.action === "generateGiftNote") {
       res.setHeader("Cache-Control", "no-store");
       try {
+        const route = photoModelRoute("vision");
         const result = await generateGiftNote(payload, {
           query: sanityQuery, claim: claimRequest, dataset,
           project: env("SANITY_STUDIO_PROJECT_ID", env("VITE_SANITY_PROJECT_ID")),
-          ask: (imageUrl, instruction, schema, parse) => requestModel(photoModelRoute("vision"), imageModelRequest(
-            { imageUrl }, instruction, "photo_gift_note", schema,
+          ask: (imageUrl, instruction, schema, parse) => requestModel(route, imageModelRequest(
+            { imageUrl }, instruction, "photo_gift_note", schema, route.detail,
           ), parse),
         });
         return result ? json(res, result.status === "complete" ? 200 : 422, result)

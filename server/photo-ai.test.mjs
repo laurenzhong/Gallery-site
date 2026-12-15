@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { evaluate, parse } from "groq-js";
 import handler from "../api/photo-ai.mjs";
-import { photoModelRoute } from "./photo-ai-policy.mjs";
+import { modelImageUrl, photoModelRoute } from "./photo-ai-policy.mjs";
 
 const draftRequestId = "drafts.ai-story-request-test-photo";
 const runId = "613c7500-3534-4c86-8a0a-650f12e8ba71";
@@ -26,7 +26,7 @@ const importStory = { title: "A walk", excerpt: "A day at sea.", body: ["Along t
 const storyOverrides = {
   OPENAI_STORY_MODEL: "gpt-6.2-sol",
   OPENAI_STORY_FALLBACK_MODEL: "alternate-story-model",
-  OPENAI_STORY_IMAGE_DETAIL: "high",
+  OPENAI_STORY_IMAGE_DETAIL: "auto",
 };
 
 test("other gateways keep their vision settings even if the model name matches Speedance", () => {
@@ -37,6 +37,7 @@ test("other gateways keep their vision settings even if the model name matches S
   assert.deepEqual(photoModelRoute("story", config), {
     endpoint: "https://models.example.org/v1/responses", model: "gpt-6.1-sol", retryModel: "local-backup", detail: "low",
   });
+  assert.equal(photoModelRoute("vision", config).detail, "low");
 });
 
 test("setting the story model back to the vision model restores its fallback and image detail", () => {
@@ -45,8 +46,28 @@ test("setting the story model back to the vision model restores its fallback and
     OPENAI_API_ENDPOINT: endpoint, OPENAI_VISION_MODEL: "gpt-6.1-sol", OPENAI_STORY_MODEL: " gpt-6.1-sol ",
   };
   assert.deepEqual(photoModelRoute("story", config), {
-    endpoint, model: "gpt-6.1-sol", retryModel: "gpt-5.6-sol", detail: "low",
+    endpoint, model: "gpt-6.1-sol", retryModel: "gpt-5.6-sol", detail: "high",
   });
+});
+
+test("Speedance vision and story detail can be overridden independently and ignore invalid levels", () => {
+  const settings = (vision, story) => {
+    const config = {
+      OPENAI_API_ENDPOINT: "https://speedance.pro/v1/responses", OPENAI_VISION_MODEL: "gpt-6.1-sol",
+      OPENAI_VISION_IMAGE_DETAIL: vision, OPENAI_STORY_IMAGE_DETAIL: story,
+    };
+    return ["vision", "story"].map(purpose => photoModelRoute(purpose, config).detail);
+  };
+  assert.deepEqual(settings(), ["high", "high"]);
+  assert.deepEqual(settings(" low ", "auto"), ["low", "auto"]);
+  assert.deepEqual(settings("auto", " low "), ["auto", "low"]);
+  assert.deepEqual(settings("unrecognized", "ultra"), ["high", "high"]);
+});
+
+test("high detail requests a quality 90 thumbnail without sending the original file", () => {
+  const source = asset.url + "?w=150&h=100&fit=crop";
+  assert.equal(modelImageUrl(source, "high"), asset.url + "?w=1400&h=1400&fit=max&fm=jpg&q=90");
+  assert.equal(modelImageUrl(source, "auto"), asset.url + "?w=1400&h=1400&fit=max&fm=jpg");
 });
 
 test("Studio can check availability without queuing a job or calling the provider", async t => {
@@ -79,6 +100,7 @@ async function runWorker(t, {
     OPENAI_API_ENDPOINT: "https://speedance.pro/v1/responses",
     OPENAI_VISION_MODEL: "gpt-6.1-sol",
     OPENAI_VISION_FALLBACK_MODEL: "",
+    OPENAI_VISION_IMAGE_DETAIL: "",
     OPENAI_STORY_MODEL: "",
     OPENAI_STORY_FALLBACK_MODEL: "",
     OPENAI_STORY_IMAGE_DETAIL: "",
@@ -179,32 +201,38 @@ async function runWorker(t, {
 
 const unavailable = { status: 502, payload: { error: { message: "Untrusted provider response" } } };
 
-test("the private workbench job selects the model and keeps multi-image inputs small", async t => {
-  const collection = ["a", "b"].flatMap(id => [
-    { _type: "photo", _id: id, _rev: "photo-v1", image: { asset: { _ref: "asset-" + id, _type: "reference" } } },
-    { _type: "sanity.imageAsset", _id: "asset-" + id, url: `https://cdn.sanity.io/images/fixture-gallery/fixture/${id}.jpg` },
-  ]);
+test("the private workbench sends every selected photo at high detail, including on fallback", async t => {
   const story = reply({ ...importStory, cover: 2 });
   const exhibition = reply({ ...importStory, english: "Coast", cover: 1, chapters: [{ title: "Coast", frames: [1, 2] }] });
-  for (const [mode, replies, models] of [
-    ["story", [story], ["gpt-6.3-astra"]],
-    ["story", [unavailable, story], ["gpt-6.3-astra", "gpt-6.1-sol"]],
-    ["exhibition", [exhibition], ["gpt-6.1-sol"]],
+  for (const [mode, count, replies, models] of [
+    ["story", 2, [story], ["gpt-6.3-astra"]],
+    ["story", 24, [unavailable, story], ["gpt-6.3-astra", "gpt-6.1-sol"]],
+    ["exhibition", 2, [exhibition], ["gpt-6.1-sol"]],
+    ["exhibition", 24, [unavailable, exhibition], ["gpt-6.1-sol", "gpt-5.6-sol"]],
   ]) {
-    await t.test(mode + " via " + models.join(" / "), async sub => {
+    await t.test(`${mode} with ${count} photos via ${models.join(" / ")}`, async sub => {
+      const ids = Array.from({ length: count }, (_, i) => "photo-" + i);
+      const collection = ids.flatMap(id => [
+        { _type: "photo", _id: id, _rev: "photo-v1", image: { asset: { _ref: "asset-" + id, _type: "reference" } } },
+        { _type: "sanity.imageAsset", _id: "asset-" + id, url: `https://cdn.sanity.io/images/fixture-gallery/fixture/${id}.jpg` },
+      ]);
       const job = {
         _type: "galleryCreationRequest", _id: "drafts.studio-creation-" + runId, _rev: "queued",
         _updatedAt: new Date().toISOString(), status: "queued", runId, consent: true, mode,
-        ids: ["a", "b"], selectedRevisions: ["photo-v1", "photo-v1"],
+        ids, selectedRevisions: ids.map(() => "photo-v1"),
       };
       const { response, requests, mutations } = await runWorker(sub, {
         proposalData: [job, ...collection], modelReplies: replies,
       });
       assert.equal(response.body.status, "complete");
       assert.deepEqual(requests.map(req => req.model), models);
-      const content = requests[0].input[0].content;
-      assert.deepEqual(content.filter(part => part.type === "input_image").map(part => part.detail), ["low", "low"]);
-      assert.equal(content[0].text.includes("第一人称"), mode === "story");
+      for (const request of requests) {
+        const content = request.input[0].content;
+        const images = content.filter(part => part.type === "input_image");
+        assert.deepEqual(images.map(part => part.detail), ids.map(() => "high"));
+        assert.equal(new Set(images.map(part => part.image_url)).size, count);
+        assert.equal(content[0].text.includes("第一人称"), mode === "story");
+      }
       assert.equal(JSON.parse(mutations[1].patch.set.proposal).model, models.at(-1));
     });
   }
@@ -234,7 +262,7 @@ test("a combined import falls back to the vision model and records it for both t
   });
   assert.equal(response.body.status, "approved");
   assert.deepEqual(requests.map(({ model }) => model), ["gpt-6.3-astra", "gpt-6.1-sol"]);
-  assert.deepEqual(requests.map(req => req.input[0].content[1].detail), ["auto", "auto"]);
+  assert.deepEqual(requests.map(req => req.input[0].content[1].detail), ["high", "high"]);
   assert.equal(queries.length, 1);
   assert.match(requests[1].input[0].content[1].image_url, /fm=jpg/);
   assert.equal(mutations[0].patch.set.aiClassification.model, "gpt-6.3-astra");
@@ -260,12 +288,13 @@ test("requeuing classification with a linked draft skips writing and preserves t
 
 test("a combined import retries a missing story using the configured story fallback", async t => {
   const { response, mutations, requests } = await runWorker(t, {
-    generateStory: true, modelConfig: { ...storyOverrides, OPENAI_VISION_FALLBACK_MODEL: "vision-fallback" },
+    generateStory: true,
+    modelConfig: { ...storyOverrides, OPENAI_VISION_FALLBACK_MODEL: "vision-fallback", OPENAI_VISION_IMAGE_DETAIL: "low" },
     modelReplies: [reply({ ...classification, story: null }), reply({ ...classification, story: importStory })],
   });
   assert.equal(response.body.status, "approved");
   assert.deepEqual(requests.map(req => req.model), ["gpt-6.2-sol", "alternate-story-model"]);
-  assert.deepEqual(requests.map(req => req.input[0].content[1].detail), ["high", "high"]);
+  assert.deepEqual(requests.map(req => req.input[0].content[1].detail), ["auto", "auto"]);
   assert.equal(mutations[1].patch.set.aiClassification.model, "alternate-story-model");
   assert.equal(mutations[2].createIfNotExists.aiModel, "alternate-story-model");
 });
@@ -428,7 +457,7 @@ test("a response body timeout falls back without requesting story examples for a
   assert.equal(response.body.status, "approved");
   assert.equal(failures[0][1].reason, "timeout");
   assert.deepEqual(requests.map(({ model }) => model), ["gpt-6.1-sol", "gpt-5.6-sol"]);
-  assert.deepEqual(requests.map(req => req.input[0].content[1].detail), ["low", "low"]);
+  assert.deepEqual(requests.map(req => req.input[0].content[1].detail), ["high", "high"]);
   assert.ok(queries.every((query) => !query.includes('_type == "story"')));
   assert.match(requests[0].input[0].content[0].text, /story 必须为 null/);
 });
@@ -491,7 +520,8 @@ test("regeneration uses the current edit and writes a title suggestion and a lin
   assert.equal(queries.length, 1);
   assert.ok(!queries[0].includes('_type == "story"'));
   const [text, image] = requests[0].input[0].content;
-  assert.equal(image.detail, "auto");
+  assert.equal(image.detail, "high");
+  assert.equal(new URL(image.image_url).searchParams.get("q"), "90");
   for (const context of ["潮退之后", "岩石上的积水映着天空", "2026-10-11", "海洋", "从潮水写起"]) {
     assert.ok(text.text.includes(context));
   }
@@ -519,6 +549,7 @@ test("the model retries when it only changes punctuation in the current photo na
   });
   assert.equal(response.body.status, "complete");
   assert.deepEqual(requests.map(req => req.model), ["gpt-6.3-astra", "gpt-6.1-sol"]);
+  assert.deepEqual(requests.map(req => req.input[0].content[1].detail), ["high", "high"]);
   assert.equal(mutations[2].createIfNotExists.aiModel, "gpt-6.1-sol");
   assert.equal(failures[0][1].reason, "missing-new-photo-title");
   assert.equal(mutations[1].patch.set.photoTitle, "潮水留下的天空");
@@ -529,7 +560,7 @@ test("a failed story request respects the story configuration and creates no dra
     storyDraft: true, modelConfig: storyOverrides, modelReplies: [unavailable, unavailable],
   });
   assert.deepEqual(requests.map(req => req.model), ["gpt-6.2-sol", "alternate-story-model"]);
-  assert.deepEqual(requests.map(req => req.input[0].content[1].detail), ["high", "high"]);
+  assert.deepEqual(requests.map(req => req.input[0].content[1].detail), ["auto", "auto"]);
   assert.equal(response.body.status, "error");
   assert.deepEqual(mutations.map(({ patch }) => patch.id), [draftRequestId, draftRequestId]);
   assert.match(mutations[1].patch.set.error, /502/);
@@ -638,7 +669,7 @@ test("focus-only inference retries invalid coordinates using the configured fall
     modelReplies: [reply({ focalPoint: { x: null, y: 2 } }), reply({ focalPoint: point })],
   });
   assert.deepEqual(requests.map(request => request.model), ["gpt-6.1-sol", "gpt-5.6-sol"]);
-  assert.deepEqual(requests.map(req => req.input[0].content[1].detail), ["low", "low"]);
+  assert.deepEqual(requests.map(req => req.input[0].content[1].detail), ["high", "high"]);
   assert.equal(failures[0][1].reason, "invalid-focus");
   assert.deepEqual(response.body, { status: "complete", focalPoint: point });
 });
