@@ -330,7 +330,7 @@ export const photoType = defineType({
       title: "拍摄地点",
       type: "string",
       fieldset: "identity",
-      description: "人类可读的拍摄地点，例如“浙江台州 · 石塘”。坐标请填写下方的地图位置。",
+      description: "用于展示的地点文字，例如“浙江台州 · 石塘”。要标在地图上，可到「地图 → 照片地图」搜索地名或点选位置。",
     }),
     defineField({
       name: "geo",
@@ -338,7 +338,7 @@ export const photoType = defineType({
       type: "object",
       fieldset: "placement",
       options: { collapsible: true, collapsed: false },
-      description: "用于地图展示的结构化坐标。导入照片时会自动记录 EXIF 来源；人工移动照片时会记录为手动位置。",
+      description: "不知道经纬度时，可在「地图 → 照片地图」里选照片、搜索地名并拖动图钉。只记得大致地点时，选择「近似区域」。",
       fields: [
         defineField({ name: "latitude", title: "纬度", type: "number", validation: (Rule) => Rule.min(-90).max(90) }),
         defineField({ name: "longitude", title: "经度", type: "number", validation: (Rule) => Rule.min(-180).max(180) }),

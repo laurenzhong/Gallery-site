@@ -10,11 +10,18 @@ import { mapPreview, type MapVisibility } from "./importPolicy";
 import { MapPrecision } from "./ImportPrivacy";
 import { writeReadyRecords } from "./photoImportRecords";
 import { photoReferenceSourcesQuery, referenceSourceLabel, type PhotoReferenceSource } from "./photoReferenceSources";
+import { MapPlacePicker } from "./MapPlacePicker";
+import type { PlaceResult } from "./mapPlaceSearch";
+import {
+  displayPrecision, parseLocation, photoCoordinate, reusablePoint, savePhotoPositions, validCoordinate,
+  type Coordinate, type Geo, type PositionedPhoto, type PrecisionChoice,
+} from "./photoMapPosition";
 import "./importPanels.css";
+import "./photoMapEditor.css";
 
-type Coordinate = [number, number];
+const precisionLabels = { private: "不在地图显示", approximate: "近似区域", exact: "精确位置" };
 type Album = { _id: string; title: string };
-type Photo = { _id: string; title?: string; sourceFilename?: string; imageUrl?: string; location?: string; geo?: { latitude?: number; longitude?: number; source?: "exif" | "manual" | "estimated"; visibility?: "exact" | "approximate" | "private" }; album?: { _id?: string; title?: string } };
+type Photo = PositionedPhoto & { placeTitle?: string; spot?: string; title?: string; sourceFilename?: string; imageUrl?: string; album?: { _id?: string; title?: string } };
 type MapRouteStop = { _key: string; title?: string };
 type MapRoute = { _id: string; title: string; color?: string; trackUrl?: string; trackPoints?: { latitude?: number; longitude?: number }[]; stops?: MapRouteStop[] };
 type LocatedRoute = MapRoute & { track: Coordinate[] };
@@ -44,26 +51,6 @@ async function loadRoute(route: MapRoute, signal: AbortSignal): Promise<LocatedR
 
 function routeColor(route: MapRoute, index: number) {
   return route.color || ["#2563eb", "#0f766e", "#9333ea", "#c2410c"][index % 4];
-}
-
-function validCoordinate(latitude: unknown, longitude: unknown): latitude is number {
-  return typeof latitude === "number" && Number.isFinite(latitude) && Math.abs(latitude) <= 90 && typeof longitude === "number" && Number.isFinite(longitude) && Math.abs(longitude) <= 180;
-}
-
-function parseLocation(value: string | undefined): Coordinate | undefined {
-  const match = value?.match(/(-?\d+(?:\.\d+)?)\s*[,，\s]\s*(-?\d+(?:\.\d+)?)/);
-  if (!match) return undefined;
-  const first = Number(match[1]);
-  const second = Number(match[2]);
-  if (validCoordinate(first, second)) return [first, second];
-  if (validCoordinate(second, first)) return [second, first];
-  return undefined;
-}
-
-function photoCoordinate(photo: Pick<Photo, "location" | "geo">): Coordinate | undefined {
-  const geo = photo.geo;
-  if (typeof geo?.longitude === "number" && validCoordinate(geo.latitude, geo.longitude)) return [geo.latitude, geo.longitude];
-  return parseLocation(photo.location);
 }
 
 function formatLocation([latitude, longitude]: Coordinate) {
@@ -109,11 +96,11 @@ export function PhotoMapEditorDashboard() {
   const [routes, setRoutes] = useState<LocatedRoute[]>([]);
   const [routesLoading, setRoutesLoading] = useState(true);
   const [routesError, setRoutesError] = useState<string>();
-  const [selectedPhotoId, setSelectedPhotoId] = useState("");
-  const [coordinate, setCoordinate] = useState<Coordinate>();
-  const destination = source === "gps" ? upload?.gps : coordinate;
-  const [latitudeInput, setLatitudeInput] = useState("");
-  const [longitudeInput, setLongitudeInput] = useState("");
+  const [mode, setMode] = useState<"existing" | "upload">("existing");
+  const [includeHidden, setIncludeHidden] = useState(false);
+  const [target, setTarget] = useState<{ point: Coordinate; name?: string }>();
+  const [manual, setManual] = useState<[string, string]>();
+  const [choice, setChoice] = useState<PrecisionChoice>("keep");
   const [albumId, setAlbumId] = useState("");
   const [search, setSearch] = useState("");
   const [photoFilter, setPhotoFilter] = useState<"all" | "located" | "unlocated">("all");
@@ -127,14 +114,37 @@ export function PhotoMapEditorDashboard() {
   const [message, setMessage] = useState<string>();
   const [error, setError] = useState<string>();
 
+  const selectedPhotoId = bulkSelectedIds.length === 1 ? bulkSelectedIds[0] : "";
+  const selectedPhoto = photos.find(photo => photo._id === selectedPhotoId);
+  const original = useMemo(() => selectedPhoto && photoCoordinate(selectedPhoto), [selectedPhoto]);
+  const coordinate = target?.point;
+  const destination = source === "gps" ? upload?.gps : coordinate;
+  const gpsActive = mode === "upload" && source === "gps" && !!upload?.gps;
+  const pin = mode === "upload" ? destination : (coordinate ?? original);
+  const visiblePhotos = useMemo(() => includeHidden ? photos : photos.filter(photo => !photo.isHidden), [includeHidden, photos]);
+  const placePin = useCallback((point: Coordinate, name?: string) => {
+    setTarget({ point, name });
+    setManual(undefined);
+    setSource("map");
+    setMessage(undefined);
+    setError(undefined);
+    hasAutoFitRef.current = true;
+  }, []);
+
+  const selectPhotos = useCallback((ids: string[]) => {
+    setBulkSelectedIds(ids);
+    setChoice("keep");
+    setManual(undefined);
+  }, []);
+
   const loadContent = useCallback(async () => {
     setLoading(true);
     try {
       const [photoResult, albumResult] = await Promise.all([
-        client.fetch<Photo[]>(`*[_type == "photo" && isHidden != true && defined(image.asset)] | order(_updatedAt desc)[0...500]{ _id, title, sourceFilename, location, geo, album->{_id, title}, "imageUrl": image.asset->url }`),
+        client.fetch<Photo[]>(`*[_type == "photo" && defined(image.asset)] | order(_updatedAt desc)[0...500]{ _id, title, sourceFilename, location, geo, isHidden, spot, "placeTitle": place->title, album->{_id, title}, "imageUrl": image.asset->url }`),
         client.fetch<Album[]>(`*[_type == "album" && isVisible != false] | order(sortOrder asc, title asc){ _id, title }`),
       ]);
-      const total = await client.fetch<number>(`count(*[_type == "photo" && isHidden != true && defined(image.asset)])`);
+      const total = await client.fetch<number>(`count(*[_type == "photo" && defined(image.asset)])`);
       setPhotos(photoResult);
       setPhotoTotal(total);
       setPhotoOffset(photoResult.length);
@@ -153,7 +163,7 @@ export function PhotoMapEditorDashboard() {
     setLoadingMore(true);
     setError(undefined);
     try {
-      const next = await client.fetch<Photo[]>(`*[_type == "photo" && isHidden != true && defined(image.asset)] | order(_updatedAt desc)[${photoOffset}...${photoOffset + 500}]{ _id, title, sourceFilename, location, geo, album->{_id, title}, "imageUrl": image.asset->url }`);
+      const next = await client.fetch<Photo[]>(`*[_type == "photo" && defined(image.asset)] | order(_updatedAt desc)[${photoOffset}...${photoOffset + 500}]{ _id, title, sourceFilename, location, geo, isHidden, spot, "placeTitle": place->title, album->{_id, title}, "imageUrl": image.asset->url }`);
       setPhotos((current) => [...current, ...next.filter((photo) => !current.some((item) => item._id === photo._id))]);
       setPhotoOffset((current) => current + next.length);
     } catch (reason) {
@@ -187,11 +197,8 @@ export function PhotoMapEditorDashboard() {
     addMapBasemap(map);
     map.setView([22.35, 114.17], 10);
     map.on("click", (event: L.LeafletMouseEvent) => {
-      setCoordinate([event.latlng.lat, event.latlng.lng]);
-      setLatitudeInput(event.latlng.lat.toFixed(6));
-      setLongitudeInput(event.latlng.lng.toFixed(6));
-      setMessage("已选择地图位置。现在可以上传新照片，或把右侧选中的照片移动到这里。");
-      setError(undefined);
+      const pos = event.latlng.wrap();
+      placePin([pos.lat, pos.lng]);
     });
     mapRef.current = map;
     routesLayerRef.current = L.layerGroup().addTo(map);
@@ -201,7 +208,29 @@ export function PhotoMapEditorDashboard() {
     requestAnimationFrame(() => map.invalidateSize({ animate: false }));
     const delayedResize = window.setTimeout(() => map.invalidateSize({ animate: false }), 400);
     return () => { resizeObserver?.disconnect(); window.clearTimeout(delayedResize); map.remove(); mapRef.current = null; markersRef.current = null; routesLayerRef.current = null; };
-  }, []);
+  }, [placePin]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !pin) return;
+    const marker = L.marker(pin, {
+      draggable: !busy, autoPan: true, zIndexOffset: 1000,
+      title: "拖动图钉微调位置",
+      icon: L.divIcon({ className: "gm-pin", iconSize: [36, 44], iconAnchor: [18, 42] }),
+    }).addTo(map);
+    marker.on("dragend", () => {
+      const pos = marker.getLatLng().wrap();
+      placePin([pos.lat, pos.lng]);
+    });
+    return () => { marker.remove(); };
+  }, [pin, busy, placePin]);
+
+  useEffect(() => {
+    if (pin && (mode === "upload" || !coordinate)) {
+      mapRef.current?.setView(pin, Math.max(14, mapRef.current.getZoom()), { animate: false });
+      hasAutoFitRef.current = true;
+    }
+  }, [mode, pin, coordinate]);
 
   useEffect(() => {
     const layer = routesLayerRef.current;
@@ -217,22 +246,24 @@ export function PhotoMapEditorDashboard() {
   useEffect(() => {
     const map = mapRef.current;
     if (!map || loading || routesLoading || coordinate || hasAutoFitRef.current) return;
-    const points = [...photos.flatMap((photo) => { const point = photoCoordinate(photo); return point ? [point] : []; }), ...routes.flatMap((route) => route.track)];
+    const points = [...visiblePhotos.flatMap((photo) => { const point = photoCoordinate(photo); return point ? [point] : []; }), ...routes.flatMap((route) => route.track)];
     if (points.length) {
       map.fitBounds(L.latLngBounds(points), { padding: [24, 24], maxZoom: 13 });
       hasAutoFitRef.current = true;
     }
-  }, [coordinate, loading, photos, routes, routesLoading]);
+  }, [coordinate, loading, visiblePhotos, routes, routesLoading]);
 
   const removeMarkerById = useCallback(async (photoId: string) => {
+    const selected = photos.find(photo => photo._id === photoId);
+    if (!selected || !photoCoordinate(selected)) return;
+    if (!window.confirm("移除此照片的地图位置？照片将保留，不在网站地图显示。")) return;
     setBusy(true); setMessage(undefined); setError(undefined);
     try {
-      const selected = photos.find((photo) => photo._id === photoId);
-      const patch = client.patch(photoId).unset(["geo"]);
-      if (selected && parseLocation(selected.location)) patch.unset(["location"]);
+      const patch = client.patch(photoId).set({ geo: { visibility: "private" } });
+      if (parseLocation(selected.location)) patch.unset(["location"]);
       await patch.commit();
-      setPhotos((current) => current.map((photo) => photo._id === photoId ? { ...photo, geo: undefined, ...(parseLocation(photo.location) ? { location: undefined } : {}) } : photo));
-      if (selectedPhotoId === photoId) setCoordinate(undefined);
+      setPhotos((current) => current.map((photo) => photo._id === photoId ? { ...photo, geo: { visibility: "private" }, ...(parseLocation(photo.location) ? { location: undefined } : {}) } : photo));
+      if (selectedPhotoId === photoId) setTarget(undefined);
       setMessage("已删除地图标记，照片仍保留在照片库中。");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "删除地图标记失败，请重试。");
@@ -253,21 +284,21 @@ export function PhotoMapEditorDashboard() {
       if (!window.confirm(`确定删除照片“${selected.title || selected.sourceFilename || "未命名照片"}”吗？此操作不可撤销。`)) return;
       await client.delete(photoId);
       setPhotos((current) => current.filter((photo) => photo._id !== photoId));
-      if (selectedPhotoId === photoId) { setSelectedPhotoId(""); setCoordinate(undefined); }
+      selectPhotos(bulkSelectedIds.filter(id => id !== photoId));
       setMessage("照片已删除；对应地图标记也已移除。");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "删除照片失败，请重试。");
     } finally { setBusy(false); }
-  }, [client, photos, selectedPhotoId]);
+  }, [client, photos, bulkSelectedIds, selectPhotos]);
 
   useEffect(() => {
     const markers = markersRef.current;
     const map = mapRef.current;
     if (!markers || !map) return;
     markers.clearLayers();
-    const located = photos.flatMap((photo) => { const point = photoCoordinate(photo); return point ? [{ photo, point }] : []; });
+    const located = visiblePhotos.flatMap((photo) => { const point = photoCoordinate(photo); return point ? [{ photo, point }] : []; });
     located.forEach(({ photo, point }) => {
-      const marker = L.circleMarker(point, { radius: photo._id === selectedPhotoId ? 10 : 7, color: "#fff", weight: 2, fillColor: photo._id === selectedPhotoId ? "#2563eb" : "#b42318", fillOpacity: 0.95 });
+      const marker = L.circleMarker(point, { bubblingMouseEvents: false, radius: photo._id === selectedPhotoId ? 10 : 7, color: "#fff", weight: 2, fillColor: photo._id === selectedPhotoId ? "#2563eb" : "#b42318", fillOpacity: 0.95 });
       marker.bindTooltip(photoTooltip(photo), { direction: "top", sticky: true, opacity: 1, className: "photo-map-thumbnail-tooltip" });
       const popup = L.popup({ maxWidth: 240 }).setContent(photoPopup(photo));
       marker.bindPopup(popup);
@@ -276,53 +307,45 @@ export function PhotoMapEditorDashboard() {
         element?.querySelector<HTMLButtonElement>("[data-photo-map-remove]")?.addEventListener("click", () => { void removeMarkerById(photo._id); map.closePopup(); });
         element?.querySelector<HTMLButtonElement>("[data-photo-map-delete]")?.addEventListener("click", () => { void deletePhotoById(photo._id); map.closePopup(); });
       });
-      marker.on("click", () => { setSelectedPhotoId(photo._id); setCoordinate(point); setLatitudeInput(point[0].toFixed(6)); setLongitudeInput(point[1].toFixed(6)); });
+      marker.on("click", () => {
+        if (busy || mode !== "existing" || bulkSelectedIds.length > 1) return;
+        selectPhotos([photo._id]);
+      });
       marker.addTo(markers);
     });
-  }, [deletePhotoById, photos, removeMarkerById, selectedPhotoId]);
+  }, [deletePhotoById, visiblePhotos, removeMarkerById, selectedPhotoId, mode, busy, bulkSelectedIds.length, selectPhotos]);
 
   const filteredPhotos = useMemo(() => {
     const query = search.trim().toLowerCase();
-    return photos.filter((photo) => {
+    return visiblePhotos.filter((photo) => {
       const located = Boolean(photoCoordinate(photo));
       if (photoFilter === "located" && !located) return false;
       if (photoFilter === "unlocated" && located) return false;
-      return !query || [photo.title, photo.sourceFilename, photo.album?.title, photo.location].some((value) => value?.toLowerCase().includes(query));
+      return !query || [photo.title, photo.sourceFilename, photo.album?.title, photo.location, photo.spot, photo.placeTitle].some((value) => value?.toLowerCase().includes(query));
     });
-  }, [photoFilter, photos, search]);
+  }, [photoFilter, visiblePhotos, search]);
 
-  const locatedPhotoCount = useMemo(() => photos.filter((photo) => Boolean(photoCoordinate(photo))).length, [photos]);
-  const legacyCoordinatePhotos = useMemo(() => photos.filter((photo) => !photo.geo && Boolean(parseLocation(photo.location))), [photos]);
+  const locatedPhotoCount = useMemo(() => visiblePhotos.filter((photo) => Boolean(photoCoordinate(photo))).length, [visiblePhotos]);
+  const legacyCoordinatePhotos = useMemo(() => visiblePhotos.filter((photo) => !photo.geo && Boolean(parseLocation(photo.location))), [visiblePhotos]);
   const bulkSelectedPhotos = useMemo(() => photos.filter((photo) => bulkSelectedIds.includes(photo._id)), [bulkSelectedIds, photos]);
   const bulkRouteStops = useMemo(() => routes.find((route) => route._id === bulkRouteId)?.stops ?? [], [bulkRouteId, routes]);
-  const toggleBulkPhoto = (photoId: string) => setBulkSelectedIds((current) => current.includes(photoId) ? current.filter((id) => id !== photoId) : [...current, photoId]);
-  const clearBulkSelection = () => setBulkSelectedIds([]);
+  const toggleBulkPhoto = (id: string) => selectPhotos(bulkSelectedIds.includes(id)
+    ? bulkSelectedIds.filter(other => other !== id) : [...bulkSelectedIds, id]);
+  const clearBulkSelection = () => selectPhotos([]);
 
-  const applyBulkVisibility = async (visibility: "exact" | "approximate" | "private") => {
-    const located = bulkSelectedPhotos.filter((photo) => photoCoordinate(photo));
-    if (!located.length || busy) return;
-    setBusy(true); setMessage(undefined); setError(undefined);
-    try {
-      const transaction = client.transaction();
-      for (const photo of located) {
-        const point = photoCoordinate(photo);
-        if (!point) continue;
-        transaction.patch(photo._id, (patch) => patch
-          .setIfMissing({ geo: { latitude: point[0], longitude: point[1], source: "manual" } })
-          .set({ "geo.visibility": visibility }));
+  const knownPlaces = useMemo(() => {
+    const unique = new Map<string, PlaceResult>();
+    for (const photo of visiblePhotos) {
+      const point = reusablePoint(photo);
+      if (!point) continue;
+      const title = [...new Set([photo.placeTitle, photo.spot, !parseLocation(photo.location) ? photo.location : ""].filter(Boolean))].join(" · ");
+      if (title) {
+        const key = [title, point[0].toFixed(3), point[1].toFixed(3)].join("/");
+        if (!unique.has(key)) unique.set(key, { title, detail: photo.title || photo.sourceFilename, point });
       }
-      await transaction.commit();
-      const ids = new Set(located.map((photo) => photo._id));
-      setPhotos((current) => current.map((photo) => {
-        if (!ids.has(photo._id)) return photo;
-        const point = photoCoordinate(photo);
-        return point ? { ...photo, geo: { latitude: point[0], longitude: point[1], ...photo.geo, visibility } } : photo;
-      }));
-      setMessage(`已批量设置 ${located.length} 张照片的地图精度为“${visibility === "exact" ? "精确" : visibility === "approximate" ? "约略" : "私密"}”。${located.length < bulkSelectedPhotos.length ? `另有 ${bulkSelectedPhotos.length - located.length} 张未定位照片已跳过。` : ""}`);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "批量设置地图精度失败，请重试。");
-    } finally { setBusy(false); }
-  };
+    }
+    return [...unique.values()];
+  }, [visiblePhotos]);
 
   const applyBulkAlbum = async () => {
     if (!bulkSelectedPhotos.length || busy) return;
@@ -387,36 +410,73 @@ export function PhotoMapEditorDashboard() {
       setBusy(false);
     }
   };
+  const jumpTo = (point: Coordinate, name?: string) => {
+    placePin(point, name);
+    mapRef.current?.setView(point, 15, { animate: false });
+  };
   const goToInputCoordinate = () => {
-    const latitude = latitudeInput.trim() ? Number(latitudeInput) : NaN;
-    const longitude = longitudeInput.trim() ? Number(longitudeInput) : NaN;
-    if (!validCoordinate(latitude, longitude)) {
-      setCoordinate(undefined);
+    if (!manual) return;
+    const point: Coordinate = [Number(manual[0]), Number(manual[1])];
+    if (manual.some(value => !value.trim()) || !validCoordinate(...point)) {
+      setTarget(undefined);
       setMessage(undefined);
       setError("请输入有效的纬度和经度，例如 22.3193、114.1694。");
       return;
     }
-    const next: Coordinate = [latitude, longitude];
-    setCoordinate(next);
-    mapRef.current?.setView(next, 14);
-    setMessage("已定位到输入的坐标，可以上传照片或移动已有照片。");
-    setError(undefined);
+    jumpTo(point);
   };
-  const showWorld = () => { setCoordinate(undefined); mapRef.current?.setView([20, 0], 2); setMessage("已显示全球地图，请缩放或拖动到目标位置。"); };
+  const showWorld = () => {
+    hasAutoFitRef.current = true;
+    mapRef.current?.setView([20, 0], 2);
+  };
 
-  const updateSelectedPhoto = async () => {
-    if (!selectedPhotoId || !coordinate) return;
-    setBusy(true); setMessage(undefined); setError(undefined);
+  const count = bulkSelectedPhotos.length;
+  const located = bulkSelectedPhotos.filter(photo => photoCoordinate(photo)).length;
+  const unchanged = selectedPhoto ? displayPrecision(selectedPhoto) : "keep";
+  const displayChoice = choice === "keep" ? unchanged : choice;
+  const willPublish = bulkSelectedPhotos.filter(photo =>
+    !photo.isHidden && (choice === "keep" ? displayPrecision(photo) : choice) !== "private").length;
+  const precisionOnly = !coordinate && located === count && choice !== "keep" && choice !== unchanged;
+  const visibilityNotice = willPublish === count
+    ? "将在网站地图显示" : willPublish ? `其中 ${willPublish} 张将在网站地图显示` : "不会显示在网站地图";
+  const savePositions = async () => {
+    if (busy || !count || manual || (!coordinate && !precisionOnly)) return;
+    const overwrite = coordinate && located ? `将替换 ${located} 张照片的原位置。` : "";
+    const disclose = choice !== "keep" && choice !== "private" && bulkSelectedPhotos.some(photo =>
+      !photo.isHidden && (displayPrecision(photo) === "private" || (choice === "exact" && displayPrecision(photo) === "approximate")));
+    const action = precisionOnly ? "调整地图精度" : "保存位置";
+    if ((overwrite || disclose || count > 1) &&
+      !window.confirm(`为 ${count} 张照片${action}？${overwrite}\n${visibilityNotice}，${displayChoice === "keep" ? "保留各自的地图精度" : precisionLabels[displayChoice]}。`)) return;
+
+    const saved = new Map<string, Geo>();
+    const failed: string[] = [];
+    let conflicts = 0;
+    setBusy(true);
+    setMessage(undefined);
+    setError(undefined);
     try {
-      const [latitude, longitude] = coordinate;
-      await client.patch(selectedPhotoId)
-        .setIfMissing({ geo: { visibility: "exact" } })
-        .set({ "geo.latitude": latitude, "geo.longitude": longitude, "geo.source": "manual" })
-        .commit();
-      setPhotos((current) => current.map((photo) => photo._id === selectedPhotoId ? { ...photo, geo: { visibility: "exact", ...photo.geo, latitude, longitude, source: "manual" } } : photo));
-      setMessage("已更新选中照片的位置。");
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "照片位置更新失败，请重试。");
+      await savePhotoPositions(client, bulkSelectedPhotos, coordinate, choice, batch => {
+        batch.saved.forEach((geo, id) => saved.set(id, geo));
+        failed.push(...batch.failed);
+        conflicts += batch.conflicts.length;
+        setMessage(`正在保存 ${saved.size + failed.length + conflicts} / ${count} 张照片…`);
+      });
+      setPhotos(current => current.map(photo => saved.has(photo._id) ? { ...photo, geo: saved.get(photo._id) } : photo));
+      setBulkSelectedIds(failed);
+      if (failed.length || conflicts) {
+        setMessage(undefined);
+        setError(`已保存 ${saved.size} 张。` +
+          (failed.length ? `${failed.length} 张保存失败，已保留勾选，可重试。` : "") +
+          (conflicts ? `${conflicts} 张已被修改或移除，未覆盖。请刷新后核对。` : ""));
+      } else {
+        setMessage(`已为 ${saved.size} 张照片${action}。${visibilityNotice}。`);
+      }
+      if (!failed.length) {
+        setTarget(undefined);
+        setChoice("keep");
+      }
+    } catch {
+      setError("无法核对照片位置，请检查网络后重试。");
     } finally { setBusy(false); }
   };
 
@@ -441,7 +501,7 @@ export function PhotoMapEditorDashboard() {
       const title = file.name.replace(/\.[^.]+$/, "") || "地图照片";
       const baseSlug = slugFor(title);
       const geo = { latitude: destination[0], longitude: destination[1],
-        source: source === "gps" ? "exif" as const : "manual" as const, visibility: precision };
+        source: source === "gps" ? "exif" as const : precision === "approximate" ? "estimated" as const : "manual" as const, visibility: precision };
       const photo = {
         _id: id, _type: "photo" as const, title, slug: { _type: "slug", current: baseSlug },
         image: { _type: "image", asset: { _type: "reference", _ref: asset._id } },
@@ -458,14 +518,12 @@ export function PhotoMapEditorDashboard() {
         setMessage("照片已存在，未更改原有位置或公开设置。");
         return;
       }
-      if (!hidden) {
-        setPhotos((current) => [{ _id: saved.id, title, sourceFilename: file.name, imageUrl: asset.url,
-          album: albums.find((album) => album._id === albumId), geo }, ...current]);
-        setSelectedPhotoId(saved.id);
-        setPhotoTotal(count => count + 1);
-        setPhotoOffset(count => count + 1);
-        setCoordinate(destination);
-      }
+      setPhotos((current) => [{ _id: saved.id, title, sourceFilename: file.name, imageUrl: asset.url,
+        isHidden: hidden, album: albums.find((album) => album._id === albumId), geo }, ...current]);
+      setPhotoTotal(count => count + 1);
+      setPhotoOffset(count => count + 1);
+      setSource("map");
+      setTarget(undefined);
       setMessage(hidden ? "照片已入库并隐藏，可在「全部照片」中查看和公开。" :
         "已入库，" + mapPreview(precision, destination[0], destination[1]) + "。");
     } catch (reason) {
@@ -473,30 +531,62 @@ export function PhotoMapEditorDashboard() {
     } finally { setBusy(false); }
   };
 
-  return <div className="gallery-import-panel" style={{ display: "grid", gap: 16, padding: "clamp(12px, 3vw, 24px)", maxWidth: 1400 }}>
-    <header><p style={{ margin: "0 0 5px", color: "var(--gi-muted, #64748b)", fontSize: 13, fontWeight: 700 }}>照片位置与徒步路线</p><h1 style={{ margin: 0, fontSize: 28 }}>照片地图</h1><p style={{ margin: "8px 0 0", color: "var(--gi-muted, #475569)", lineHeight: 1.5 }}>照片标记和徒步路线会同时显示。点击地图位置可上传或移动照片；点击下方路线名称可查看完整轨迹。</p></header>
+  return <div className="gallery-import-panel gm-editor">
+    <header>
+      <h1>照片地图</h1>
+      <p>搜地名或直接点地图，拖动蓝色图钉微调。确认保存后，照片位置才会改变。</p>
+    </header>
     {error ? <p role="alert" style={{ margin: 0, padding: 10, borderRadius: 6, background: "var(--gi-danger, #fef2f2)", color: "var(--gi-error, #b42318)" }}>{error}</p> : null}
     {message ? <p role="status" style={{ margin: 0, padding: 10, borderRadius: 6, background: "var(--gi-done, #f0fdf4)", color: "var(--gi-success, #166534)" }}>{message}</p> : null}
     {routesError ? <p role="alert" style={{ margin: 0, padding: 10, borderRadius: 6, background: "#fffbeb", color: "#92400e" }}>{routesError}</p> : null}
-    <div className="gallery-map-layout" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 340px", gap: 16, alignItems: "start" }}>
-      <div style={{ display: "grid", gap: 8 }}>
-        <div ref={mapElementRef} style={{ height: 620, minHeight: 420, border: "1px solid var(--gi-line, #cbd5e1)", borderRadius: 8, overflow: "hidden", background: "#e5eef5" }} />
-          <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center", color: "var(--gi-muted, #64748b)", fontSize: 12 }}><span>已定位照片：{locatedPhotoCount} / 已加载 {photos.length}{photoTotal ? ` / 共 ${photoTotal}` : ""} · {routesLoading ? "正在读取路线…" : `路线：${routes.length}`}</span><button type="button" onClick={showWorld} style={{ minHeight: 32, padding: "0 10px", border: "1px solid var(--gi-line, #cbd5e1)", borderRadius: 5, background: "var(--gi-paper, #fff)", color: "var(--gi-muted, #475569)", cursor: "pointer" }}>显示全球地图</button></div>
+    <div className="gallery-map-layout">
+      <div className="gm-map">
+        <MapPlacePicker nearby={knownPlaces} disabled={busy} select={({ point, title }) => jumpTo(point, title)} />
+        <div ref={mapElementRef} className="gm-canvas" aria-label="拍摄地点地图" inert={busy}/>
+        <div className="gm-between">
+          <strong>{gpsActive ? "照片 GPS" : target ? target.name || "已选地图位置" : pin ? "原拍摄位置" : "尚未选点"}</strong>
+          {pin && <button type="button" className="gm-link" disabled={busy}
+            onClick={() => mapRef.current?.setView(pin, 15)}>回到图钉</button>}
+          {target && !gpsActive && <button type="button" disabled={busy} className="gm-link"
+            onClick={() => { setTarget(undefined); setManual(undefined); }}>取消选点</button>}
+          <button type="button" disabled={busy} className="gm-link" onClick={showWorld}>显示全球地图</button>
+        </div>
+        <details className="gm-manual">
+          <summary>手动输入经纬度{pin ? " · " + formatLocation(pin) : ""}</summary>
+          <div className="gm-inline">
+            {["纬度", "经度"].map((label, i) => (
+              <input key={label} value={manual?.[i] ?? pin?.[i].toFixed(6) ?? ""} disabled={busy}
+                onChange={event => {
+                  const fields: [string, string] = manual ? [...manual] :
+                    [pin?.[0].toFixed(6) ?? "", pin?.[1].toFixed(6) ?? ""];
+                  fields[i] = event.currentTarget.value;
+                  setSource("map");
+                  setManual(fields);
+                  setTarget(undefined);
+                }} placeholder={label} aria-label={label} />
+            ))}
+            <button type="button" onClick={goToInputCoordinate} disabled={busy || !manual}>定位</button>
+          </div>
+        </details>
         {routes.length ? <nav aria-label="地图路线" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           {routes.map((route, index) => <button key={route._id} type="button" onClick={() => mapRef.current?.fitBounds(L.latLngBounds(route.track), { padding: [32, 32], maxZoom: 15 })} style={{ display: "flex", alignItems: "center", gap: 7, minHeight: 32, padding: "0 10px", border: "1px solid var(--gi-line, #cbd5e1)", borderRadius: 5, background: "var(--gi-paper, #fff)", color: "var(--gi-text, #334155)", cursor: "pointer", fontSize: 12 }}><span aria-hidden="true" style={{ width: 18, height: 4, borderRadius: 2, background: routeColor(route, index) }} />{route.title}</button>)}
         </nav> : null}
+        <small>已定位 {locatedPhotoCount} / {visiblePhotos.length} 张 · {routesLoading ? "正在读取路线…" : `${routes.length} 条路线`}</small>
       </div>
-      <aside style={{ display: "grid", gap: 12 }}>
-        <section style={{ padding: 14, border: "1px solid #bfdbfe", borderRadius: 8, background: "var(--gi-tint, #eff6ff)" }}>
-          <strong style={{ display: "block", marginBottom: 8, color: "var(--gi-link, #1e3a8a)" }}>在地图位置添加照片</strong>
-          <p style={{ margin: "0 0 10px", color: "var(--gi-muted, #475569)", fontSize: 12, lineHeight: 1.5 }}>{coordinate ? `当前坐标：${formatLocation(coordinate)}` : "请先点击地图选择位置。"}</p>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr auto", gap: 6, marginBottom: 8 }}><input value={latitudeInput} onChange={(event) => setLatitudeInput(event.currentTarget.value)} placeholder="纬度" aria-label="纬度" style={{ minHeight: 36, width: "100%", boxSizing: "border-box", padding: "0 7px", border: "1px solid var(--gi-line, #cbd5e1)", borderRadius: 5 }} /><input value={longitudeInput} onChange={(event) => setLongitudeInput(event.currentTarget.value)} placeholder="经度" aria-label="经度" style={{ minHeight: 36, width: "100%", boxSizing: "border-box", padding: "0 7px", border: "1px solid var(--gi-line, #cbd5e1)", borderRadius: 5 }} /><button type="button" onClick={goToInputCoordinate} style={{ minHeight: 36, padding: "0 8px", border: "1px solid #2563eb", borderRadius: 5, background: "var(--gi-paper, #fff)", color: "var(--gi-link, #1d4ed8)", cursor: "pointer" }}>定位</button></div>
-          <select value={albumId} onChange={(event) => setAlbumId(event.currentTarget.value)} disabled={busy} style={{ boxSizing: "border-box", width: "100%", minHeight: 38, marginBottom: 8, padding: "0 8px", border: "1px solid var(--gi-line, #cbd5e1)", borderRadius: 5, background: "var(--gi-paper, #fff)" }}><option value="">不指定相册</option>{albums.map((album) => <option key={album._id} value={album._id}>{album.title}</option>)}</select>
+      <aside className="gm-aside">
+        <div className="gm-modes">
+          {(["existing", "upload"] as const).map(value => <button key={value} type="button"
+            aria-pressed={mode === value} disabled={busy} onClick={() => setMode(value)}>
+            {value === "existing" ? "已有照片" : "上传新照片"}
+          </button>)}
+        </div>
+        {mode === "upload" ? <section className="gm-upload">
+          <select aria-label="上传相册" value={albumId} onChange={(event) => setAlbumId(event.currentTarget.value)} disabled={busy} style={{ boxSizing: "border-box", width: "100%", minHeight: 38, marginBottom: 8, padding: "0 8px", border: "1px solid var(--gi-line, #cbd5e1)", borderRadius: 5, background: "var(--gi-paper, #fff)" }}><option value="">不指定相册</option>{albums.map((album) => <option key={album._id} value={album._id}>{album.title}</option>)}</select>
           <fieldset className="gallery-import-settings" disabled={busy}>
             <legend>入库与位置</legend>
             <MapPrecision value={precision} change={setPrecision} />
             <label><input type="checkbox" checked={!hidden} onChange={(e) => setHidden(!e.target.checked)} />允许网站展示</label>
-            <button type="button" onClick={() => fileInputRef.current?.click()} disabled={!coordinate || busy}
+            <button type="button" onClick={() => fileInputRef.current?.click()} disabled={busy}
               style={{ minHeight: 44 }}>{upload ? "重新选择照片" : "选择照片"}</button>
             <input ref={fileInputRef} type="file" accept="image/*" hidden onChange={(event) => {
               const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (file) void prepareUpload(file);
@@ -512,17 +602,71 @@ export function PhotoMapEditorDashboard() {
               <small>{destination ? "公开后 · " + mapPreview(precision, ...destination) : "请先选择位置。"}</small>
               <button type="button" disabled={!destination || busy} style={{ minHeight: 44 }}
                 onClick={() => void uploadAtSelectedLocation()}>{busy ? "处理中…" : "确认上传到此位置"}</button>
-              <button type="button" onClick={() => setUpload(undefined)}>取消选择</button>
+              <button type="button" onClick={() => { setUpload(undefined); setSource("map"); }}>取消选择</button>
             </>}
             <small>仅控制网站展示，Sanity 会保留原图和位置。本入口不启用 AI。</small>
           </fieldset>
-        </section>
-        <section style={{ padding: 14, border: "1px solid var(--gi-line, #e2e8f0)", borderRadius: 8, background: "var(--gi-paper, #fff)" }}>
-          <strong style={{ display: "block", marginBottom: 8 }}>移动已有照片</strong>
-          <input value={search} onChange={(event) => setSearch(event.currentTarget.value)} placeholder="搜索照片或相册" style={{ boxSizing: "border-box", width: "100%", minHeight: 36, marginBottom: 8, padding: "0 8px", border: "1px solid var(--gi-line, #cbd5e1)", borderRadius: 5 }} />
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 }} aria-label="照片定位筛选">{([['all', `全部 ${photos.length}`], ['located', `已定位 ${locatedPhotoCount}`], ['unlocated', `未定位 ${photos.length - locatedPhotoCount}`]] as const).map(([value, label]) => <button type="button" key={value} onClick={() => setPhotoFilter(value)} style={{ minHeight: 30, padding: "0 9px", border: `1px solid ${photoFilter === value ? "#2563eb" : "var(--gi-line, #cbd5e1)"}`, borderRadius: 999, background: photoFilter === value ? "var(--gi-tint, #dbeafe)" : "var(--gi-paper, #fff)", color: photoFilter === value ? "var(--gi-link, #1d4ed8)" : "var(--gi-muted, #475569)", cursor: "pointer", fontSize: 11 }}>{label}</button>)}{legacyCoordinatePhotos.length ? <button type="button" onClick={() => void migrateLegacyCoordinates()} disabled={busy} style={{ minHeight: 30, padding: "0 9px", border: "1px solid var(--gi-success, #0f766e)", borderRadius: 999, background: "#ccfbf1", color: "var(--gi-success, #0f766e)", cursor: busy ? "wait" : "pointer", fontSize: 11 }}>{busy ? "正在迁移…" : `迁移旧坐标 ${legacyCoordinatePhotos.length}`}</button> : null}</div>
-          {bulkSelectedPhotos.length ? <div style={{ marginBottom: 8, padding: 9, border: "1px solid #bfdbfe", borderRadius: 6, background: "var(--gi-tint, #eff6ff)" }}>
-            <strong style={{ display: "block", marginBottom: 7, color: "var(--gi-link, #1e3a8a)", fontSize: 12 }}>已选择 {bulkSelectedPhotos.length} 张照片</strong>
+        </section> : <>
+          <input type="search" value={search} disabled={busy} onChange={event => {
+            setSearch(event.currentTarget.value);
+            clearBulkSelection();
+          }} placeholder="搜索照片或相册" aria-label="搜索照片或相册" />
+          <div className="gm-filter" aria-label="照片定位筛选">
+            {([["all", "全部", visiblePhotos.length], ["unlocated", "未定位", visiblePhotos.length - locatedPhotoCount],
+              ["located", "已定位", locatedPhotoCount]] as const).map(([value, label, total]) =>
+              <button type="button" key={value} aria-pressed={photoFilter === value} disabled={busy}
+                onClick={() => { if (value !== photoFilter) clearBulkSelection(); setPhotoFilter(value); }}>{label} {total}</button>)}
+          </div>
+          <div className="gm-between">
+            <label><input type="checkbox" checked={includeHidden} disabled={busy} onChange={event => {
+              setIncludeHidden(event.target.checked);
+              clearBulkSelection();
+            }} />包含隐藏照片</label>
+            {count ? <button type="button" className="gm-link" onClick={clearBulkSelection} disabled={busy}>清除选择</button>
+              : <small>勾选可批量定位</small>}
+          </div>
+          <div className="gm-list">
+            {filteredPhotos.map(photo => {
+              const name = photo.title || photo.sourceFilename || "未命名照片";
+              const checked = bulkSelectedIds.includes(photo._id);
+              return <div key={photo._id} className="gm-row" data-selected={checked}>
+                <input type="checkbox" disabled={busy} checked={checked}
+                  onChange={() => toggleBulkPhoto(photo._id)} aria-label={`选择${name}`}/>
+                <button type="button" disabled={busy} aria-pressed={checked}
+                  onClick={() => toggleBulkPhoto(photo._id)}>
+                  {photo.imageUrl && <img src={`${photo.imageUrl}?w=120&q=70&auto=format`} loading="lazy" width={48} height={40} alt="" />}
+                  <span>
+                    <strong>{name}</strong>
+                    <small>{photo.isHidden ? "隐藏 · " : ""}{photoCoordinate(photo) ? precisionLabels[displayPrecision(photo)] : "未定位"}</small>
+                  </span>
+                </button>
+              </div>;
+            })}
+            {!filteredPhotos.length && !loading && <p>没有符合条件的照片。</p>}
+          </div>
+          {photoOffset < photoTotal ? <button type="button" onClick={() => void loadMorePhotos()} disabled={loadingMore} style={{ minHeight: 36, marginTop: 8, border: "1px solid var(--gi-line, #cbd5e1)", borderRadius: 5, background: "var(--gi-paper, #fff)", color: "var(--gi-muted, #475569)", cursor: loadingMore ? "wait" : "pointer", fontSize: 12 }}>{loadingMore ? "正在加载更多…" : `加载更多照片（剩余 ${photoTotal - photoOffset}）`}</button> : null}
+          <div className="gm-save">
+            <strong>{count ? `已选 ${count} 张` + (selectedPhoto ? " · " + (selectedPhoto.title || selectedPhoto.sourceFilename || "未命名照片") : "") : "请选择照片"}</strong>
+            {target && <small>拍摄地点 · {target.name || "地图选点"}</small>}
+            <label>网站地图精度
+              <select aria-label="网站地图精度" disabled={!count || busy} value={displayChoice}
+                onChange={event => setChoice(event.currentTarget.value as PrecisionChoice)}>
+                {!selectedPhoto && <option value="keep">保留各自设置</option>}
+                <option value="approximate">近似区域 · 两位小数</option>
+                <option value="exact">精确位置</option>
+                <option value="private">不在地图显示</option>
+              </select>
+            </label>
+            {!!count && <small>{visibilityNotice}。{displayChoice === "approximate" ? "网站只显示大致位置，CMS 保留选点。" : ""}
+              {bulkSelectedPhotos.some(photo => photo.isHidden) && "隐藏照片仍保持隐藏。"}</small>}
+            {!coordinate && !precisionOnly && !!count && <small>请先搜索地点、点击地图或拖动图钉。</small>}
+            {!!coordinate && located > 0 && <small>保存会替换 {located} 张照片的原位置。</small>}
+            <button type="button" className="gm-primary" disabled={!count || busy || !!manual || (!coordinate && !precisionOnly)}
+              onClick={() => void savePositions()}>{busy ? "处理中…" : precisionOnly ? "仅保存地图精度" :
+                count > 1 ? `为 ${count} 张照片保存同一位置` : "保存照片位置"}</button>
+          </div>
+          {count > 0 && <details className="gm-more">
+            <summary>相册、路线{selectedPhoto ? "与照片管理" : ""}</summary>
             <div style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: 6, marginBottom: 6 }}>
               <select value={bulkAlbumId} onChange={(event) => setBulkAlbumId(event.currentTarget.value)} disabled={busy} aria-label="批量关联相册" style={{ minHeight: 32, minWidth: 0, padding: "0 7px", border: "1px solid var(--gi-line, #cbd5e1)", borderRadius: 4, background: "var(--gi-paper, #fff)", fontSize: 11 }}><option value="">不指定相册（清除关联）</option>{albums.map((album) => <option key={album._id} value={album._id}>{album.title}</option>)}</select>
               <button type="button" onClick={() => void applyBulkAlbum()} disabled={busy} style={{ minHeight: 32, padding: "0 8px", border: "1px solid #2563eb", borderRadius: 4, background: "var(--gi-paper, #fff)", color: "var(--gi-link, #1d4ed8)", cursor: busy ? "wait" : "pointer", fontSize: 11 }}>应用相册</button>
@@ -532,16 +676,16 @@ export function PhotoMapEditorDashboard() {
               <select value={bulkRouteStopKey} onChange={(event) => setBulkRouteStopKey(event.currentTarget.value)} disabled={busy || !bulkRouteId} aria-label="批量关联路线标注点" style={{ minHeight: 32, minWidth: 0, padding: "0 7px", border: "1px solid var(--gi-line, #cbd5e1)", borderRadius: 4, background: "var(--gi-paper, #fff)", fontSize: 11 }}><option value="">选择标注点</option>{bulkRouteStops.map((stop) => <option key={stop._key} value={stop._key}>{stop.title || "未命名标注点"}</option>)}</select>
               <button type="button" onClick={() => void applyBulkRouteStop()} disabled={busy || !bulkRouteId || !bulkRouteStopKey} style={{ minHeight: 32, padding: "0 8px", border: "1px solid #2563eb", borderRadius: 4, background: "var(--gi-paper, #fff)", color: "var(--gi-link, #1d4ed8)", cursor: busy || !bulkRouteId || !bulkRouteStopKey ? "not-allowed" : "pointer", fontSize: 11 }}>应用路线</button>
             </div>
-            <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}><button type="button" onClick={() => void applyBulkVisibility("exact")} disabled={busy} style={{ minHeight: 29, padding: "0 7px", border: "1px solid var(--gi-line, #cbd5e1)", borderRadius: 4, background: "var(--gi-paper, #fff)", color: "var(--gi-muted, #475569)", cursor: busy ? "wait" : "pointer", fontSize: 11 }}>精确</button><button type="button" onClick={() => void applyBulkVisibility("approximate")} disabled={busy} style={{ minHeight: 29, padding: "0 7px", border: "1px solid var(--gi-line, #cbd5e1)", borderRadius: 4, background: "var(--gi-paper, #fff)", color: "var(--gi-muted, #475569)", cursor: busy ? "wait" : "pointer", fontSize: 11 }}>约略</button><button type="button" onClick={() => void applyBulkVisibility("private")} disabled={busy} style={{ minHeight: 29, padding: "0 7px", border: "1px solid var(--gi-line, #cbd5e1)", borderRadius: 4, background: "var(--gi-paper, #fff)", color: "var(--gi-muted, #475569)", cursor: busy ? "wait" : "pointer", fontSize: 11 }}>私密</button><button type="button" onClick={clearBulkSelection} disabled={busy} style={{ minHeight: 29, marginLeft: "auto", padding: "0 7px", border: 0, background: "transparent", color: "var(--gi-muted, #64748b)", cursor: busy ? "wait" : "pointer", fontSize: 11 }}>清除选择</button></div>
-          </div> : null}
-          <div style={{ maxHeight: 300, overflow: "auto", display: "grid", gap: 6 }}>{filteredPhotos.map((photo) => <div key={photo._id} style={{ display: "flex", gap: 5, alignItems: "center" }}><input type="checkbox" disabled={busy} checked={bulkSelectedIds.includes(photo._id)} onChange={() => toggleBulkPhoto(photo._id)} aria-label={`选择${photo.title || photo.sourceFilename || "未命名照片"}`} /><button type="button" onClick={() => { setSelectedPhotoId(photo._id); const point = photoCoordinate(photo); setCoordinate(point); if (point) { setLatitudeInput(point[0].toFixed(6)); setLongitudeInput(point[1].toFixed(6)); } else { setLatitudeInput(""); setLongitudeInput(""); } }} style={{ display: "flex", flex: 1, gap: 8, alignItems: "center", padding: 6, border: `1px solid ${selectedPhotoId === photo._id ? "#2563eb" : "var(--gi-line, #e2e8f0)"}`, borderRadius: 5, background: selectedPhotoId === photo._id ? "var(--gi-tint, #eff6ff)" : "var(--gi-paper, #fff)", textAlign: "left", cursor: "pointer" }}><div style={{ width: 46, height: 38, flex: "0 0 auto", borderRadius: 3, overflow: "hidden", background: "var(--gi-surface, #f1f5f9)" }}>{photo.imageUrl ? <img src={`${photo.imageUrl}?w=120&q=70&auto=format`} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : null}</div><span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "var(--gi-text, #334155)", fontSize: 12 }}>{photo.title || photo.sourceFilename || "未命名照片"}</span></button></div>)}</div>
-          {photoOffset < photoTotal ? <button type="button" onClick={() => void loadMorePhotos()} disabled={loadingMore} style={{ minHeight: 36, marginTop: 8, border: "1px solid var(--gi-line, #cbd5e1)", borderRadius: 5, background: "var(--gi-paper, #fff)", color: "var(--gi-muted, #475569)", cursor: loadingMore ? "wait" : "pointer", fontSize: 12 }}>{loadingMore ? "正在加载更多…" : `加载更多照片（剩余 ${photoTotal - photoOffset}）`}</button> : null}
-          <button type="button" onClick={() => void updateSelectedPhoto()} disabled={!selectedPhotoId || !coordinate || busy} style={{ width: "100%", minHeight: 38, marginTop: 10, border: "1px solid #2563eb", borderRadius: 5, background: !selectedPhotoId || !coordinate || busy ? "var(--gi-surface, #f1f5f9)" : "var(--gi-paper, #fff)", color: !selectedPhotoId || !coordinate || busy ? "#94a3b8" : "var(--gi-link, #1d4ed8)", cursor: !selectedPhotoId || !coordinate || busy ? "not-allowed" : "pointer", fontWeight: 700 }}>把选中照片移动到地图位置</button>
+            {!!selectedPhoto && <>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginTop: 8 }}>
-            <button type="button" onClick={() => void removeMarkerById(selectedPhotoId)} disabled={!selectedPhotoId || busy} style={{ minHeight: 36, border: "1px solid var(--gi-line, #cbd5e1)", borderRadius: 5, background: "var(--gi-paper, #fff)", color: "var(--gi-muted, #475569)", cursor: !selectedPhotoId || busy ? "not-allowed" : "pointer", fontSize: 12 }}>删除地图标记</button>
+            <button type="button" onClick={() => void removeMarkerById(selectedPhotoId)} disabled={!original || busy}>删除地图标记</button>
             <button type="button" onClick={() => void deletePhotoById(selectedPhotoId)} disabled={!selectedPhotoId || busy} style={{ minHeight: 36, border: "1px solid #fecaca", borderRadius: 5, background: "var(--gi-danger, #fff1f2)", color: "var(--gi-error, #b42318)", cursor: !selectedPhotoId || busy ? "not-allowed" : "pointer", fontSize: 12 }}>删除照片</button>
           </div>
-        </section>
+            </>}
+          </details>}
+          {legacyCoordinatePhotos.length > 0 && <button type="button" className="gm-link"
+            onClick={() => void migrateLegacyCoordinates()} disabled={busy}>迁移旧坐标 {legacyCoordinatePhotos.length}</button>}
+        </>}
       </aside>
     </div>
     {loading ? <p style={{ color: "var(--gi-muted, #64748b)" }}>正在读取照片位置…</p> : null}
