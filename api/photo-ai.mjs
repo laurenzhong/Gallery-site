@@ -1,4 +1,5 @@
 import { aiContext, photoChanges } from "../server/photo-ai-policy.mjs";
+import { generateGiftNote } from "../server/photo-gift-note.mjs";
 
 import { createProposal } from "../server/gallery-creation.mjs";
 const apiVersion = "2025-02-19";
@@ -556,6 +557,22 @@ export default async function handler(req, res) {
   }
   try {
     const dataset = env("SANITY_STUDIO_DATASET", env("VITE_SANITY_DATASET", "production"));
+    if (payload.action === "generateGiftNote") {
+      res.setHeader("Cache-Control", "no-store");
+      try {
+        const result = await generateGiftNote(payload, {
+          query: sanityQuery, claim: claimRequest, dataset,
+          project: env("SANITY_STUDIO_PROJECT_ID", env("VITE_SANITY_PROJECT_ID")),
+          ask: (imageUrl, instruction, schema, parse) => requestModel(modelEndpoint(), imageModelRequest(
+            { imageUrl }, instruction, env("OPENAI_VISION_MODEL", defaultModel), "photo_gift_note", schema,
+          ), parse),
+        });
+        return result ? json(res, result.status === "complete" ? 200 : 422, result)
+          : json(res, 409, { status: "expired" });
+      } catch {
+        return json(res, 502, { status: "error" });
+      }
+    }
     if (payload.action === "createGalleryProposal") {
       res.setHeader("Cache-Control", "no-store");
       try {

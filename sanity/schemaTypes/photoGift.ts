@@ -1,17 +1,16 @@
 import { defineArrayMember, defineField, type Path, type ValidationContext } from "sanity";
-import { visiblePhoto } from "../../src/lib/featurePhotoFilter";
+import { giftPhotoFilter, needsGiftNote, type GiftNoteItem } from "../../src/lib/giftNotePolicy";
+import { GiftNoteInput, GiftPhotosInput } from "../components/LazyInputs";
 import { photoReference } from "./photoReference";
 
-export const giftPhotoFilter = `${visiblePhoto} && isPrivate != true && visibility != "private" &&
-  count(string::split(_id, ".")) == 1 && length(title) > 0 &&
-  (!defined(category._ref) || (defined(category->_id) && count(string::split(category._ref, ".")) == 1)) &&
-  image.asset->mimeType in ["image/jpeg", "image/png", "image/webp"]`;
+export { giftPhotoFilter };
 
-type Gift = { enabled?: boolean; items?: { enabled?: boolean; photo?: { _ref?: string } }[] };
+type GiftItem = GiftNoteItem & { enabled?: boolean };
+type Gift = { enabled?: boolean; items?: GiftItem[] };
 
 async function validateGift(value: Gift | undefined, context: ValidationContext) {
   if (!value?.enabled) return true;
-  const entries = (value.items ?? []).flatMap((item, i) => item.enabled ? [{ id: item.photo?._ref, i }] : []);
+  const entries = (value.items ?? []).flatMap((item, i) => item.enabled ? [{ item, id: item.photo?._ref, i }] : []);
   if (!entries.length) return "请启用至少一张赠送照片，或关闭照片赠礼。";
   const ids = entries.flatMap(({ id }) => id ? [id] : []);
   const client = context.getClient({ apiVersion: "2025-02-19" });
@@ -21,13 +20,20 @@ async function validateGift(value: Gift | undefined, context: ValidationContext)
   );
   const seen = new Set<string>();
   const errors: { path: Path; message: string }[] = [];
-  for (const { id, i } of entries) {
+  for (const { item, id, i } of entries) {
     const path = ["items", i, "photo"];
     if (!id || !available.includes(id)) {
       errors.push({ path, message: "请选择已发布、分类可见且有标题的公开 JPEG、PNG 或 WebP 照片。" });
     } else if (seen.has(id)) {
       errors.push({ path, message: "这张照片已在赠送清单中，请换一张或停用此项。" });
-    } else seen.add(id);
+    } else {
+      seen.add(id);
+      if (needsGiftNote(item)) {
+        errors.push({ path: ["items", i, "note"], message: "请等短笺生成后再发布，也可以手写或关闭自动生成。" });
+      } else if (item.note && item.note === item.noteGenerated && item.notePhotoId !== id) {
+        errors.push({ path: ["items", i, "note"], message: "这段短笺属于另一张照片，请清空或修改。" });
+      }
+    }
   }
   return errors.length ? errors : true;
 }
@@ -47,11 +53,12 @@ export const photoGiftField = defineField({
     }),
     defineField({
       name: "items", type: "array", title: "赠送照片",
+      components: { input: GiftPhotosInput },
       description: "最多 12 张，只从启用的作品中随机寄送。清单与文字在公开数据集中可读，请勿填写邮箱、密钥或其他私人信息。",
       validation: rule => rule.max(12).error("赠送清单最多可放 12 张照片。"),
       of: [defineArrayMember({
         name: "giftPhoto", type: "object", title: "赠送作品",
-        initialValue: { enabled: true },
+        initialValue: { enabled: true, noteAuto: true },
         fields: [
           defineField({
             name: "photo", title: "照片", ...photoReference,
@@ -61,8 +68,12 @@ export const photoGiftField = defineField({
           defineField({ name: "enabled", type: "boolean", title: "启用这张作品", initialValue: true }),
           defineField({
             name: "note", type: "text", title: "作者短笺", rows: 3,
-            description: "可选，写一两句拍摄时的观察。", validation: rule => rule.max(400),
+            components: { input: GiftNoteInput },
+            description: "选图后由 AI 起草。请核对后发布，也可以自己写一两句。", validation: rule => rule.max(400),
           }),
+          defineField({ name: "noteAuto", type: "boolean", title: "自动生成短笺", initialValue: true, hidden: true }),
+          defineField({ name: "notePhotoId", type: "string", title: "短笺对应的照片", hidden: true }),
+          defineField({ name: "noteGenerated", type: "text", title: "短笺原稿", hidden: true }),
           defineField({
             name: "question", type: "string", title: "给收信人的问题",
             description: "可选，邀请对方直接回信。", validation: rule => rule.max(140),
