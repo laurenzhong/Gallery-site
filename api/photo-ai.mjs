@@ -1,9 +1,8 @@
-import { aiContext, photoChanges } from "../server/photo-ai-policy.mjs";
+import { aiContext, photoChanges, photoModelRoute, storyStyle } from "../server/photo-ai-policy.mjs";
 import { generateGiftNote } from "../server/photo-gift-note.mjs";
 
 import { createProposal } from "../server/gallery-creation.mjs";
 const apiVersion = "2025-02-19";
-const defaultModel = "gpt-4o-mini";
 
 const subjects = [
   ["landscape", "风景"], ["mountain", "山体"], ["flower", "花朵"], ["plant", "植物"],
@@ -83,14 +82,17 @@ function imageHotspot(point) {
   return { _type: "sanity.imageHotspot", x, y, width: size(x), height: size(y) };
 }
 
-function normalizeStory(story, fallbackTitle) {
+function readStory(story) {
   const body = Array.isArray(story?.body)
     ? story.body.filter((paragraph) => typeof paragraph === "string").map((paragraph) => paragraph.trim()).filter(Boolean).slice(0, 12)
     : [];
-  if (!body.length) return null;
+  if (!body.length || typeof story.title !== "string" || !story.title.trim() ||
+      typeof story.excerpt !== "string" || !story.excerpt.trim()) {
+    throw new ModelAttemptError("AI 返回的手记不完整，请重试。", "missing-story");
+  }
   return {
-    title: String(story.title || fallbackTitle || "照片手记").trim().slice(0, 160),
-    excerpt: String(story.excerpt || "").trim().slice(0, 500),
+    title: story.title.trim().slice(0, 160),
+    excerpt: story.excerpt.trim().slice(0, 500),
     body,
   };
 }
@@ -118,7 +120,6 @@ function normalize(result) {
     altText: String(result?.altText || "").trim().slice(0, 160),
     caption: typeof result?.caption === "string" ? result.caption.trim().slice(0, 800) : null,
     focalPoint: focalPoint(result?.focalPoint),
-    story: normalizeStory(result?.story, result?.title),
   };
 }
 
@@ -211,11 +212,11 @@ function readModelResult(payload) {
   return JSON.parse(cleanJson(text));
 }
 
-function readClassification(result) {
+function readClassification(result, generateStory) {
   if (typeof result?.title !== "string" || !result.title.trim() || typeof result?.altText !== "string" || !result.altText.trim()) {
     throw new ModelAttemptError("AI 返回的照片信息不完整，请稍后重试 AI。", "missing-fields");
   }
-  return normalize(result);
+  return { ...normalize(result), story: generateStory ? readStory(result.story) : null };
 }
 
 function modelError(status) {
@@ -225,14 +226,12 @@ function modelError(status) {
   return `AI 服务未能处理图片（${status}），可以在照片库重试。`;
 }
 
-async function requestModel(endpoint, request, parseResult = readClassification) {
+async function requestModel({ endpoint, model: primaryModel, retryModel }, request, parseResult) {
   const key = env("OPENAI_API_KEY");
   if (!key) throw new Error("AI 服务尚未配置，照片已保存。");
-  const compatibleFallback = new URL(endpoint).hostname === "speedance.pro" && request.model === "gpt-6.1-sol" ? "gpt-5.6-sol" : request.model;
-  const retryModel = env("OPENAI_VISION_FALLBACK_MODEL", compatibleFallback);
 
   for (let attempt = 0; ; attempt += 1) {
-    const model = attempt === 0 ? request.model : retryModel;
+    const model = attempt === 0 ? primaryModel : retryModel;
     const signal = AbortSignal.timeout(20_000);
     const started = Date.now();
     let response;
@@ -271,29 +270,25 @@ async function requestModel(endpoint, request, parseResult = readClassification)
   }
 }
 
-async function storyInstructions(prompt) {
+function storyInstructions(prompt) {
   // A photo task is not permission to share unrelated stories with the model.
-  return `为这张照片写一段第一人称摄影手记。使用具体、克制的摄影现场记录，基于画面、拍摄参数和作者提示，避免虚构经历、对话或地点。${prompt ? "\n用户补充提示词：" + prompt : ""}`;
+  return storyStyle + (prompt ? "\n用户补充提示词：" + prompt : "");
 }
 
-function imageModelRequest(photo, instruction, model, name, schema) {
+function imageModelRequest(photo, instruction, name, schema, detail = "low") {
   return {
-    model,
-    input: [{ role: "user", content: [{ type: "input_text", text: instruction }, { type: "input_image", image_url: modelImageUrl(photo.imageUrl), detail: "low" }] }],
+    input: [{ role: "user", content: [{ type: "input_text", text: instruction }, { type: "input_image", image_url: modelImageUrl(photo.imageUrl), detail }] }],
     text: { format: { type: "json_schema", name, strict: true, schema } },
   };
 }
 
-function modelEndpoint() {
-  return env("OPENAI_API_ENDPOINT") || `${env("OPENAI_BASE_URL", "https://api.openai.com").replace(/\/$/, "")}/v1/responses`;
-}
-
-async function callModel(input, options, model) {
+async function callModel(input, options, route) {
   const photo = aiContext(input);
   const locationText = [photo.place, photo.spot].filter(Boolean).join(" / ") || "未知";
-  const storyTask = options.generateStory ? await storyInstructions(options.prompt) : "只填写照片标签、标题及说明。story 必须为 null。";
+  const storyTask = options.generateStory ? "请同时填写 story 的标题、摘要和分段正文。" + storyInstructions(options.prompt) : "只填写照片标签、标题及说明。story 必须为 null。";
   const instruction = `你是摄影档案的分类助手。请直接观察图片，并参考 EXIF 和地点信息。\n\n地点标签用于归档：${locationText}。不要把宽泛地点和具体拍摄点混淆。\n\n主体标签只能使用：${subjects.map(([value, title]) => `${value}（${title}）`).join(", ")}\n时间 / 天气标签只能使用：${conditions.map(([value, title]) => `${value}（${title}）`).join(", ")}\n\n原始标题：${photo.title || "未命名"}\n拍摄日期：${photo.date || "未知"}\n相机：${photo.camera || "未知"}\n镜头：${photo.lens || "未知"}\n光圈：${photo.aperture || "未知"}\n快门：${photo.shutter || "未知"}\nISO：${photo.iso || "未知"}\n焦距：${photo.focalLength || "未知"}\n\n${storyTask}`;
-  return requestModel(modelEndpoint(), imageModelRequest(photo, `${instruction}\n\n${focusInstruction}`, model, "photo_ai_result", responseSchema));
+  return requestModel(route, imageModelRequest(photo, `${instruction}\n\n${focusInstruction}`, "photo_ai_result", responseSchema, route.detail),
+    output => readClassification(output, options.generateStory));
 }
 
 async function claimRequest(job, dataset) {
@@ -340,17 +335,13 @@ async function generateStoryDraft(job, dataset) {
     ].filter(([, value]) => value !== null && value !== undefined && value !== "")
       .map(([label, value]) => `${label}：${String(value).slice(0, 1000)}`).join("\n");
     const prompt = String(job.prompt ?? "").trim().slice(0, 1000);
-    const task = await storyInstructions(prompt, job.photoId);
-    const instruction = `请观察图片，结合用户补充的写作提示和下面的照片信息，拟一个新的照片名称（photoTitle），并写一篇新的第一人称摄影手记（title、excerpt、body 分别是手记标题、摘要、分段正文）。照片名称应简短，体现写作提示的重点和画面细节。将当前照片名称当作背景信息，避免照抄或只改标点。以提供的信息和画面细节为依据，避免虚构具体地点、经历或拍摄过程。参考手记仅用于模仿风格。\n\n${context}\n\n${task}`;
-    const model = env("OPENAI_VISION_MODEL", defaultModel);
+    const instruction = `请观察图片，结合写作提示和照片信息，拟一个简短的新照片名称（photoTitle），并填写手记标题、摘要和分段正文（title、excerpt、body）。照片名称应体现提示的重点和画面细节，避免照抄当前名称或只改标点。\n\n${context}\n\n${storyInstructions(prompt)}`;
+    const route = photoModelRoute("story");
     const story = await requestModel(
-      modelEndpoint(),
-      imageModelRequest(photo, instruction, model, "photo_story_draft", storyDraftSchema),
+      route,
+      imageModelRequest(photo, instruction, "photo_story_draft", storyDraftSchema, route.detail),
       (output) => {
-        const result = normalizeStory(output);
-        if (typeof output?.title !== "string" || !output.title.trim() || !result?.excerpt) {
-          throw new ModelAttemptError("AI 返回的手记不完整，请重试。", "missing-story");
-        }
+        const result = readStory(output);
         const photoTitle = typeof output.photoTitle === "string" ? output.photoTitle.trim().slice(0, 160) : "";
         if (!titleKey(photoTitle) || titleKey(photoTitle) === titleKey(photo.title)) {
           throw new ModelAttemptError("AI 没有给出新的照片名称，请重试。", "missing-new-photo-title");
@@ -428,12 +419,12 @@ async function suggestPhotoFocus(id, runId, photoId, dataset) {
     return null;
   }
 
-  const request = imageModelRequest({ imageUrl }, focusInstruction, env("OPENAI_VISION_MODEL", defaultModel), "photo_focus", {
+  const request = imageModelRequest({ imageUrl }, focusInstruction, "photo_focus", {
     type: "object", additionalProperties: false, properties: { focalPoint: pointSchema }, required: ["focalPoint"],
   });
   let result;
   try {
-    result = await requestModel(modelEndpoint(), request, output => {
+    result = await requestModel(photoModelRoute("vision"), request, output => {
       const point = focalPoint(output?.focalPoint);
       if (!point) throw new ModelAttemptError("AI 未返回有效的照片焦点。", "invalid-focus");
       return { focalPoint: point };
@@ -457,14 +448,14 @@ async function processPhoto(photo, options) {
   const skipped = { id, status: "skipped" };
   if (photo.aiEnabled === false || photo.pending?.aiEnabled === false ||
       (photo.pending && (!photo.pending.assetId || photo.pending.assetId !== photo.assetId))) return skipped;
-  const model = env("OPENAI_VISION_MODEL", defaultModel);
+  const route = photoModelRoute(options.generateStory ? "story" : "vision");
   const mutationPath = `/data/mutate/${options.dataset}`;
   const mutate = (mutations, returnDoc = false) => sanityRequest(mutationPath + (returnDoc ? "?returnDocuments=true" : ""), {
     method: "POST", body: JSON.stringify({ mutations }),
   });
   const task = {
     runId: crypto.randomUUID(), startedAt: new Date().toISOString(),
-    model, generateStory: options.generateStory, prompt: options.prompt || "",
+    model: route.model, generateStory: options.generateStory, prompt: options.prompt || "",
     ...(photo.aiClassification?.storyId ? { storyId: photo.aiClassification.storyId } : {}),
   };
   let current;
@@ -481,7 +472,7 @@ async function processPhoto(photo, options) {
   }
   let result, failure;
   try {
-    result = await callModel(photo, options, model);
+    result = await callModel(photo, options, route);
   } catch (error) {
     failure = error instanceof Error ? error.message : "AI 处理失败，请稍后重试。";
     if (error instanceof ModelAttemptError && error.model) task.model = error.model;
@@ -505,9 +496,9 @@ async function processPhoto(photo, options) {
           primarySubject: result.primarySubject, title: result.title, altText: result.altText, caption: result.caption, processedAt };
     const set = { ...(!error && photoChanges(photo, current, result)), aiClassification };
     const mutations = [{ patch: { id, ifRevisionID: current._rev, set } }];
-    if (!error && options.generateStory && result.story && !task.storyId) {
+    if (!error && options.generateStory) {
       const storyId = `story-ai-${safePart(id)}`;
-      const title = result.story.title || result.title || current.title || "照片手记";
+      const title = result.story.title;
       const reference = { _type: "reference", _ref: id };
       mutations.push({ createIfNotExists: {
         _id: "drafts." + storyId, _type: "story", title,
@@ -563,8 +554,8 @@ export default async function handler(req, res) {
         const result = await generateGiftNote(payload, {
           query: sanityQuery, claim: claimRequest, dataset,
           project: env("SANITY_STUDIO_PROJECT_ID", env("VITE_SANITY_PROJECT_ID")),
-          ask: (imageUrl, instruction, schema, parse) => requestModel(modelEndpoint(), imageModelRequest(
-            { imageUrl }, instruction, env("OPENAI_VISION_MODEL", defaultModel), "photo_gift_note", schema,
+          ask: (imageUrl, instruction, schema, parse) => requestModel(photoModelRoute("vision"), imageModelRequest(
+            { imageUrl }, instruction, "photo_gift_note", schema,
           ), parse),
         });
         return result ? json(res, result.status === "complete" ? 200 : 422, result)
@@ -578,8 +569,8 @@ export default async function handler(req, res) {
       try {
         const result = await createProposal(payload, dataset, {
           query: sanityQuery, claim: claimRequest, context: aiContext,
-          imageUrl: modelImageUrl, model: env("OPENAI_VISION_MODEL", defaultModel),
-          ask: (request, parse) => requestModel(modelEndpoint(), request, parse),
+          imageUrl: modelImageUrl,
+          ask: requestModel,
         });
         return result ? json(res, 200, result) : json(res, 409, { status: "expired" });
       } catch {
@@ -628,7 +619,9 @@ export default async function handler(req, res) {
     }`;
     const photo = await sanityQuery(query, photoId ? { id: photoId } : {}, "raw");
     if (!photo) return json(res, 200, { status: "empty" });
-    const result = await processPhoto(photo, { dataset, prompt: photo.aiClassification?.prompt || "", generateStory: photo.aiClassification?.generateStory === true });
+    // Task Center requeues the original classification, including any existing story link.
+    const { generateStory, storyId, prompt } = photo.aiClassification ?? {};
+    const result = await processPhoto(photo, { dataset, prompt, generateStory: generateStory === true && !storyId });
     return json(res, 200, result);
   } catch (error) {
     return json(res, 500, { error: error instanceof Error ? error.message : String(error) });

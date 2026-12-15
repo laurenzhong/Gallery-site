@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { evaluate, parse } from "groq-js";
 import handler from "../api/photo-ai.mjs";
+import { photoModelRoute } from "./photo-ai-policy.mjs";
 
 const draftRequestId = "drafts.ai-story-request-test-photo";
 const runId = "613c7500-3534-4c86-8a0a-650f12e8ba71";
@@ -21,6 +22,32 @@ const focusDocuments = [focusJob, photo, asset];
 const point = { x: 0.3, y: 0.72 };
 const reply = output => ({ status: 200, payload: { output_text: JSON.stringify(output) } });
 const classification = { title: "Fixture", altText: "Photo", focalPoint: point };
+const importStory = { title: "A walk", excerpt: "A day at sea.", body: ["Along the shore."] };
+const storyOverrides = {
+  OPENAI_STORY_MODEL: "gpt-6.2-sol",
+  OPENAI_STORY_FALLBACK_MODEL: "alternate-story-model",
+  OPENAI_STORY_IMAGE_DETAIL: "high",
+};
+
+test("other gateways keep their vision settings even if the model name matches Speedance", () => {
+  const config = {
+    OPENAI_BASE_URL: "https://models.example.org/",
+    OPENAI_VISION_MODEL: "gpt-6.1-sol", OPENAI_VISION_FALLBACK_MODEL: "local-backup",
+  };
+  assert.deepEqual(photoModelRoute("story", config), {
+    endpoint: "https://models.example.org/v1/responses", model: "gpt-6.1-sol", retryModel: "local-backup", detail: "low",
+  });
+});
+
+test("setting the story model back to the vision model restores its fallback and image detail", () => {
+  const endpoint = "https://speedance.pro/v1/responses";
+  const config = {
+    OPENAI_API_ENDPOINT: endpoint, OPENAI_VISION_MODEL: "gpt-6.1-sol", OPENAI_STORY_MODEL: " gpt-6.1-sol ",
+  };
+  assert.deepEqual(photoModelRoute("story", config), {
+    endpoint, model: "gpt-6.1-sol", retryModel: "gpt-5.6-sol", detail: "low",
+  });
+});
 
 test("Studio can check availability without queuing a job or calling the provider", async t => {
   t.mock.method(globalThis, "fetch", () => assert.fail("availability must not call any service"));
@@ -38,9 +65,10 @@ test("Studio can check availability without queuing a job or calling the provide
 });
 
 async function runWorker(t, {
-  modelReplies = [], claimStatus = 200, finishStatus = 200, generateStory = true, storyDraft = false, storyRunId = runId,
+  modelReplies = [], claimStatus = 200, finishStatus = 200, generateStory = false, storyDraft = false, storyRunId = runId,
+  modelConfig = {},
   focusData, focusRequest = focusBody, hotspot, approvedImage = image, hotspotStatus = 200,
-  before = {}, concurrent, policy, classificationData, photoId = "test-photo",
+  before = {}, concurrent, policy, classificationData, proposalData, photoId = "test-photo",
 } = {}) {
   const config = {
     AI_WEBHOOK_SECRET: "fixture-webhook",
@@ -51,6 +79,10 @@ async function runWorker(t, {
     OPENAI_API_ENDPOINT: "https://speedance.pro/v1/responses",
     OPENAI_VISION_MODEL: "gpt-6.1-sol",
     OPENAI_VISION_FALLBACK_MODEL: "",
+    OPENAI_STORY_MODEL: "",
+    OPENAI_STORY_FALLBACK_MODEL: "",
+    OPENAI_STORY_IMAGE_DETAIL: "",
+    ...modelConfig,
   };
   const original = Object.fromEntries(Object.keys(config).map((key) => [key, process.env[key]]));
   Object.assign(process.env, config);
@@ -87,11 +119,12 @@ async function runWorker(t, {
       queries.push(query);
       if (query.includes('_type == "story"')) return Response.json({ result: [] });
       assert.match(query, /_rev/);
-      if (focusData || classificationData) {
+      const dataset = focusData ?? classificationData ?? proposalData;
+      if (dataset) {
         assert.equal(url.searchParams.get("perspective"), "raw");
         const params = {};
         for (const [key, value] of url.searchParams) if (key.startsWith("$")) params[key.slice(1)] = JSON.parse(value);
-        const result = await evaluate(parse(query), { dataset: focusData ?? classificationData, params });
+        const result = await evaluate(parse(query), { dataset, params });
         return Response.json({ result: await result.get() });
       }
       if (storyDraft) {
@@ -135,15 +168,47 @@ async function runWorker(t, {
     setHeader(name, value) { this.headers[name] = value; return this; },
     send(body) { this.body = JSON.parse(body); },
   };
-  const body = focusData ? focusRequest : storyDraft
+  const body = proposalData ? { action: "createGalleryProposal", id: "drafts.studio-creation-" + runId, runId } :
+    focusData ? focusRequest : storyDraft
     ? { action: "generateStoryDraft", id: draftRequestId, runId: storyRunId }
     : { photoId };
-  const headers = storyDraft || focusData ? {} : { "x-ai-webhook-secret": config.AI_WEBHOOK_SECRET };
+  const headers = storyDraft || focusData || proposalData ? {} : { "x-ai-webhook-secret": config.AI_WEBHOOK_SECRET };
   await handler({ method: "POST", headers, body }, response);
   return { response, mutations, requests, queries, failures };
 }
 
 const unavailable = { status: 502, payload: { error: { message: "Untrusted provider response" } } };
+
+test("the private workbench job selects the model and keeps multi-image inputs small", async t => {
+  const collection = ["a", "b"].flatMap(id => [
+    { _type: "photo", _id: id, _rev: "photo-v1", image: { asset: { _ref: "asset-" + id, _type: "reference" } } },
+    { _type: "sanity.imageAsset", _id: "asset-" + id, url: `https://cdn.sanity.io/images/fixture-gallery/fixture/${id}.jpg` },
+  ]);
+  const story = reply({ ...importStory, cover: 2 });
+  const exhibition = reply({ ...importStory, english: "Coast", cover: 1, chapters: [{ title: "Coast", frames: [1, 2] }] });
+  for (const [mode, replies, models] of [
+    ["story", [story], ["gpt-6.3-astra"]],
+    ["story", [unavailable, story], ["gpt-6.3-astra", "gpt-6.1-sol"]],
+    ["exhibition", [exhibition], ["gpt-6.1-sol"]],
+  ]) {
+    await t.test(mode + " via " + models.join(" / "), async sub => {
+      const job = {
+        _type: "galleryCreationRequest", _id: "drafts.studio-creation-" + runId, _rev: "queued",
+        _updatedAt: new Date().toISOString(), status: "queued", runId, consent: true, mode,
+        ids: ["a", "b"], selectedRevisions: ["photo-v1", "photo-v1"],
+      };
+      const { response, requests, mutations } = await runWorker(sub, {
+        proposalData: [job, ...collection], modelReplies: replies,
+      });
+      assert.equal(response.body.status, "complete");
+      assert.deepEqual(requests.map(req => req.model), models);
+      const content = requests[0].input[0].content;
+      assert.deepEqual(content.filter(part => part.type === "input_image").map(part => part.detail), ["low", "low"]);
+      assert.equal(content[0].text.includes("第一人称"), mode === "story");
+      assert.equal(JSON.parse(mutations[1].patch.set.proposal).model, models.at(-1));
+    });
+  }
+});
 
 test("a model failure records the error without deleting the uploaded photo", async (t) => {
   const { response, mutations, requests } = await runWorker(t, { modelReplies: [unavailable, unavailable] });
@@ -158,22 +223,70 @@ test("a model failure records the error without deleting the uploaded photo", as
   assert.doesNotMatch(JSON.stringify(mutations), /Untrusted provider response|"delete"/);
 });
 
-test("a temporary outage uses the compatible model and records which model succeeded", async (t) => {
+test("a combined import falls back to the vision model and records it for both the photo and story", async (t) => {
   const output = {
     title: "Fixture image", altText: "A test image", subjects: [{ value: "object", confidence: 0.9 }], conditions: [],
     story: { title: "Fixture story", body: ["An example."], excerpt: "Example" },
   };
-  const { response, mutations, requests } = await runWorker(t, {
-    modelReplies: [unavailable, { status: 200, payload: { output_text: JSON.stringify(output) } }],
+  const { response, mutations, requests, queries } = await runWorker(t, {
+    generateStory: true, modelConfig: { OPENAI_VISION_FALLBACK_MODEL: "vision-only-fallback" },
+    modelReplies: [unavailable, reply(output)],
   });
   assert.equal(response.body.status, "approved");
-  assert.deepEqual(requests.map(({ model }) => model), ["gpt-6.1-sol", "gpt-5.6-sol"]);
+  assert.deepEqual(requests.map(({ model }) => model), ["gpt-6.3-astra", "gpt-6.1-sol"]);
+  assert.deepEqual(requests.map(req => req.input[0].content[1].detail), ["auto", "auto"]);
+  assert.equal(queries.length, 1);
   assert.match(requests[1].input[0].content[1].image_url, /fm=jpg/);
-  assert.equal(mutations[1].patch.set.aiClassification.model, "gpt-5.6-sol");
+  assert.equal(mutations[0].patch.set.aiClassification.model, "gpt-6.3-astra");
+  assert.equal(mutations[1].patch.set.aiClassification.model, "gpt-6.1-sol");
   assert.equal(mutations[1].patch.set.isHidden, undefined);
-  assert.equal(mutations[2].createIfNotExists.aiModel, "gpt-5.6-sol");
+  assert.equal(mutations[2].createIfNotExists.aiModel, "gpt-6.1-sol");
   assert.match(mutations[2].createIfNotExists._id, /^drafts\.story-ai-/);
   assert.equal(mutations[2].createIfNotExists.publishedAt, undefined);
+});
+
+test("requeuing classification with a linked draft skips writing and preserves the story link", async t => {
+  const storyId = "story-ai-existing";
+  const { response, mutations, requests } = await runWorker(t, {
+    before: { aiClassification: { generateStory: true, storyId, prompt: "previous-story-prompt" } },
+    modelReplies: [reply({ title: "Reclassified", altText: "Still water", story: null })],
+  });
+  assert.equal(response.body.status, "approved");
+  assert.deepEqual(requests.map(req => req.model), ["gpt-6.1-sol"]);
+  assert.doesNotMatch(JSON.stringify(requests), /previous-story-prompt/);
+  assert.equal(mutations.length, 2);
+  assert.equal(mutations[1].patch.set.aiClassification.storyId, storyId);
+});
+
+test("a combined import retries a missing story using the configured story fallback", async t => {
+  const { response, mutations, requests } = await runWorker(t, {
+    generateStory: true, modelConfig: { ...storyOverrides, OPENAI_VISION_FALLBACK_MODEL: "vision-fallback" },
+    modelReplies: [reply({ ...classification, story: null }), reply({ ...classification, story: importStory })],
+  });
+  assert.equal(response.body.status, "approved");
+  assert.deepEqual(requests.map(req => req.model), ["gpt-6.2-sol", "alternate-story-model"]);
+  assert.deepEqual(requests.map(req => req.input[0].content[1].detail), ["high", "high"]);
+  assert.equal(mutations[1].patch.set.aiClassification.model, "alternate-story-model");
+  assert.equal(mutations[2].createIfNotExists.aiModel, "alternate-story-model");
+});
+
+test("a combined import cannot silently approve incomplete stories or write partial results", async t => {
+  for (const [name, first, second] of [
+    ["missing title and blank excerpt", { ...importStory, title: undefined }, { ...importStory, excerpt: "   " }],
+    ["empty body and absent story", { ...importStory, body: ["   "] }, undefined],
+  ]) {
+    await t.test(name, async sub => {
+      const { response, mutations, requests } = await runWorker(sub, {
+        generateStory: true, modelReplies: [first, second].map(story => reply({ ...classification, story })),
+      });
+      assert.deepEqual(requests.map(req => req.model), ["gpt-6.3-astra", "gpt-6.1-sol"]);
+      assert.equal(response.body.status, "error");
+      assert.equal(mutations.length, 2);
+      assert.deepEqual(Object.keys(mutations[1].patch.set), ["aiClassification"]);
+      assert.equal(mutations[1].patch.set.aiClassification.status, "error");
+      assert.equal(mutations[1].patch.set.aiClassification.model, "gpt-6.1-sol");
+    });
+  }
 });
 
 const annotated = {
@@ -283,8 +396,9 @@ test("model context omits raw coordinates, unrelated stories and unauthorized lo
   ]) {
     await t.test(String(aiLocation) + visibility, async sub => {
       const { requests, queries } = await runWorker(sub, {
+        generateStory: true,
         before: { place: "general-place", spot: "specific-spot", location: "22.23987,114.23456",
-          geo: { visibility }, aiLocation }, modelReplies: [reply(annotated)],
+          geo: { visibility }, aiLocation }, modelReplies: [reply({ ...annotated, story: importStory })],
       });
       const input = JSON.stringify(requests[0]);
       assert.equal(input.includes("general-place"), place);
@@ -305,7 +419,7 @@ test("a competing worker claim does not call the model again", async (t) => {
 test("a response body timeout falls back without requesting story examples for a photo-only import", async (t) => {
   const output = JSON.stringify({ title: "Fixture image", altText: "A test image" });
   const { response, requests, queries, failures } = await runWorker(t, {
-    generateStory: false,
+    generateStory: false, modelConfig: storyOverrides,
     modelReplies: [{ bodyTimeout: true }, { status: 200, payload: {
       output_text: "",
       output: [{ content: [{ type: "output_text", text: output.slice(0, 20) }, { type: "output_text", text: output.slice(20) }] }],
@@ -314,6 +428,7 @@ test("a response body timeout falls back without requesting story examples for a
   assert.equal(response.body.status, "approved");
   assert.equal(failures[0][1].reason, "timeout");
   assert.deepEqual(requests.map(({ model }) => model), ["gpt-6.1-sol", "gpt-5.6-sol"]);
+  assert.deepEqual(requests.map(req => req.input[0].content[1].detail), ["low", "low"]);
   assert.ok(queries.every((query) => !query.includes('_type == "story"')));
   assert.match(requests[0].input[0].content[0].text, /story 必须为 null/);
 });
@@ -340,8 +455,21 @@ test("an invalid structured reply falls back without overwriting photo fields", 
   assert.equal(mutations[1].patch.set.title, "Fixture");
 });
 
+for (const status of [401, 403, 429]) {
+  test(`a story import does not retry a provider ${status} response`, async t => {
+    const { response, requests, mutations } = await runWorker(t, {
+      generateStory: true, modelReplies: [{ status, payload: unavailable.payload }],
+    });
+    assert.equal(response.body.status, "error");
+    assert.deepEqual(requests.map(req => req.model), ["gpt-6.3-astra"]);
+    assert.equal(mutations.length, 2);
+    assert.equal(mutations[1].patch.set.aiClassification.model, "gpt-6.3-astra");
+    assert.doesNotMatch(JSON.stringify(mutations), /Untrusted provider response/);
+  });
+}
+
 test("a model refusal is saved without attempting another model", async (t) => {
-  const { response, requests, failures } = await runWorker(t, { modelReplies: [
+  const { response, requests, failures } = await runWorker(t, { generateStory: true, modelReplies: [
     { status: 200, payload: { output: [{ content: [{ type: "refusal", refusal: "Fixture refusal" }] }] } },
   ] });
   assert.equal(response.body.status, "error");
@@ -356,10 +484,14 @@ const storyReply = { status: 200, payload: { output_text: JSON.stringify({
 }) } };
 
 test("regeneration uses the current edit and writes a title suggestion and a linked story draft", async (t) => {
-  const { response, mutations, requests } = await runWorker(t, { storyDraft: true, modelReplies: [storyReply] });
+  const { response, mutations, requests, queries } = await runWorker(t, { storyDraft: true, modelReplies: [storyReply] });
   const storyId = `story-ai-${runId}`;
   assert.deepEqual(response.body, { id: draftRequestId, status: "complete", storyId });
+  assert.deepEqual(requests.map(req => req.model), ["gpt-6.3-astra"]);
+  assert.equal(queries.length, 1);
+  assert.ok(!queries[0].includes('_type == "story"'));
   const [text, image] = requests[0].input[0].content;
+  assert.equal(image.detail, "auto");
   for (const context of ["潮退之后", "岩石上的积水映着天空", "2026-10-11", "海洋", "从潮水写起"]) {
     assert.ok(text.text.includes(context));
   }
@@ -372,6 +504,7 @@ test("regeneration uses the current edit and writes a title suggestion and a lin
   const draft = mutations[2].createIfNotExists;
   assert.equal(draft._id, `drafts.${storyId}`);
   assert.equal(draft._type, "story");
+  assert.equal(draft.aiModel, "gpt-6.3-astra");
   assert.equal(draft.title, "一小块天空");
   assert.equal(draft.coverPhoto._ref, "test-photo");
   assert.equal(draft.body[0].children[0].text, "我看着水里的天空随潮水慢慢退去。");
@@ -385,13 +518,18 @@ test("the model retries when it only changes punctuation in the current photo na
     storyDraft: true, modelReplies: [duplicate, storyReply],
   });
   assert.equal(response.body.status, "complete");
-  assert.equal(requests.length, 2);
+  assert.deepEqual(requests.map(req => req.model), ["gpt-6.3-astra", "gpt-6.1-sol"]);
+  assert.equal(mutations[2].createIfNotExists.aiModel, "gpt-6.1-sol");
   assert.equal(failures[0][1].reason, "missing-new-photo-title");
   assert.equal(mutations[1].patch.set.photoTitle, "潮水留下的天空");
 });
 
-test("a failed story request records its own error and creates no draft", async (t) => {
-  const { response, mutations } = await runWorker(t, { storyDraft: true, modelReplies: [unavailable, unavailable] });
+test("a failed story request respects the story configuration and creates no draft", async (t) => {
+  const { response, mutations, requests } = await runWorker(t, {
+    storyDraft: true, modelConfig: storyOverrides, modelReplies: [unavailable, unavailable],
+  });
+  assert.deepEqual(requests.map(req => req.model), ["gpt-6.2-sol", "alternate-story-model"]);
+  assert.deepEqual(requests.map(req => req.input[0].content[1].detail), ["high", "high"]);
   assert.equal(response.body.status, "error");
   assert.deepEqual(mutations.map(({ patch }) => patch.id), [draftRequestId, draftRequestId]);
   assert.match(mutations[1].patch.set.error, /502/);
@@ -424,10 +562,12 @@ test("an expired worker cannot commit a draft after the request is retried", asy
 
 test("one classification can add a revision-guarded hotspot without replacing the image", async t => {
   const { response, mutations, requests, queries } = await runWorker(t, {
-    modelReplies: [reply({ ...classification, story: { title: "A walk", body: ["Along the shore."] } })],
+    generateStory: true, modelReplies: [reply({ ...classification, story: importStory })],
   });
   assert.equal(response.body.status, "approved");
-  assert.equal(requests.length, 1);
+  assert.deepEqual(requests.map(req => req.model), ["gpt-6.3-astra"]);
+  assert.equal(mutations[1].patch.set.aiClassification.model, "gpt-6.3-astra");
+  assert.equal(mutations[2].createIfNotExists.aiModel, "gpt-6.3-astra");
   assert.match(queries[0], /image\.asset\._ref/);
   assert.match(queries[0], /image\.hotspot/);
   assert.ok(requests[0].text.format.schema.required.includes("focalPoint"));
@@ -494,10 +634,11 @@ test("a private Studio request can suggest focus for a draft-only photo without 
 
 test("focus-only inference retries invalid coordinates using the configured fallback", async t => {
   const { response, requests, failures } = await runWorker(t, {
-    focusData: focusDocuments,
+    focusData: focusDocuments, modelConfig: storyOverrides,
     modelReplies: [reply({ focalPoint: { x: null, y: 2 } }), reply({ focalPoint: point })],
   });
   assert.deepEqual(requests.map(request => request.model), ["gpt-6.1-sol", "gpt-5.6-sol"]);
+  assert.deepEqual(requests.map(req => req.input[0].content[1].detail), ["low", "low"]);
   assert.equal(failures[0][1].reason, "invalid-focus");
   assert.deepEqual(response.body, { status: "complete", focalPoint: point });
 });

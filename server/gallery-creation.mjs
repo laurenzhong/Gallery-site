@@ -1,3 +1,5 @@
+import { photoModelRoute, storyStyle } from "./photo-ai-policy.mjs";
+
 // Only an editor can create the private, short-lived request. No prompt, URL
 // or photo identifier is accepted from an unauthenticated HTTP request.
 const fields = { title: { type: "string" }, excerpt: { type: "string" } };
@@ -64,7 +66,7 @@ export async function createProposal({ id, runId }, dataset, services) {
     id !== "drafts.studio-creation-" + runId
   )
     return null;
-  const { query, claim, model, ask, imageUrl, context } = services;
+  const { query, claim, ask, imageUrl, context } = services;
   const job = await query(
     `*[_type == "galleryCreationRequest" && _id == $id && runId == $runId &&
     consent == true && status == "queued" && dateTime(_updatedAt) > dateTime(now()) - 180][0]{
@@ -107,7 +109,7 @@ export async function createProposal({ id, runId }, dataset, services) {
     if (new Set(photos.map(p => p.asset)).size !== photos.length) throw new Error("Duplicate image");
     const purpose =
       job.mode === "story"
-        ? "按提供的拍摄顺序写一篇中文摄影手记，含标题、摘要和若干段正文。不虚构经历、地点、人物或对白。"
+        ? `${storyStyle}按提供的照片顺序写一篇手记，含标题、摘要和若干段正文。用照片之间的变化串起段落，避免逐张罗列。`
         : "策划一场摄影展。返回中文展名（28字内）、英文展名、开场介绍（160字内）和有序的中文章节。按主题筛选并编排，避免相似或重复的照片，保留至少两张。";
     const content = [
       {
@@ -128,12 +130,13 @@ export async function createProposal({ id, runId }, dataset, services) {
           type: "input_text",
           text: [i + 1, p.at || p.date, pending.place && place, pending.spot && spot].filter(Boolean).join(" · "),
         },
+        // A single proposal can include up to 24 images. Keep its input bounded.
         { type: "input_image", image_url: imageUrl(p.src), detail: "low" }
       );
     });
     const proposal = await ask(
+      photoModelRoute(job.mode),
       {
-        model,
         input: [{ role: "user", content }],
         text: {
           format: { type: "json_schema", name: "gallery_project", strict: true, schema: schemas[job.mode] },

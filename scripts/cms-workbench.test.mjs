@@ -54,14 +54,13 @@ test("multi-photo requests require a recent private document, current consent an
     claim: async () => result => {
       finished = result;
     },
-    model: "test",
     imageUrl: s => s,
     context: aiContext,
-    ask: (req, parseResult) => {
+    ask: (route, req, parseResult) => {
       calls++;
       assert.doesNotMatch(JSON.stringify(req), /private-|SanityToken/);
       assert.equal(req.input[0].content.filter(c => c.type === "input_image").length, 2);
-      return parseResult({ title: "两幅照片", excerpt: "摘要", body: ["手记内容"], cover: 2 });
+      return { ...parseResult({ title: "两幅照片", excerpt: "摘要", body: ["手记内容"], cover: 2 }), model: route.model };
     },
   };
   assert.deepEqual(await call(), { status: "complete" });
@@ -70,6 +69,8 @@ test("multi-photo requests require a recent private document, current consent an
   assert.equal(draft.coverPhoto._ref, "b");
   assert.equal(draft.relatedPhotos[0]._ref, "a");
   assert.equal(draft.body[0].children[0].text, "手记内容");
+  assert.equal(draft.aiModel, JSON.parse(finished.proposal).model);
+  assert.ok(draft.aiModel);
   docs[1].aiEnabled = false;
   assert.equal((await call()).status, "error");
   docs[1].aiEnabled = true;

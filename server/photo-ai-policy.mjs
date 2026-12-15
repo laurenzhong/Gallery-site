@@ -1,3 +1,25 @@
+export function photoModelRoute(purpose, config = process.env) {
+  const endpoint = config.OPENAI_API_ENDPOINT?.trim() ||
+    `${(config.OPENAI_BASE_URL?.trim() || "https://api.openai.com").replace(/\/$/, "")}/v1/responses`;
+  const vision = config.OPENAI_VISION_MODEL?.trim() || "gpt-4o-mini";
+  // The gateway's model names are not portable to other Responses providers.
+  const speedance = URL.parse(endpoint)?.hostname === "speedance.pro" && vision === "gpt-6.1-sol";
+  const visionFallback = config.OPENAI_VISION_FALLBACK_MODEL?.trim() || (speedance ? "gpt-5.6-sol" : vision);
+  if (purpose !== "story") return { endpoint, model: vision, retryModel: visionFallback, detail: "low" };
+
+  const model = config.OPENAI_STORY_MODEL?.trim() || (speedance ? "gpt-6.3-astra" : vision);
+  const retryModel = config.OPENAI_STORY_FALLBACK_MODEL?.trim() || (model === vision ? visionFallback : vision);
+  const detail = config.OPENAI_STORY_IMAGE_DETAIL?.trim();
+  return {
+    endpoint, model, retryModel,
+    detail: ["low", "auto", "high"].includes(detail) ? detail : model === vision ? "low" : "auto",
+  };
+}
+
+export const storyStyle = "用第一人称写中文摄影手记。顺着作者提示，写出画面中可辨认的光线、构图或物件，语言具体、克制。" +
+  "标题点出画面独有的细节，摘要不重复标题。仅依据画面和作者提供的事实，不猜测具体地名，不虚构旅程、等待时长、人物关系、对白或心理活动。" +
+  "没有现场经历可写时，停留在看得见的细节上。";
+
 // The website's map setting and consent to send information to a model are
 // independent. Never include the raw EXIF location string or coordinates.
 export function aiContext(photo) {
