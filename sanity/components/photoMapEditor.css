@@ -59,15 +59,38 @@
 .gm-between { justify-content: space-between; flex-wrap: wrap; font-size: 13px; }
 .gm-inline input { flex: 1 1 0; min-height: 44px; }
 .gm-inline button { flex-shrink: 0; }
-.gm-search { gap: 5px; }
-.gm-results { padding: 10px 14px; border: 1px solid var(--gi-line); border-radius: 8px; gap: 4px; }
+.gm-search { gap: 7px; }
+.gm-search-modes {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 8px;
+  background: var(--gi-surface);
+}
+.gm-search-modes button { padding: 4px 12px; min-height: 32px; border-color: transparent; background: transparent; }
+.gm-search-modes button[aria-pressed="true"] {
+  color: var(--gi-link);
+  background: var(--gi-paper);
+  border-color: var(--gi-line);
+  font-weight: 600;
+  box-shadow: 0 1px 2px #0f172a10;
+}
+.gm-search .gm-inline input { min-width: 0; }
+.gm-results { padding: 8px 12px; border: 1px solid var(--gi-line); border-radius: 8px; gap: 6px; }
 .gm-results a { color: var(--gi-link); font-size: 12px; }
 .gm-results [role="alert"] { color: var(--gi-error); }
-.gm-place { display: flex; gap: 8px; align-items: center; }
+.gm-clues { display: flex; gap: 6px; flex-wrap: wrap; }
+.gm-clues span { background: var(--gi-tint); color: var(--gi-link); padding: 2px 8px; border-radius: 5px; font-size: 12px; overflow-wrap: anywhere; }
+.gm-candidates { max-height: clamp(165px, 34vh, 360px); overflow: auto; }
+.gm-candidates h3 { font-weight: 500; font-size: 12px; color: var(--gi-muted); margin: 4px 0; }
+.gm-place { display: flex; gap: 8px; align-items: center; padding: 2px; }
+.gm-place + .gm-place { border-top: 1px solid var(--gi-line); }
 .gm-place a { flex-shrink: 0; }
-.gm-place button { flex: 1; text-align: left; padding: 6px; border: 0; }
+.gm-place button { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; text-align: left; padding: 6px; border: 0; }
+.gm-place img { flex-shrink: 0; border-radius: 4px; object-fit: cover; }
+.gm-place button span { min-width: 0; overflow-wrap: anywhere; }
+.gm-place button small { display: block; }
 .gm-place button:hover { background: var(--gi-tint); }
-.gm-place span { color: var(--gi-muted); font-size: 13px; margin-left: 8px; }
 .gm-canvas {
   height: clamp(380px, 56vh, 680px);
   border-radius: 9px;

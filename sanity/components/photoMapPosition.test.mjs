@@ -43,6 +43,13 @@ test("same point, distinct visibility, preserving hidden photos, captions and pe
   assert.equal(docs.get("b").geo.accuracyM, undefined);
 });
 
+test("using a search estimate keeps its origin even when the map displays the exact pin", async () => {
+  const photos = [{ _id: "photo" }];
+  const { client, docs } = fixture(photos);
+  await savePhotoPositions(client, photos, [31, 114], "exact", () => {}, undefined, true);
+  assert.deepEqual(docs.get("photo").geo, { latitude: 31, longitude: 114, source: "estimated", visibility: "exact" });
+});
+
 test("a precision-only update retains the original EXIF point, accuracy and source", async () => {
   const photos = [{ _id: "a", geo: { latitude: 51.234, longitude: -2.121, accuracyM: 5, source: "exif" } }];
   const { client, docs } = fixture(photos);

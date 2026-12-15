@@ -1,6 +1,8 @@
 import { aiContext, modelImageUrl, photoChanges, photoModelRoute, storyStyle } from "../server/photo-ai-policy.mjs";
 import { generateGiftNote } from "../server/photo-gift-note.mjs";
 import { suggestMapLocation } from "../server/map-location.mjs";
+import { parseMapSearch } from "../server/map-search.mjs";
+import { mapSearchTimes } from "../server/map-search-times.mjs";
 
 import { createProposal } from "../server/gallery-creation.mjs";
 const apiVersion = "2025-02-19";
@@ -281,7 +283,7 @@ async function callModel(input, options, route) {
     output => readClassification(output, options.generateStory));
 }
 
-async function claimRequest(job, dataset) {
+async function claimRequest(job, dataset, unsetOnClaim) {
   const mutationPath = `/data/mutate/${dataset}`;
   const mutate = (mutations, options = "") => sanityRequest(mutationPath + options, {
     method: "POST",
@@ -292,7 +294,7 @@ async function claimRequest(job, dataset) {
   });
   let claim;
   try {
-    claim = await mutate([update(job._rev, { status: "processing" })], "?returnDocuments=true");
+    claim = await mutate([update(job._rev, { status: "processing" }, unsetOnClaim)], "?returnDocuments=true");
   } catch (error) {
     if ([404, 409].includes(error.status)) return null;
     throw error;
@@ -539,6 +541,19 @@ export default async function handler(req, res) {
   }
   try {
     const dataset = env("SANITY_STUDIO_DATASET", env("VITE_SANITY_DATASET", "production"));
+    if (payload.action === "parseMapSearch") {
+      res.setHeader("Cache-Control", "private, no-store");
+      try {
+        const result = await parseMapSearch(payload, {
+          query: sanityQuery, claim: claimRequest, dataset,
+          captureTimes: () => mapSearchTimes(sanityQuery),
+          ask: (request, parse) => requestModel(photoModelRoute("vision"), request, parse),
+        });
+        return result ? json(res, 200, result) : json(res, 409, { status: "expired" });
+      } catch {
+        return json(res, 502, { status: "error" });
+      }
+    }
     if (payload.action === "suggestMapLocation") {
       res.setHeader("Cache-Control", "private, no-store");
       try {

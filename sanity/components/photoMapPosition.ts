@@ -39,8 +39,8 @@ function changed(before: PositionedPhoto, after: PositionedPhoto) {
 }
 
 type PhotoSnapshot = MapCandidate & { _rev: string };
-type SuggestionEntry = { photo: PositionedPhoto; review: MapSuggestion; point: Coordinate };
-type PositionEntry = { photo: PositionedPhoto; review?: MapSuggestion; point?: Coordinate };
+type PositionEntry = { photo: PositionedPhoto; review?: MapSuggestion; point?: Coordinate; estimated?: boolean };
+type SuggestionEntry = PositionEntry & { review: MapSuggestion; point: Coordinate };
 
 function validReview(id: string, review?: MapSuggestion) {
   return review?.status === "complete" && review.photoId === id && review._id === "drafts.ai-map-" + id &&
@@ -51,6 +51,7 @@ export async function savePhotoPositions(
   client: Client, photos: PositionedPhoto[], point: Coordinate | undefined, choice: PrecisionChoice,
   progress: (batch: PositionBatch) => void,
   review?: MapSuggestion,
+  estimated?: boolean,
 ) {
   if (point ? !validCoordinate(...point) : choice === "keep" || photos.some(photo => !photoCoordinate(photo))) {
     throw new Error("请在地图上选择有效位置。");
@@ -60,7 +61,7 @@ export async function savePhotoPositions(
   if (review && (!point || targets.size !== 1 || !validReview(photos[0]._id, review))) {
     throw new Error("请逐张确认照片的位置建议。");
   }
-  await savePositions(client, [...targets.values()].map(photo => ({ photo, point, review })), choice, progress);
+  await savePositions(client, [...targets.values()].map(photo => ({ photo, point, review, estimated })), choice, progress);
 }
 
 export async function saveMapSuggestions(
@@ -125,7 +126,7 @@ async function savePositions(
     const { photos, tasks } = snapshots;
     for (let offset = 0; offset < group.length; offset += 4) {
       const batch: PositionBatch = { saved: new Map(), failed: [], conflicts: [] };
-      await Promise.all(group.slice(offset, offset + 4).map(async ({ photo, point, review }) => {
+      await Promise.all(group.slice(offset, offset + 4).map(async ({ photo, point, review, estimated }) => {
         const prior = photos.get(photo._id);
         const draft = photos.get("drafts." + photo._id);
         if (!prior?._rev || changed(photo, prior) || (review && !currentReview(prior, draft, review, tasks.get(review._id)))) {
@@ -137,7 +138,7 @@ async function savePositions(
         const geo: Geo = { source: "manual", ...prior.geo, latitude, longitude, visibility };
         if (point) {
           const unchangedSuggestion = review?.suggestion?.latitude === latitude && review?.suggestion?.longitude === longitude;
-          geo.source = unchangedSuggestion || visibility === "approximate" ? "estimated" : "manual";
+          geo.source = estimated || unchangedSuggestion || visibility === "approximate" ? "estimated" : "manual";
           delete geo.accuracyM;
         }
         try {

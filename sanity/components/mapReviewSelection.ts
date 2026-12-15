@@ -1,7 +1,7 @@
 import type { MapSuggestion } from "./mapSuggestionRequest";
 import type { Coordinate } from "./photoMapPosition";
 
-export type ReviewPin = { point: Coordinate; name?: string };
+export type ReviewPin = { point: Coordinate; name?: string; estimated?: boolean };
 export type ReviewSelection = Map<string, { review: MapSuggestion; pin?: ReviewPin }>;
 
 // Selection is a snapshot of the revisions the editor saw. Never fold a new
