@@ -141,7 +141,7 @@ export function GiftNoteInput(props: TextInputProps) {
     <div role="status">
       {!auto ? "已关闭自动生成。可以手写，也可以留空。"
         : !item.photo?._ref ? "选图后自动起草，手写内容会保留。"
-        : job?.error ? job.error + " 可以重试或改为手写。"
+        : job?.error ? job.error
         : job ? "正在起草。可以关闭作品窗口，手写会停止自动填入。"
         : generated ? "已填入 AI 草稿，修改后会保留你的文字。"
         : item.note ? "已保留手写短笺。清空后重新开启即可起草。"

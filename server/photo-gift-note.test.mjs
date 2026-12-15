@@ -95,7 +95,8 @@ test("draft selections work and removal during generation invalidates the answer
 
 test("one or two short sentences only, no HTML, contacts, control characters or calls to action", () => {
   for (const value of [42, "太短了", "我看见了一只鸟。它飞起来了。它又飞走了。", "我看见海面上的小船，你呢？",
-    "<a>远处的船正在靠岸</a>", "请联系 aa@example.org", "甲".repeat(121), "我看见海面上的\n小船。"]) {
+    "<a>远处的船正在靠岸</a>", "远处的船[正在靠岸。", "远处的船]正在靠岸。",
+    "请联系 aa@example.org", "甲".repeat(121), "我看见海面上的\n小船。"]) {
     assert.equal(parseGiftNote({ note: value }).note, null);
   }
   assert.deepEqual(parseGiftNote({ note: " " + note + " " }), { note });

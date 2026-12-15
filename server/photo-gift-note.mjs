@@ -49,7 +49,7 @@ function instructions(photoId) {
 export function parseGiftNote(output) {
   const note = typeof output?.note === "string" ? output.note.trim().replace(/[;；]/gu, "。") : "";
   if (Array.from(note).length < 8 || Array.from(note).length > 120 || !/\p{Script=Han}/u.test(note)
-      || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}<>@?!？！#*\[\]`]|https?:|www\.|(?:你好|您好|亲爱的|作者短笺|这张照片拍摄于|作为AI|作为一个AI|Ethan|点击|订阅|请回复)/iu.test(note)
+      || /[[\]\p{Cc}\p{Cf}\p{Zl}\p{Zp}<>@?!？！#*`]|https?:|www\.|(?:你好|您好|亲爱的|作者短笺|这张照片拍摄于|作为AI|作为一个AI|Ethan|点击|订阅|请回复)/iu.test(note)
       || note.split("。").filter(Boolean).length > 2) return { note: null };
   return { note };
 }
